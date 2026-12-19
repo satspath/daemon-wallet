@@ -2,7 +2,7 @@
 
 Daemon Wallet (`satspath/daemon-wallet`) is a fork of the self-custodial Bitcoin/Arkade Progressive Web App [Arkade Wallet](https://github.com/arkade-os/wallet), extended with SatsPath alias payments in **Send**.
 
-> **Status:** Development fork — no live deployment or production release is published from this repository yet.
+> **Status:** Development fork with a [Bitcoin mainnet pilot](https://daemon.satspath.com). Alias registration requires pilot access or the shared founders code.
 
 For SatsPath architecture, trust model, and protocol details, see [docs/satspath.md](./docs/satspath.md).
 
@@ -21,9 +21,15 @@ The wallet bundles the pinned [SatsPath SDK](https://github.com/satspath/satspat
 
 ## SatsPath alias claim and local public keys
 
-Open **SatsPath** on the dashboard to manage an alias or save public keys. Neither tab displays identifying aliases or keys on the home screen.
+Open **SatsPath** on the dashboard to manage an alias or save public keys. The dashboard shows the active wallet’s verified pilot alias. Public keys stay inside the panel.
 
-- **Claim** sends a same-origin `POST /api/aliases/claim` request with `{ "name": "<label>", "domain": "<window.location.hostname>" }`, `credentials: 'same-origin'`, and `redirect: 'error'`. Host authentication and leases come from an external deployment of the [SatsPath alias-claim SDK](https://github.com/satspath/satspath-sdk/tree/main/sdk/alias-claim). On `localhost`, IP addresses, or non-HTTPS hosts, the panel previews `@daemon.satspath.com` and blocks submission. Claiming does not publish payment routes or move funds, and the alias appears as registered only after a 2xx JSON response echoes the exact alias with `status: "registered"`.
+- **Claim** uses a same-origin JSON request to `POST /api/aliases/claim` with no redirects. The wallet previews local or insecure origins and blocks submission there. Other HTTPS hosts keep the original name-only registration contract.
+- **Mainnet pilot** at [daemon.satspath.com](https://daemon.satspath.com) links the Arkade and on-chain Bitcoin addresses in Receive. When Lightning is enabled, the claim also includes the wallet’s stable Arkade payment link. Review the public association before confirming. Use the pilot tester code or the original `daemon-wallet-tester` access file. Never enter a wallet password or recovery phrase. The wallet clears the credential inputs, rechecks the destinations and requires an exact publication receipt. The claim moves no funds.
+- **Founders · @satspath.com** opens the root-domain claim on the mainnet pilot. Review the full name and destinations, then enter the shared founders code in the password field. This uses a separate same-origin endpoint and does not consume a daemon tester slot. Anyone who knows the code can register an available name.
+- **Nostr publication** is automatic after confirmation on either pilot domain. The service holds a distinct profile signing key per alias, publishes public metadata and a signed SatsPath profile, and renews it while the wallet is closed. Relays can retain copies. Use **Public keys → Verify via Nostr** to check the result.
+- **Receive** shows a copyable alias after both DNSSEC proofs verify the active Arkade address. A matching Lightning callback lets people pay the same `@daemon.satspath.com` or `@satspath.com` address from a Lightning Address wallet. Arkade issues the invoice. The public directory lists aliases and SHA-256 hashes of Arkade destinations. Anyone with a candidate address can compare its hash.
+- **Activity** saves the alias locally for new SatsPath transfers alongside the actual destination. An older receipt can show a separately labeled current alias when the destination still verifies.
+- **Verify via Nostr** in Public keys checks a signed SatsPath profile through a trusted public key or a NIP-05 lookup. This optional check does not publish a profile or authorize a payment. See [SatsPath](./docs/satspath.md) for the verification rules.
 - **Keys** works independently, including in local preview, for storing a SatsPath identity key plus optional Lightning receiver and Arkade operator keys. Entries must be 33-byte compressed secp256k1 public keys (`02`/`03`, 66 hex characters) validated with `@noble/curves/secp256k1.js`. Never enter private keys, `nsec` values, or recovery phrases. Keys stay in `localStorage` scoped to the current wallet and network, clear on wallet reset, are never sent to `/api/aliases/claim`, and are not autofilled or automatically trusted for payments.
 
 ## Upstream Attribution & License
@@ -36,7 +42,16 @@ Arkade Wallet is a self-custodial Bitcoin wallet delivered as a lightweight Prog
 
 The `@satspath/wasm` dependency is vendored as a local tarball (`vendor/satspath-wasm.tgz`) with provenance metadata (`vendor/satspath-wasm.provenance.json`) recording the `github.com/satspath/satspath-sdk` commit, package version, SHA-256 checksum, and SRI integrity hash.
 
-To refresh it reproducibly from a clean checkout of `satspath/satspath-sdk`:
+The pinned revision includes two changes on top of SDK commit `c17b82e` for browser DNSSEC and Nostr discovery. The [incremental Git bundle](./vendor/satspath-sdk.bundle) contains those two commits. To recover the exact source in a separate checkout, run these commands from the wallet repository.
+
+```bash
+git clone https://github.com/satspath/satspath-sdk.git ../satspath-sdk-rebuild
+git -C ../satspath-sdk-rebuild bundle verify "$PWD/vendor/satspath-sdk.bundle"
+git -C ../satspath-sdk-rebuild fetch "$PWD/vendor/satspath-sdk.bundle" HEAD
+git -C ../satspath-sdk-rebuild checkout --detach 72928879aa39d2de1612cf72ccbc1d45c4f1e10f
+```
+
+Use a clean SDK checkout for the following steps.
 
 1. Build the WASM package inside the clean `satspath/satspath-sdk` checkout:
 
@@ -67,6 +82,14 @@ If other dependencies in your workspace require lifecycle build scripts (for exa
     </td>
   </tr>
 </table>
+
+## Arkade Lightning address (`@arkade.money`)
+
+On explicit Bitcoin mainnet (`bitcoin`) without a custom `VITE_LNURL_SERVER`, **Settings → Advanced → Lightning address** offers an optional opt-in for Arkade's Lightning address service (`@arkade.money` at `https://lnurl.arkade.sh`). It starts off by default, and the wallet contacts the service only after you turn it on.
+
+Your choice stays local to this device and wallet public key, separate from Nostr backups, and clears on wallet reset. Enabling shares your receive addresses and a service authentication token while your seed stays on this device. Turning it off stops future use on this wallet, and the provider keeps existing records.
+
+An explicitly configured `VITE_LNURL_SERVER` (with optional `VITE_LNURL_DOMAIN`) always takes precedence over the public option.
 
 ## Operator outages
 

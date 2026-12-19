@@ -19,13 +19,51 @@ These are eligibility checks only; not every route is guaranteed to be available
 **Pay with SatsPath** uses the SatsPath SDK together with real wallet quotes (`PaymentRouter` and native wallet checks) to select the lowest-fee verified route eligible for the active network, account permissions, and spendable balance.
 
 - **No activity while typing:** Nothing is fetched or resolved until you press the action button.
+- **DNS privacy** — The browser sends the DNS question to Cloudflare by POST and to Google by GET. The Google URL contains the encoded alias, which may appear in provider logs. Both providers can see the wallet site's origin. The queries omit the payment amount, credentials and referrer. The SDK validates both DNSSEC proofs locally and requires the same payment instruction from both providers.
 - **Explicit Lightning consent:** When Lightning is eligible for the active network and account permissions, the sheet displays a notice explaining that checking routes may contact the recipient's profile and Lightning provider to request an invoice, and uses the **Compare routes & request invoice** action. When Lightning is not eligible, the action is **Find lowest-fee route** and no invoice is requested.
-- **No raw profile trust:** An unanchored profile is never trusted on its own. Signed profile discovery requires DNSSEC to independently commit to the profile via `sp-profile-hash` (SHA-256 of the canonical profile or canonical signed envelope per SatsPath core), fetched from the well-known SatsPath profile endpoint over HTTPS and bounded by DNSSEC TTL and profile expiry. Claiming an alias registers the name only; it does not publish a profile or payment routes.
+- **No raw profile trust:** An unanchored profile is never trusted on its own. Signed profile discovery requires DNSSEC to independently commit to the profile via `sp-profile-hash` (SHA-256 of the canonical profile or canonical signed envelope per SatsPath core), fetched from the well-known SatsPath profile endpoint over HTTPS and bounded by DNSSEC TTL and profile expiry. The mainnet pilot publishes an independent, direct Arkade TXT when a claim succeeds.
 - **On-chain and Lightning comparison:** One alias can compare on-chain Bitcoin and Lightning via a DNSSEC-committed signed profile. On-chain accepts a verified BIP-353 DNSSEC record (dual DNS-over-HTTPS agreement) or a committed profile returning a single valid address URI for the exact amount. Lightning uses the profile's receiver key and current proof, requests a BOLT11 invoice via LNURL-pay only after explicit consent, and validates network, payment hash, expiry, millisatoshi amount, and the native `RouteQuote`.
 - **Direct Arkade:** Under the current SDK, direct Arkade requires its own BIP-353 DNSSEC instruction alone (it cannot be combined with `sp-profile-hash` in the same DNS TXT record). It must match the wallet's active HTTPS ASP origin (`/v1/info`, network, and amount limits), signer key, and own Ark address (`ark1` on Bitcoin mainnet, `tark1` on supported test networks) at selection, import, Continue, and signing.
 - **Proof validity and software scope:** Checks are limited to dual DoH DNSSEC proof validity (within TTL and expiry), committed profile/signature checks, and wallet-side quote binding and explicit signing using the pinned SDK/WASM adapter with no spending credentials. The SDK's non-payable inspection API never authorizes a payment, and neither the Pay with SatsPath form nor its review sheet shows hexadecimal public keys (local own-key storage remains separate under **SatsPath identity**).
 
 The SDK receives no spending credentials. Resolution uses `createWalletAdapter(sdk).prepare(...)` from the pinned package. The wallet discards in-flight results and active quotes whenever inputs change, the sheet closes, the wallet identity changes, or the network, operator, permissions, or spendable balance change.
+
+## Claim and receive on the mainnet pilot
+
+[Architecture diagram in Spanish](./daemon-wallet-architecture.svg) · [Editable Mermaid diagram](./daemon-wallet-architecture.mmd)
+
+The alias panel uses the Arkade and Bitcoin boarding addresses from `getDisplayAddresses` after Executor registration. It adds the active receiver’s stable LNURL when the user has enabled Arkade Lightning. An unavailable enabled receiver blocks a claim. With Lightning disabled the review explains that the claim will publish only Arkade and Bitcoin. Linking these destinations publicly can reveal that they belong to one wallet.
+
+Use [the HTTPS wallet](https://daemon.satspath.com) for both types of claim. Local HTTP previews cannot submit credentials.
+
+- **Claim alias** registers `@daemon.satspath.com` using `POST /api/aliases/claim`. The first request contains the name and domain. After a tester challenge the wallet sends the tester credential and reviewed routes.
+- **Founders · @satspath.com** registers `@satspath.com` through `POST /api/aliases/founders`. The confirmation sends the shared code in the authorization header and the reviewed routes as JSON. The wallet clears the field on submission. The service checks the origin and the private verifier and limits attempts to six per minute per client IP at each Cloudflare location. Anyone with the phrase can claim an available name. The code cannot replace a reserved destination. Root reservations use an independent registry. Existing records for `chello`, `mutinynet-ark` and `signet-onchain` are protected.
+
+In the records below, `<domain>` is the selected domain. The wallet rechecks wallet scope, network, operator, addresses and receiver, then requires a matching publication receipt. Wait 45 seconds after a timeout and retry with the same alias and destinations. A different destination is rejected. A removed published record requires operator intervention.
+
+- **Arkade** uses a BIP-353 record with `bitcoin:?ark=<address>` at `<name>.user._bitcoin-payment.<domain>`.
+- **Bitcoin** uses a separate single-instruction TXT with `bitcoin:<address>` at `<name>.user._bitcoin-payment.btc.<domain>`. For this pilot only, the wallet verifies that exact DNSSEC name and keeps the user’s original alias in the receipt. The existing profile for `chello` is separate. External BIP-353 clients would need to know the companion Bitcoin name.
+- **Lightning Address** uses [LUD-16](https://github.com/lnurl/luds/blob/luds/16.md) discovery at `https://<domain>/.well-known/lnurlp/<name>`. The pilot checks the stable provider link against the on-chain destination at registration and discovery. It advertises the pilot identifier and retains the Arkade callback. The provider domain is visible to clients. The wallet uses the verified alias for the unified address when the callback matches its own receiver. While verification is pending, the wallet offers a payment link without displaying a different Lightning name. Lightning Address discovery alone does not satisfy the signed-profile requirement in **Pay with SatsPath**.
+
+The dashboard and Receive compare the active Arkade address digest locally against the public directory. The pilot wallet accepts at most 512 entries across both domains. A larger response hides aliases in the dashboard and Receive until the directory is paginated or the limit is revised. The wallet checks the matching name with both DNSSEC providers using a 1,000-sat reference amount. This check moves no funds. DNS providers can observe the name. Verification pauses in the background, resumes when visible and retries after 30 seconds if a record is still pending. A cached negative DNS answer may delay discovery. The wallet hides expired or mismatched aliases and keeps amount-specific requests and token payments separate.
+
+## Activity and historical receipts
+
+Activity displays the full alias on its own line. The receipt shows the paid alias and the underlying destination separately. Both remain readable on narrow screens. If two aliases resolve to one Arkade address, each payment retains the name recorded for its own transaction ID.
+
+New outgoing SatsPath payments store the canonical alias with the local transaction ID only if the verified rail and destination match the funded payment. Activity and the receipt show the alias. The actual destination remains available to copy. The local activity metadata limit is 250 entries. A restored wallet may lack those labels. A historical Arkade receipt without an alias may show a unique verified **current** alias. That lookup cannot establish which name was originally entered.
+
+## Automatic Nostr publication
+
+After a confirmed registration, the service schedules publication in the Durable Object for the full alias. The wallet can close immediately. The service generates a separate signing key for each name and keeps it in that object. Only the service controls these profile identities. The wallet’s spending keys and Nostr backup identity stay separate.
+
+The service publishes a [kind 0 metadata event](https://github.com/nostr-protocol/nips/blob/master/01.md) with the alias, NIP-05 identifier and, when enabled, Lightning address. It also signs a SatsPath profile and publishes it in a kind 30078 event. The profile lists the confirmed payment destinations. Public relay copies can outlive the registration. The service publishes its NIP-05 mapping only after a relay returns both exact events. It retries delivery to obtain two confirmations, reusing the signed events. Profiles last 30 days and renewal starts seven days before expiration. A pending renewal keeps the last confirmed author discoverable while that profile remains valid.
+
+## Optional Nostr lookup
+
+In **SatsPath → Public keys**, enter an alias and optionally its trusted 64-character hex Nostr author key. A pinned author skips the domain lookup. Otherwise `resolveNostrAlias` from `@satspath/wasm/wallet` obtains the key from the domain’s [NIP-05](https://github.com/nostr-protocol/nips/blob/master/05.md) mapping. This exposes the queried name to the domain. The wallet queries its configured relays for kind `30078` with `d=satspath-profile:<alias>`. Relays can see that filter.
+
+The SDK checks the newest matching signed event, detects conflicts, verifies the SatsPath envelope with WASM and checks the alias, author, expiry and revocation. This lookup is read-only and returns `paymentAuthorized: false`. The wallet never adds a trusted author automatically. Nostr discovery cannot replace the DNSSEC commitment, receiver key and invoice checks required by automatic Lightning routing.
 
 ## Review, expiry, and confirmation
 
@@ -55,7 +93,7 @@ Keep both `'wasm-unsafe-eval'` and `'unsafe-eval'` out of the document CSP. Serv
 - Lightning is limited to DNSSEC-committed signed-profile BOLT11 payments. BOLT12 and Silent Payments are unavailable through this flow.
 - Not all routes are guaranteed to be available for every alias; browser resolution depends on published commitments/records, CORS, and DNS-over-HTTPS provider availability.
 - Automatic quotes expire after at most 60 seconds (or earlier if the route price, Lightning quote, DNSSEC TTL, or proof expires).
-- Does not persist aliases in contacts/recents or transaction metadata.
+- Alias history is local to this wallet. It does not add entries to contacts.
 
 ## Testing
 

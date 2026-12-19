@@ -1,0 +1,163 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1728" height="1176" viewBox="0 0 1728 1176" role="img" aria-labelledby="title desc" lang="es">
+<title id="title">Arquitectura de Daemon Wallet y SatsPath</title>
+<desc id="desc">La wallet conserva las claves de gasto. Cloudflare recibe las solicitudes. Los nombres de daemon.satspath.com pasan por Caddy, el bridge y una instancia de satspathd en la VPS de OVH. Los de satspath.com se reservan en Durable Objects con el código de Founders. Ambos se publican en DNS y Nostr. Lightning usa Arkade Money. Recibir compara el directorio y verifica DNSSEC en el dispositivo.</desc>
+<rect x="0" y="0" width="1728" height="1176" rx="0" fill="#F6F7F4" stroke="none" stroke-width="1.7"/>
+<g id="cabecera">
+<path d="M60 49H76L87 34H106 M60 62H85L96 47H106" stroke="#006E5C" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="60" cy="49" r="4" fill="#006E5C"/>
+<circle cx="106" cy="47" r="4" fill="#006E5C"/>
+<text x="125" y="54" font-family="Lato, Arial, sans-serif" font-size="15" font-weight="900" fill="#006E5C" letter-spacing="2.15" text-anchor="start">SATSPATH   /   ARQUITECTURA DEL PILOTO</text>
+<rect x="1412" y="26" width="260" height="46" rx="23" fill="#FFFFFF" stroke="#D4DFDF" stroke-width="1.7"/>
+<circle cx="1440" cy="49" r="6" fill="#006E5C"/>
+<text x="1458" y="55" font-family="Lato, Arial, sans-serif" font-size="16" font-weight="900" fill="#122E3A" letter-spacing="1.6" text-anchor="start">BITCOIN  ·  MAINNET</text>
+<text x="54" y="125" font-family="Lato, Arial, sans-serif" font-size="53" font-weight="900" fill="#122E3A" letter-spacing="0" text-anchor="start">Daemon Wallet y el servidor de alias</text>
+<text x="57" y="164" font-family="Lato, Arial, sans-serif" font-size="23" font-weight="400" fill="#405B65" letter-spacing="0" text-anchor="start">El dominio del alias determina dónde se registra. Los dos dominios comparten los mismos servicios de publicación.</text>
+</g>
+<g id="dispositivo">
+<rect x="56" y="206" width="426" height="484" rx="24" fill="#FFFFFF" stroke="#D4DFDF" stroke-width="1.7"/>
+<rect x="84" y="236" width="54" height="54" rx="15" fill="#E1F4EC" stroke="none" stroke-width="1.7"/>
+<g transform="translate(95 247) scale(1.34)">
+<path d="M3 6H19Q21 6 21 8V19Q21 21 19 21H4Q2 21 2 19V6Q2 4 4 4L16 2V6 M21 11H16A2.5 2.5 0 0 0 16 16H21 M16.5 13.5H17" stroke="#006E5C" stroke-width="1.85" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="156" y="252" font-family="Lato, Arial, sans-serif" font-size="15" font-weight="900" fill="#006E5C" letter-spacing="2.15" text-anchor="start">DISPOSITIVO</text>
+<text x="155" y="287" font-family="Lato, Arial, sans-serif" font-size="31" font-weight="900" fill="#122E3A" letter-spacing="0" text-anchor="start">Daemon Wallet</text>
+<text x="86" y="326" font-family="DejaVu Sans Mono, monospace" font-size="21" font-weight="600" fill="#405B65" letter-spacing="0" text-anchor="start">daemon.satspath.com</text>
+<path d="M85 351h368" stroke="#D4DFDF" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<g transform="translate(84 380) scale(1.22)">
+<path d="M5 10H19V22H5Z M8 10V6A4 4 0 0 1 16 6V10 M12 15V17" stroke="#006E5C" stroke-width="1.85" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="130" y="401" font-family="Lato, Arial, sans-serif" font-size="23" font-weight="900" fill="#122E3A" letter-spacing="0" text-anchor="start">Claves de gasto</text>
+<text x="130" y="432" font-family="Lato, Arial, sans-serif" font-size="20" font-weight="400" fill="#405B65" letter-spacing="0" text-anchor="start">La wallet firma en el dispositivo.</text>
+<g transform="translate(84 476) scale(1.26)">
+<path d="M4 13H20M16 9L20 13L16 17 M8 7L4 11 M12 3V6 M12 20V21" stroke="#006E5C" stroke-width="1.85" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="130" y="498" font-family="Lato, Arial, sans-serif" font-size="23" font-weight="900" fill="#122E3A" letter-spacing="0" text-anchor="start">SDK de Arkade</text>
+<text x="130" y="529" font-family="Lato, Arial, sans-serif" font-size="20" font-weight="400" fill="#405B65" letter-spacing="0" text-anchor="start">Consulta a arkade.computer.</text>
+<g transform="translate(84 573) scale(1.22)">
+<path d="M7 6L1 12L7 18 M17 6L23 12L17 18 M14 3L10 21" stroke="#006E5C" stroke-width="1.85" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="130" y="595" font-family="Lato, Arial, sans-serif" font-size="23" font-weight="900" fill="#122E3A" letter-spacing="0" text-anchor="start">SDK de SatsPath</text>
+<text x="130" y="626" font-family="Lato, Arial, sans-serif" font-size="20" font-weight="400" fill="#405B65" letter-spacing="0" text-anchor="start">Verifica DNSSEC y las firmas</text>
+<text x="130" y="652" font-family="Lato, Arial, sans-serif" font-size="20" font-weight="400" fill="#405B65" letter-spacing="0" text-anchor="start">de los perfiles con WASM.</text>
+</g>
+<g id="cloudflare">
+<rect x="596" y="206" width="536" height="484" rx="24" fill="#122E3A" stroke="none" stroke-width="1.7"/>
+<rect x="624" y="236" width="54" height="54" rx="15" fill="#224653" stroke="none" stroke-width="1.7"/>
+<g transform="translate(635 247) scale(1.34)">
+<path d="M7 19H17.5A4.5 4.5 0 0 0 18 10A7.3 7.3 0 0 0 4 9A5.2 5.2 0 0 0 7 19Z" stroke="#93E7D1" stroke-width="1.85" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="696" y="252" font-family="Lato, Arial, sans-serif" font-size="15" font-weight="900" fill="#9FDDCF" letter-spacing="2.15" text-anchor="start">CLOUDFLARE</text>
+<text x="695" y="287" font-family="Lato, Arial, sans-serif" font-size="31" font-weight="900" fill="#FFFFFF" letter-spacing="0" text-anchor="start">Worker de SatsPath</text>
+<text x="626" y="325" font-family="Lato, Arial, sans-serif" font-size="21" font-weight="400" fill="#DBE7ED" letter-spacing="0" text-anchor="start">Sirve la PWA y combina los dos registros.</text>
+<rect x="620" y="352" width="488" height="85" rx="15" fill="#EAF2FE" stroke="none" stroke-width="1.7"/>
+<rect x="638" y="368" width="30" height="30" rx="9" fill="#24578F" stroke="none" stroke-width="1.7"/>
+<text x="653" y="389" font-family="Lato, Arial, sans-serif" font-size="17" font-weight="900" fill="#FFFFFF" letter-spacing="0" text-anchor="middle">A</text>
+<text x="682" y="391" font-family="DejaVu Sans Mono, monospace" font-size="23" font-weight="700" fill="#24578F" letter-spacing="-0.35" text-anchor="start">@daemon.satspath.com</text>
+<text x="682" y="418" font-family="Lato, Arial, sans-serif" font-size="20" font-weight="400" fill="#122E3A" letter-spacing="0" text-anchor="start">Envía la solicitud al servidor de OVH.</text>
+<rect x="620" y="451" width="488" height="97" rx="15" fill="#E1F4EC" stroke="none" stroke-width="1.7"/>
+<rect x="638" y="469" width="30" height="30" rx="9" fill="#006E5C" stroke="none" stroke-width="1.7"/>
+<text x="653" y="490" font-family="Lato, Arial, sans-serif" font-size="17" font-weight="900" fill="#FFFFFF" letter-spacing="0" text-anchor="middle">B</text>
+<text x="682" y="492" font-family="DejaVu Sans Mono, monospace" font-size="23" font-weight="700" fill="#006E5C" letter-spacing="-0.35" text-anchor="start">@satspath.com</text>
+<text x="682" y="522" font-family="Lato, Arial, sans-serif" font-size="20" font-weight="400" fill="#122E3A" letter-spacing="0" text-anchor="start">El Worker valida el código de Founders.</text>
+<g transform="translate(628 577) scale(1.25)">
+<path d="M3 6C3 1 21 1 21 6S3 11 3 6 M3 6V18C3 23 21 23 21 18V6 M3 12C3 17 21 17 21 12" stroke="#9FDDCF" stroke-width="1.85" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="675" y="601" font-family="Lato, Arial, sans-serif" font-size="24" font-weight="900" fill="#FFFFFF" letter-spacing="0" text-anchor="start">Durable Objects</text>
+<text x="629" y="635" font-family="Lato, Arial, sans-serif" font-size="20" font-weight="400" fill="#DBE7ED" letter-spacing="0" text-anchor="start">Reservan los nombres de Founders y guardan</text>
+<text x="629" y="662" font-family="Lato, Arial, sans-serif" font-size="20" font-weight="400" fill="#DBE7ED" letter-spacing="0" text-anchor="start">los destinos y una clave Nostr por alias.</text>
+</g>
+<g id="ovh">
+<rect x="1246" y="206" width="426" height="484" rx="24" fill="#FFFFFF" stroke="#D4DFDF" stroke-width="1.7"/>
+<rect x="1274" y="236" width="54" height="54" rx="15" fill="#EAF2FE" stroke="none" stroke-width="1.7"/>
+<g transform="translate(1285 247) scale(1.34)">
+<path d="M2 3H22V10H2Z M2 14H22V21H2Z M6 6.5H8 M6 17.5H8 M17 6.5H18 M17 17.5H18" stroke="#24578F" stroke-width="1.85" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="1346" y="252" font-family="Lato, Arial, sans-serif" font-size="15" font-weight="900" fill="#24578F" letter-spacing="2.15" text-anchor="start">ORIGEN PRIVADO</text>
+<text x="1345" y="287" font-family="Lato, Arial, sans-serif" font-size="31" font-weight="900" fill="#122E3A" letter-spacing="0" text-anchor="start">VPS de OVH</text>
+<text x="1276" y="326" font-family="Lato, Arial, sans-serif" font-size="21" font-weight="400" fill="#405B65" letter-spacing="0" text-anchor="start">Registro de @daemon.satspath.com</text>
+<path d="M1275 351h368" stroke="#D4DFDF" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1292 405V470 M1292 508V574" stroke="#96B2D3" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(1292 467) rotate(90)" d="M-14 -7 L0 0 L-14 7 L-11 0Z" fill="#24578F"/>
+<path transform="translate(1292 570) rotate(90)" d="M-14 -7 L0 0 L-14 7 L-11 0Z" fill="#24578F"/>
+<circle cx="1292" cy="391" r="18" fill="#EAF2FE"/>
+<text x="1292" y="397" font-family="Lato, Arial, sans-serif" font-size="17" font-weight="900" fill="#24578F" letter-spacing="0" text-anchor="middle">1</text>
+<text x="1328" y="398" font-family="Lato, Arial, sans-serif" font-size="23" font-weight="900" fill="#122E3A" letter-spacing="0" text-anchor="start">Caddy</text>
+<text x="1328" y="428" font-family="Lato, Arial, sans-serif" font-size="20" font-weight="400" fill="#405B65" letter-spacing="0" text-anchor="start">TLS y autenticación del origen.</text>
+<circle cx="1292" cy="493" r="18" fill="#EAF2FE"/>
+<text x="1292" y="499" font-family="Lato, Arial, sans-serif" font-size="17" font-weight="900" fill="#24578F" letter-spacing="0" text-anchor="middle">2</text>
+<text x="1328" y="500" font-family="Lato, Arial, sans-serif" font-size="23" font-weight="900" fill="#122E3A" letter-spacing="0" text-anchor="start">Bridge de Node.js</text>
+<text x="1328" y="530" font-family="Lato, Arial, sans-serif" font-size="20" font-weight="400" fill="#405B65" letter-spacing="0" text-anchor="start">Guarda las reservas en SQLite.</text>
+<circle cx="1292" cy="595" r="18" fill="#EAF2FE"/>
+<text x="1292" y="601" font-family="Lato, Arial, sans-serif" font-size="17" font-weight="900" fill="#24578F" letter-spacing="0" text-anchor="middle">3</text>
+<text x="1328" y="602" font-family="Lato, Arial, sans-serif" font-size="23" font-weight="900" fill="#122E3A" letter-spacing="0" text-anchor="start">satspathd</text>
+<text x="1328" y="632" font-family="Lato, Arial, sans-serif" font-size="20" font-weight="400" fill="#405B65" letter-spacing="0" text-anchor="start">Una instancia local por alias.</text>
+<text x="1328" y="660" font-family="Lato, Arial, sans-serif" font-size="20" font-weight="400" fill="#405B65" letter-spacing="0" text-anchor="start">El piloto tiene cuatro instancias.</text>
+</g>
+<g id="enlaces">
+<path d="M497 269H581" stroke="#006E5C" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(485 269) rotate(180)" d="M-14 -7 L0 0 L-14 7 L-11 0Z" fill="#006E5C"/>
+<path transform="translate(593 269) rotate(0)" d="M-14 -7 L0 0 L-14 7 L-11 0Z" fill="#006E5C"/>
+<text x="539" y="251" font-family="Lato, Arial, sans-serif" font-size="16" font-weight="900" fill="#006E5C" letter-spacing="1.2" text-anchor="middle">HTTPS</text>
+<text x="539" y="298" font-family="Lato, Arial, sans-serif" font-size="16" font-weight="700" fill="#405B65" letter-spacing="0" text-anchor="middle">PWA y API</text>
+<path d="M1108 394H1231" stroke="#24578F" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(1243 394) rotate(0)" d="M-14 -7 L0 0 L-14 7 L-11 0Z" fill="#24578F"/>
+<text x="1189" y="376" font-family="Lato, Arial, sans-serif" font-size="16" font-weight="900" fill="#24578F" letter-spacing="1.2" text-anchor="middle">HTTPS</text>
+<text x="1189" y="423" font-family="Lato, Arial, sans-serif" font-size="16" font-weight="700" fill="#24578F" letter-spacing="0" text-anchor="middle">Ruta A</text>
+<path d="M864 690V729 M310 761V745Q310 729 326 729H1402Q1418 729 1418 745V761 M864 729V761" stroke="#536C76" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="864" cy="729" r="5" fill="#536C76"/>
+<path transform="translate(310 771) rotate(90)" d="M-14 -7 L0 0 L-14 7 L-11 0Z" fill="#536C76"/>
+<path transform="translate(864 771) rotate(90)" d="M-14 -7 L0 0 L-14 7 L-11 0Z" fill="#536C76"/>
+<path transform="translate(1418 771) rotate(90)" d="M-14 -7 L0 0 L-14 7 L-11 0Z" fill="#536C76"/>
+</g>
+<g id="publicacion">
+<rect x="56" y="776" width="508" height="208" rx="21" fill="#FFFFFF" stroke="#D4DFDF" stroke-width="1.7"/>
+<rect x="81" y="799" width="54" height="54" rx="15" fill="#EAF2FE" stroke="none" stroke-width="1.7"/>
+<g transform="translate(92 810) scale(1.34)">
+<path d="M22 12A10 10 0 1 1 2 12A10 10 0 1 1 22 12 M2 12H22 M12 2C6 6 6 18 12 22C18 18 18 6 12 2" stroke="#24578F" stroke-width="1.85" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="152" y="835" font-family="Lato, Arial, sans-serif" font-size="26" font-weight="900" fill="#122E3A" letter-spacing="0" text-anchor="start">DNS de pagos</text>
+<text x="83" y="886" font-family="Lato, Arial, sans-serif" font-size="20" font-weight="400" fill="#405B65" letter-spacing="0" text-anchor="start">El Worker publica dos registros TXT.</text>
+<text x="83" y="916" font-family="Lato, Arial, sans-serif" font-size="20" font-weight="400" fill="#405B65" letter-spacing="0" text-anchor="start">Arkade usa el dominio del alias y Bitcoin</text>
+<text x="83" y="946" font-family="Lato, Arial, sans-serif" font-size="20" font-weight="400" fill="#405B65" letter-spacing="0" text-anchor="start">on-chain usa el subdominio btc.</text>
+<rect x="610" y="776" width="508" height="208" rx="21" fill="#FFFFFF" stroke="#D4DFDF" stroke-width="1.7"/>
+<rect x="635" y="799" width="54" height="54" rx="15" fill="#F0EAFB" stroke="none" stroke-width="1.7"/>
+<g transform="translate(646 810) scale(1.34)">
+<path d="M6 11L16 5 M6 13L16 19 M7 12A2.8 2.8 0 1 1 1.4 12A2.8 2.8 0 1 1 7 12 M22 4.6A2.8 2.8 0 1 1 16.4 4.6A2.8 2.8 0 1 1 22 4.6 M22 19.4A2.8 2.8 0 1 1 16.4 19.4A2.8 2.8 0 1 1 22 19.4" stroke="#7045A5" stroke-width="1.85" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="706" y="835" font-family="Lato, Arial, sans-serif" font-size="26" font-weight="900" fill="#122E3A" letter-spacing="0" text-anchor="start">Perfiles Nostr</text>
+<text x="637" y="886" font-family="Lato, Arial, sans-serif" font-size="20" font-weight="400" fill="#405B65" letter-spacing="0" text-anchor="start">NIP-05 vincula el alias con su clave pública.</text>
+<text x="637" y="916" font-family="Lato, Arial, sans-serif" font-size="20" font-weight="400" fill="#405B65" letter-spacing="0" text-anchor="start">El servicio publica y relee los eventos 0 y</text>
+<text x="637" y="946" font-family="Lato, Arial, sans-serif" font-size="20" font-weight="400" fill="#405B65" letter-spacing="0" text-anchor="start">30078. Renueva la firma con la app cerrada.</text>
+<rect x="1164" y="776" width="508" height="208" rx="21" fill="#FFFFFF" stroke="#D4DFDF" stroke-width="1.7"/>
+<rect x="1189" y="799" width="54" height="54" rx="15" fill="#FFF0DB" stroke="none" stroke-width="1.7"/>
+<g transform="translate(1200 810) scale(1.34)">
+<path d="M14 1L3 14H11L10 23L21 10H13Z" stroke="#97480E" stroke-width="1.85" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="1260" y="835" font-family="Lato, Arial, sans-serif" font-size="26" font-weight="900" fill="#122E3A" letter-spacing="0" text-anchor="start">Lightning</text>
+<text x="1191" y="886" font-family="Lato, Arial, sans-serif" font-size="20" font-weight="400" fill="#405B65" letter-spacing="0" text-anchor="start">Con Lightning activo, el pagador consulta</text>
+<text x="1191" y="916" font-family="Lato, Arial, sans-serif" font-size="20" font-weight="400" fill="#405B65" letter-spacing="0" text-anchor="start">el mismo alias por LNURL. Arkade Money</text>
+<text x="1191" y="946" font-family="Lato, Arial, sans-serif" font-size="20" font-weight="400" fill="#405B65" letter-spacing="0" text-anchor="start">proporciona la factura.</text>
+</g>
+<g id="recibir">
+<rect x="56" y="1016" width="1616" height="112" rx="20" fill="#DDF1E9" stroke="none" stroke-width="1.7"/>
+<g transform="translate(84 1050) scale(1.8)">
+<path d="M12 2L21 6V12Q20 19 12 22Q4 19 3 12V6Z M8 12L11 15L16 9" stroke="#006E5C" stroke-width="1.85" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="144" y="1063" font-family="Lato, Arial, sans-serif" font-size="15" font-weight="900" fill="#006E5C" letter-spacing="2.15" text-anchor="start">RECIBIR</text>
+<text x="144" y="1093" font-family="Lato, Arial, sans-serif" font-size="21" font-weight="700" fill="#122E3A" letter-spacing="0" text-anchor="start">En la wallet</text>
+<text x="332" y="1062" font-family="Lato, Arial, sans-serif" font-size="21" font-weight="900" fill="#122E3A" letter-spacing="0" text-anchor="start">1   El directorio</text>
+<text x="332" y="1094" font-family="Lato, Arial, sans-serif" font-size="19" font-weight="400" fill="#405B65" letter-spacing="0" text-anchor="start">Entrega alias y hashes de Arkade.</text>
+<text x="708" y="1062" font-family="Lato, Arial, sans-serif" font-size="21" font-weight="900" fill="#122E3A" letter-spacing="0" text-anchor="start">2   El dispositivo</text>
+<text x="708" y="1094" font-family="Lato, Arial, sans-serif" font-size="19" font-weight="400" fill="#405B65" letter-spacing="0" text-anchor="start">Compara el hash y verifica DNSSEC.</text>
+<path d="M652 1072h24" stroke="#006E5C" stroke-width="2.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(686 1072) rotate(0)" d="M-14 -7 L0 0 L-14 7 L-11 0Z" fill="#006E5C"/>
+<path d="M1054 1072h24" stroke="#006E5C" stroke-width="2.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(1088 1072) rotate(0)" d="M-14 -7 L0 0 L-14 7 L-11 0Z" fill="#006E5C"/>
+<rect x="1128" y="1041" width="512" height="62" rx="13" fill="#FFFFFF" stroke="none" stroke-width="1.7"/>
+<circle cx="1166" cy="1072" r="17" fill="#006E5C"/>
+<g transform="translate(1155 1061) scale(0.9)">
+<path d="M4 12L10 18L21 6" stroke="#FFFFFF" stroke-width="1.85" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="1199" y="1080" font-family="DejaVu Sans Mono, monospace" font-size="24" font-weight="700" fill="#006E5C" letter-spacing="-0.6" text-anchor="start">wallet-test@satspath.com</text>
+</g>
+</svg>

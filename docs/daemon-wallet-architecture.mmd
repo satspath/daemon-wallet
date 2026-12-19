@@ -1,0 +1,64 @@
+flowchart TB
+  subgraph CLI["Dispositivo · daemon.satspath.com"]
+    PWA["Daemon Wallet · PWA React"]
+    SW["Arkade · claves de gasto locales"]
+    WASM["SDK SatsPath · WASM"]
+  end
+  subgraph CF["Cloudflare · servicio de alias"]
+    CFW["Worker · interfaz, directorio, LNURL y NIP-05"]
+    CODE["Worker · valida el código de Founders"]
+    DOB["Durable Objects · destinos y clave Nostr por alias"]
+    ALM["Alarma · firma, publica y verifica la lectura"]
+  end
+  subgraph VPS["VPS de OVH · registro de @daemon.satspath.com"]
+    CADDY["Caddy · TLS y autenticación del origen"]
+    BRIDGE["Bridge de Node.js · registro privado en SQLite"]
+    DAEMON["4 instancias de satspathd · solo en localhost"]
+  end
+  subgraph EXT["Publicación y verificación"]
+    DOH["DNS sobre HTTPS · Google y Cloudflare"]
+    DNS["DNS · TXT de Arkade y Bitcoin en dominios separados"]
+    NOSTR["Relays Nostr · metadatos y perfil de SatsPath"]
+  end
+  subgraph PAYG["Servicios de cobro"]
+    ARK["Operador · arkade.computer"]
+    AM["Arkade Money · LNURL y facturas"]
+    PAY["Wallet Lightning del pagador"]
+  end
+  PWA <-->|"HTTPS · reclamo y consulta"| CFW
+  PWA -->|"Firma local"| SW
+  PWA -->|"Verifica el alias"| WASM
+  PWA -->|"Consulta al operador"| ARK
+  WASM -.->|"Dos pruebas DNSSEC para Recibir"| DOH
+  DOH -.->|"Consulta TXT"| DNS
+  WASM -.->|"Verificación opcional del perfil"| NOSTR
+  CFW ==>|"A · @daemon.satspath.com"| CADDY
+  CADDY ==>|"Red local"| BRIDGE
+  BRIDGE ==>|"Una instancia por nombre"| DAEMON
+  CFW -->|"B · @satspath.com"| CODE
+  CODE -->|"Reserva de Founders"| DOB
+  CFW -->|"Rutas confirmadas de ambos dominios"| DOB
+  CFW -->|"Publica TXT de ambos dominios"| DNS
+  DOB -->|"Al confirmar y 7 días antes del vencimiento"| ALM
+  ALM -.->|"Eventos 0 y 30078 · vigencia del perfil de 30 días"| NOSTR
+  CFW -.->|"Comprueba el receptor Lightning activo"| AM
+  PAY -->|"Consulta el alias Lightning"| CFW
+  PAY -->|"Solicita la factura al proveedor"| AM
+
+  style CLI fill:#eff6ff,stroke:#2563eb,color:#1e3a8a
+  style PAYG fill:#f0f9ff,stroke:#0284c7,color:#0c4a6e
+  style CF fill:#fff7ed,stroke:#ea580c,color:#7c2d12
+  style VPS fill:#f5f3ff,stroke:#7c3aed,color:#4c1d95
+  style EXT fill:#ecfdf5,stroke:#059669,color:#064e3b
+
+  classDef cliNode fill:#ffffff,stroke:#2563eb,color:#0f172a
+  classDef payNode fill:#ffffff,stroke:#0284c7,color:#0f172a
+  classDef cfNode fill:#ffffff,stroke:#ea580c,color:#0f172a
+  classDef vpsNode fill:#ffffff,stroke:#7c3aed,color:#0f172a
+  classDef extNode fill:#ffffff,stroke:#059669,color:#0f172a
+
+  class PWA,SW,WASM cliNode
+  class PAY,ARK,AM payNode
+  class CFW,CODE,DOB,ALM cfNode
+  class CADDY,BRIDGE,DAEMON vpsNode
+  class DOH,DNS,NOSTR extNode
