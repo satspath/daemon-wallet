@@ -446,12 +446,12 @@ export default function SatspathSheet({
             role='status'
             aria-live='polite'
             data-testid='satspath-verified-review'
-            className='flex flex-col gap-3 rounded-lg border border-border p-3'
+            className='flex flex-col gap-2 rounded-lg border border-border p-3'
           >
             <Text bold small>
               {t('satspath.reviewHeading')}
             </Text>
-            <dl className='flex min-w-0 flex-col gap-2 text-xs'>
+            <dl className='flex min-w-0 flex-col gap-1 text-xs'>
               <div className='flex justify-between gap-2'>
                 <dt className='text-muted-foreground'>{t('satspath.railLabel')}</dt>
                 <dd>{satspathRailLabel(verified.rail, t)}</dd>
