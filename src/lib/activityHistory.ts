@@ -1,3 +1,4 @@
+import { historyAlias } from './satspathHistory'
 import type { Activity } from '@arkade-os/sdk'
 import { isRfqSwapTerminal } from '@arkade-os/swap'
 import { lnurlActivity } from '@arkade-os/lnurl-client/arkade'
@@ -62,6 +63,7 @@ const graftMetadata = (tx: Tx, metadata?: TransactionActivityMetadata): Tx =>
         ...tx,
         assetAction: metadata.assetAction ?? tx.assetAction,
         destination: metadata.destination ?? tx.destination,
+        satspathAlias: tx.type === 'sent' && metadata.destination ? historyAlias(metadata.satspathAlias) : undefined,
         lnSend: metadata.lnSend ?? tx.lnSend,
         networkFee: metadata.networkFee ?? tx.networkFee,
       }
@@ -124,6 +126,7 @@ const corridorSendTx = (
     // funding is not a thing this corridor can produce, but reading the
     // direction off the number is what keeps the row honest if it ever were.
     type: activity.amount > 0 ? 'received' : 'sent',
+    satspathAlias: activity.amount > 0 ? undefined : base.satspathAlias,
     lnSwap: {
       label: activity.intent?.label,
       outcome: activity.intent?.outcome,

@@ -1454,6 +1454,21 @@ button {
   font-variant-numeric: tabular-nums;
 }
 
+.table-row--full {
+  flex-wrap: wrap;
+  gap: 0.375rem 1rem;
+}
+
+.table-row--full .table-row__value-wrap {
+  margin-inline-start: auto;
+}
+
+.table-row--full .table-row__value {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
 .palette-dark .table--receipt {
   background: color-mix(in srgb, var(--neutral-50) 56%, var(--bg));
   box-shadow:

@@ -1,7 +1,10 @@
+import { readAllTransactionActivityMetadata, saveTransactionActivityMetadata } from '../../../lib/storage'
+import { activitiesToTxs } from '../../../lib/activityHistory'
+import TransactionsList from '../../../components/TransactionsList'
 import { useState } from 'react'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { ArkAddress, makeHandle, type IWallet, type PaymentRouter, type RouteQuote } from '@arkade-os/sdk'
+import { ArkAddress, makeHandle, TxType, type IWallet, type PaymentRouter, type RouteQuote } from '@arkade-os/sdk'
 import type { PrepareRequest } from '@satspath/wasm/wallet'
 import { hex } from '@scure/base'
 import {
@@ -1635,7 +1638,68 @@ describe('SatsPath auto-route off-chain and lowest-fee flow', () => {
     click('Tap to Sign')
     await waitFor(() => expect(send).toHaveBeenCalledWith({ address: mainnetArkDestination, amount: 21_000 }))
     expect(send).toHaveBeenCalledTimes(1)
+    await waitFor(() =>
+      expect(readAllTransactionActivityMetadata()['mainnet-ark-txid']?.satspathAlias).toBe('alice@example.com'),
+    )
     expect(collaborativeExitMock).not.toHaveBeenCalled()
+  })
+
+  it('restores the paid Founders alias by txid when two aliases and a direct send share one Arkade address', async () => {
+    const alias = 'wallet-test@satspath.com'
+    const sibling = 'wallet-test@daemon.satspath.com'
+    const txid = 'simulated-founders-send'
+    const handoff = mainnetArkHandoff(future())
+    mockPrepareByRail({
+      ark: () => ({ ...handoff, alias, proof: { ...handoff.proof, dns_name: dnsNameForAlias(alias) } }),
+    })
+    const send = vi.fn(async () => txid)
+    const form = renderStatefulSendForm({ ...mainnetArkOperator, ownAddress: mainnetOwnAddress, send })
+    await openSettledSatspathSheet()
+    fillAlias(alias)
+    fillAmount(String(handoff.amount_sats))
+    fireEvent.click(getResolveButton())
+    expect(await screen.findByTestId('satspath-verified-address')).toHaveTextContent(mainnetArkDestination)
+    fireEvent.click(getApplyButton())
+    await waitFor(() => expect(form.getSendInfo().satspath?.alias).toBe(alias))
+    const imported = form.getSendInfo()
+    form.unmount()
+    const review = renderSendDetails(imported, { ...mainnetArkOperator, wallet: form.svcWallet })
+    await expectAutoEvidence('Arkade', alias, [operatorPin])
+    expect(send).not.toHaveBeenCalled()
+    click('Tap to Sign')
+    await waitFor(() => expect(readAllTransactionActivityMetadata()[txid]?.satspathAlias).toBe(alias))
+    expect(send).toHaveBeenCalledExactlyOnceWith({ address: mainnetArkDestination, amount: handoff.amount_sats })
+    review.unmount()
+
+    const destination = mainnetArkDestination
+    saveTransactionActivityMetadata('other-alias', { destination, satspathAlias: sibling })
+    saveTransactionActivityMetadata('direct', { destination })
+    const activities = [txid, 'other-alias', 'direct'].map((id, index) => {
+      const summary = { createdAt: Date.now() - index * 1000, amount: -handoff.amount_sats, settled: true }
+      const key = { arkTxid: id, boardingTxid: '', commitmentTxid: '' }
+      return { id, ...summary, txs: [{ ...summary, key, type: TxType.TxSent }] }
+    })
+    const txs = activitiesToTxs(activities, { swaps: [], metadata: readAllTransactionActivityMetadata() })
+    expect(txs.find((tx) => tx.redeemTxid === 'direct')?.satspathAlias).toBeUndefined()
+    const setTxInfo = vi.fn()
+    render(
+      <NavigationContext.Provider value={mockNavigationContextValue}>
+        <FlowContext.Provider value={{ ...mockFlowContextValue, setTxInfo }}>
+          <WalletContext.Provider value={{ ...mockWalletContextValue, txs }}>
+            <TransactionsList mode='static' />
+          </WalletContext.Provider>
+        </FlowContext.Provider>
+      </NavigationContext.Provider>,
+    )
+    for (const [paid, id] of [
+      [alias, txid],
+      [sibling, 'other-alias'],
+    ]) {
+      fireEvent.click(screen.getByText(paid))
+      expect(setTxInfo).toHaveBeenLastCalledWith(
+        expect.objectContaining({ redeemTxid: id, destination, satspathAlias: paid }),
+      )
+    }
   })
 
   it('picks Lightning when lowest fee, quotes RFQ before apply, and carries the exact quote through approval with no second request', async () => {
@@ -1707,6 +1771,9 @@ describe('SatsPath auto-route off-chain and lowest-fee flow', () => {
     click('Tap to Sign')
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
     expect(quote).toHaveBeenCalledTimes(1)
+    await waitFor(() =>
+      expect(readAllTransactionActivityMetadata()['ln-txid']?.satspathAlias).toBe(lightning.signed.profile.alias),
+    )
     expect(collaborativeExitMock).not.toHaveBeenCalled()
   })
 

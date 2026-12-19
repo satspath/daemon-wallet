@@ -1,3 +1,4 @@
+import { paidAlias } from '../../../lib/satspathHistory'
 import { useContext, useEffect, useRef, useState } from 'react'
 import { ShieldCheck } from 'lucide-react'
 import Button from '../../../components/Button'
@@ -19,6 +20,7 @@ import FlexCol from '../../../components/FlexCol'
 import { operatorErrorText, InsufficientFundsError, maxCollaborativeExit, sendOffChain } from '../../../lib/operator'
 import {
   ASSET_RAIL,
+  LIGHTNING_RAIL,
   LNURL_ARKADE_RAIL,
   ONCHAIN_ROUTE_LOG,
   ONCHAIN_SWAP_RAIL,
@@ -350,6 +352,7 @@ export default function SendDetails() {
     rememberDestination()
     saveTransactionActivityMetadata(txid, {
       destination: details?.destination,
+      satspathAlias: paidAlias(satspath, details?.destination, isAssetSend ? undefined : 'ark'),
       networkFee: details?.fees,
     })
     // Refresh now instead of waiting on the worker's VTXO_UPDATE broadcast:
@@ -399,7 +402,17 @@ export default function SendDetails() {
   const handleSent = (txid: string | undefined, total: number, fee: number, railId: string, swapId?: string) => {
     rememberDestination()
     if (txid) {
-      saveTransactionActivityMetadata(txid, { destination: details?.destination, networkFee: fee })
+      const rail =
+        railId === LIGHTNING_RAIL
+          ? 'lightning'
+          : railId === ONCHAIN_SWAP_RAIL || railId === WALLET_EXIT_RAIL
+            ? 'onchain'
+            : undefined
+      saveTransactionActivityMetadata(txid, {
+        destination: details?.destination,
+        satspathAlias: paidAlias(satspath, details?.destination, rail),
+        networkFee: fee,
+      })
     }
     reloadWallet().catch(consoleError)
     if (

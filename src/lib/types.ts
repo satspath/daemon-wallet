@@ -137,6 +137,7 @@ export type Tx = {
   boardingTxid: string
   createdAt: number
   destination?: string
+  satspathAlias?: string
   explorable: string | undefined
   /** Stable identity for this history row, from the activity that produced it.
    *  Not a txid — never render it, never build an explorer link from it. */

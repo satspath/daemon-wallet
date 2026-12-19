@@ -52,6 +52,20 @@ describe('arkTransactionToTx', () => {
     })
     expect(arkTransactionToTx(arkTx(), metadata).destination).toBeUndefined()
   })
+
+  it('keeps the paid alias and actual destination on a send only, never inventing old aliases', () => {
+    const sent = arkTx({ type: 'SENT' as ArkTransaction['type'] })
+    const metadata = { destination: 'ark-destination', satspathAlias: 'alice@example.com', savedAt: 0 }
+    expect(arkTransactionToTx(sent, metadata)).toMatchObject({
+      destination: metadata.destination,
+      satspathAlias: metadata.satspathAlias,
+    })
+    expect(arkTransactionToTx(arkTx(), metadata).satspathAlias).toBeUndefined()
+    expect(
+      arkTransactionToTx(sent, { ...metadata, satspathAlias: 'alice@example.com\n' }).satspathAlias,
+    ).toBeUndefined()
+    expect(arkTransactionToTx(sent, { destination: metadata.destination, savedAt: 0 }).satspathAlias).toBeUndefined()
+  })
 })
 
 describe('sortLocalTxs', () => {

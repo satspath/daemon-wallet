@@ -1,3 +1,4 @@
+import { historyAlias } from './satspathHistory'
 import type { ArkTransaction } from '@arkade-os/sdk'
 import type { TransactionActivityMetadata } from './storage'
 import type { Tx } from './types'
@@ -21,6 +22,8 @@ export const arkTransactionToTx = (tx: ArkTransaction, activityMetadata?: Transa
     assets,
     boardingTxid: key.boardingTxid,
     destination: type === 'SENT' ? activityMetadata?.destination : undefined,
+    satspathAlias:
+      type === 'SENT' && activityMetadata?.destination ? historyAlias(activityMetadata.satspathAlias) : undefined,
     lnSend: type === 'SENT' ? activityMetadata?.lnSend : undefined,
     redeemTxid: key.arkTxid,
     roundTxid: key.commitmentTxid,

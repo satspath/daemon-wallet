@@ -140,6 +140,7 @@ const TransactionLine = ({
             : tx.type === 'sent'
               ? t('transaction.sent')
               : t('transaction.received'))
+  const alias = tx.type === 'sent' ? tx.satspathAlias : undefined
   const Kind = () => <span className='activity-row__kind'>{kindLabel}</span>
 
   const swapRoute = swap ? swapRouteLabel(tx) : ''
@@ -183,6 +184,7 @@ const TransactionLine = ({
       <Icon />
       <div className='activity-row__copy'>
         <Kind />
+        {alias ? <span className='text-xs font-medium wrap-anywhere text-foreground'>{alias}</span> : null}
         <When />
       </div>
     </div>
@@ -359,7 +361,8 @@ export default function TransactionsList({
         : tx.type === 'exit'
           ? t('transaction.exited')
           : t('transaction.received')
-    return t('transaction.keyboardNavAria', { type: typeLabel, amount: String(tx.amount) })
+    const label = t('transaction.keyboardNavAria', { type: typeLabel, amount: String(tx.amount) })
+    return tx.type === 'sent' && tx.satspathAlias ? `${label} · ${tx.satspathAlias}` : label
   }
 
   const handleClick = (tx: Tx) => {

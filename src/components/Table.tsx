@@ -8,7 +8,14 @@ import { hapticSubtle } from '../lib/haptics'
 import { useTranslation } from '../providers/language'
 import ExternalLinkIcon from '../icons/ExternalLink'
 
-export type TableLine = [string, string | undefined, JSX.Element?, (() => void)?, JSX.Element?]
+export type TableLine = [
+  title: string,
+  value: string | undefined,
+  icon?: JSX.Element,
+  onClick?: () => void,
+  extra?: JSX.Element,
+  display?: 'full',
+]
 export type TableData = TableLine[]
 
 export default function Table({ data, variant = 'default' }: { data: TableData; variant?: 'default' | 'receipt' }) {
@@ -45,7 +52,7 @@ export default function Table({ data, variant = 'default' }: { data: TableData; 
   return (
     <Focusable id='outer' inactive={focused} onEnter={focusOnFirstRow} ariaLabel={ariaLabel()}>
       <FlexCol className={isReceipt ? 'table table--receipt' : 'table sp-table-default'} gap='0'>
-        {data.map(([title, value, icon, onClick, extra]) =>
+        {data.map(([title, value, icon, onClick, extra, display]) =>
           value == '' || value === undefined || value === null ? null : (
             <Focusable
               id={title}
@@ -56,7 +63,7 @@ export default function Table({ data, variant = 'default' }: { data: TableData; 
               ariaLabel={ariaLabel(title, value)}
             >
               {isReceipt ? (
-                <div className='table-row'>
+                <div className={display === 'full' ? 'table-row table-row--full' : 'table-row'}>
                   <div className='table-row__label'>
                     {icon ? <span className='table-row__icon'>{icon}</span> : null}
                     <span className='table-row__title'>{title}</span>
@@ -69,7 +76,7 @@ export default function Table({ data, variant = 'default' }: { data: TableData; 
                       </span>
                     ) : null}
                     <span className='table-row__value tappable' onClick={() => copy(value)} data-testid={title}>
-                      {prettyLongText(value, onClick ? 8 : undefined)}
+                      {display === 'full' ? value : prettyLongText(value, onClick ? 8 : undefined)}
                     </span>
                   </div>
                 </div>
@@ -87,7 +94,7 @@ export default function Table({ data, variant = 'default' }: { data: TableData; 
                       </span>
                     ) : null}
                     <Text color='fg' copy={value} small bold testId={title}>
-                      {prettyLongText(value, onClick ? 8 : undefined)}
+                      {display === 'full' ? value : prettyLongText(value, onClick ? 8 : undefined)}
                     </Text>
                   </div>
                 </div>

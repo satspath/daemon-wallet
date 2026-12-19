@@ -64,6 +64,33 @@ describe('TransactionsList', () => {
     expect(setTxInfo).toHaveBeenCalledWith(tx)
     expect(navigate).toHaveBeenCalledWith(Pages.Transaction)
   })
+  it('shows the recorded payment alias on sent transactions and keeps the destination in the receipt', () => {
+    const tx = {
+      ...mockWalletContextValue.txs[0],
+      type: 'sent',
+      boardingTxid: '',
+      destination: 'ark-destination',
+      satspathAlias: 'alice@example.com',
+    }
+    const setTxInfo = vi.fn()
+    render(
+      <NavigationContext.Provider value={mockNavigationContextValue}>
+        <ConfigContext.Provider value={mockConfigContextValue}>
+          <FiatContext.Provider value={mockFiatContextValue}>
+            <FlowContext.Provider value={{ ...mockFlowContextValue, setTxInfo }}>
+              <WalletContext.Provider value={{ ...mockWalletContextValue, txs: [tx] }}>
+                <TransactionsList mode='static' />
+              </WalletContext.Provider>
+            </FlowContext.Provider>
+          </FiatContext.Provider>
+        </ConfigContext.Provider>
+      </NavigationContext.Provider>,
+    )
+    fireEvent.click(screen.getByText(/alice@example.com/))
+    expect(setTxInfo).toHaveBeenCalledWith(
+      expect.objectContaining({ destination: 'ark-destination', satspathAlias: 'alice@example.com' }),
+    )
+  })
   it('filters the list by transaction type', () => {
     const swapTx = { ...mockWalletContextValue.txs[0], roundTxid: 'swap-tx', type: 'swap' }
     const sentTx = { ...mockWalletContextValue.txs[0], roundTxid: 'sent-tx', type: 'sent' }

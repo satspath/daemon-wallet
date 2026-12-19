@@ -79,6 +79,7 @@ export const saveLastSats = (pubkey: string, sats: number): void => {
 export type TransactionActivityMetadata = {
   assetAction?: 'issued' | 'reissued' | 'burned'
   destination?: string
+  satspathAlias?: string
   /** When a unilaterally exited VTXO's exit transaction confirmed onchain, in
    * unix seconds. Shares its entry with the receive row that was created by the
    * same txid — harmless, since the graft in `activityHistory` reads none of

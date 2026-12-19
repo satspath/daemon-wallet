@@ -40,6 +40,8 @@ export interface DetailsProps {
   amountDisplay?: TransactionAmountDisplay
   date?: string
   destination?: string
+  satspathAlias?: string
+  currentAlias?: string
   direction?: string
   /** Rendered as a small action beside the destination when it is savable. */
   saveContactAction?: { label: string; onClick: () => void }
@@ -94,6 +96,8 @@ export default function Details({ details, variant }: { details?: DetailsProps; 
     date,
     direction,
     destination,
+    satspathAlias,
+    currentAlias,
     contactBadge,
     saveContactAction,
     expiry,
@@ -213,6 +217,8 @@ export default function Details({ details, variant }: { details?: DetailsProps; 
     [t('accounts.address'), address, <TypeIcon key='address-icon' />],
     [t('accounts.arknote'), arknote, <NotesIcon key='notes-icon' small />],
     [t('accounts.invoice'), invoice, <TypeIcon key='invoice-icon' />],
+    [t('alias.currentAlias'), currentAlias, <TypeIcon key='current-alias-icon' />, undefined, undefined, 'full'],
+    [t('satspath.aliasLabel'), satspathAlias, <TypeIcon key='satspath-alias-icon' />, undefined, undefined, 'full'],
     [
       t('accounts.destination'),
       destination,

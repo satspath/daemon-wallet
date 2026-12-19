@@ -304,6 +304,27 @@ describe('Transaction screen', () => {
     expect(screen.getByTestId('Total')).toHaveTextContent('10,000')
   })
 
+  it('shows the full paid alias even when it is longer than the receipt address preview', () => {
+    const alias = 'wallet-test-2@daemon.satspath.com'
+    const sentTx = {
+      ...mockTxInfo,
+      boardingTxid: '',
+      destination: 'ark1testaddress',
+      satspathAlias: alias,
+      type: 'sent',
+    }
+    render(
+      <FlowContext.Provider value={{ ...mockFlowContextValue, txInfo: sentTx }}>
+        <WalletContext.Provider value={{ ...mockWalletContextValue, txs: [sentTx] }}>
+          <Transaction />
+        </WalletContext.Provider>
+      </FlowContext.Provider>,
+    )
+    expect(screen.getByTestId('Payment alias')).toHaveTextContent(alias)
+    expect(screen.getByTestId('Destination')).toHaveTextContent(sentTx.destination)
+    expect(screen.queryByTestId('Current SatsPath alias')).not.toBeInTheDocument()
+  })
+
   it('saves a sent destination locally and reports a backup failure', async () => {
     const address = 'alice@pay.example'
     const backupContacts = vi.fn().mockRejectedValue(new Error('Relay unavailable'))
