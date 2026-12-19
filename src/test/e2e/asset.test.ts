@@ -112,6 +112,7 @@ test('should mint asset with fractional supply and burn it all', async ({ page }
   await page.getByTestId(/^asset-row-TST-/).click()
 
   // assert detail page
+  await expect(page.getByText('123.45 TST', { exact: true })).toBeVisible()
   await expect(page.getByText('TestCoin').first()).toBeVisible()
   await expect(page.getByText('TST').first()).toBeVisible()
   await expect(page.getByText(tr.mint.supply)).toBeVisible()
@@ -131,6 +132,7 @@ test('should mint asset with fractional supply and burn it all', async ({ page }
   const confirmDialog = page.getByRole('dialog', { name: tr.mint.confirmBurn, exact: true })
   await expect(confirmDialog).toBeVisible()
   await expect(confirmDialog.getByText(tr.mint.confirmBurn, { exact: true })).toBeVisible()
+  await expect(confirmDialog).toContainText('123.45 TST')
   await confirmDialog.getByRole('button', { name: tr.mint.burn, exact: true }).click()
 
   // back on detail page with reduced balance
