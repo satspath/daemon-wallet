@@ -22,6 +22,7 @@ import {
   canConvertCurrency,
   fromSatoshis,
   prettyAmount,
+  prettyDate,
   prettyFiatAmount,
   prettyNumber,
   satsFromEntry,
@@ -82,9 +83,17 @@ import UnverifiedBadge from '../../../components/UnverifiedBadge'
 import { useTranslation } from '../../../providers/language'
 import { CashContext } from '../../../providers/cash'
 import ContactPicker from '../../../components/ContactPicker'
+import SatspathSheet from '../../../components/SatspathSheet'
 import Checkbox from '../../../components/Checkbox'
 import InputContainer from '../../../components/InputContainer'
 import { contactForAddress, isReusableContact, sendDestination } from '../../../lib/contacts'
+import ShieldCheckOutline from '../../../icons/ShieldCheckOutline'
+import {
+  scheduleProofExpiry,
+  translateSatspathError,
+  validateSatspathBinding,
+  type SatspathVerification,
+} from '../../../lib/satspath'
 
 const isProductionEnv = !testDomains.some((d) => window.location.hostname.includes(d))
 
@@ -195,7 +204,7 @@ export default function SendForm() {
   const { amountIsAboveMaxLimit, amountIsBelowMinLimit, utxoTxsAllowed, vtxoTxsAllowed } = useContext(LimitsContext)
   const { navigate } = useContext(NavigationContext)
   const { outcomeOf, sendRouter } = useContext(SwapsContext)
-  const { t } = useTranslation()
+  const { language, t } = useTranslation()
   const { setVoucher } = useContext(CashContext)
   const {
     assetBalances,
@@ -210,7 +219,6 @@ export default function SendForm() {
   } = useContext(WalletContext)
 
   const [amount, setAmount] = useState<number>()
-  const [amountTextValue, setAmountTextValue] = useState('')
   const [amountIsReadOnly, setAmountIsReadOnly] = useState(false)
   const [assetOptions, setAssetOptions] = useState<AssetOption[]>([])
   const [deductFromAmount, setDeductFromAmount] = useState(false)
@@ -222,8 +230,9 @@ export default function SendForm() {
   const [proceed, setProceed] = useState(false)
   const [processing, setProcessing] = useState(false)
   // sendInfo.recipient survives a remount when the user comes back from details.
-  const [readyToParse, setReadyToParse] = useState(Boolean(sendInfo.recipient))
-  const [recipient, setRecipient] = useState(sendInfo.recipient ?? '')
+  const [readyToParse, setReadyToParse] = useState(Boolean(sendInfo.recipient && !sendInfo.satspath))
+  const [recipientState, setRecipientState] = useState({ recipient: sendInfo.recipient ?? '', generation: 0 })
+  const { recipient, generation } = recipientState
   const [recipientError, setRecipientError] = useState('')
   const [receivingAddresses, setReceivingAddresses] = useState<Addresses>()
   const [scan, setScan] = useState(false)
@@ -236,10 +245,14 @@ export default function SendForm() {
   const [showReserveModal, setShowReserveModal] = useState(false)
   const [contactSheetFor, setContactSheetFor] = useState<string>()
   const [contactName, setContactName] = useState('')
-  const [valueSats, setValueSats] = useState<number | undefined>(undefined)
+  const [valueSats, setValueSats] = useState(sendInfo.satspath ? sendInfo.satoshis : undefined)
   const [sendAll, setSendAll] = useState(false)
+  const [showSatspath, setShowSatspath] = useState(false)
+  const [satspathNowSec, setSatspathNowSec] = useState(() => Math.floor(Date.now() / 1000))
+  const [recipientPending, setRecipientPending] = useState(false)
 
   const timeoutRef = useRef<NodeJS.Timeout>()
+  const parseGenerationRef = useRef(0)
   const sendInfoRef = useRef(sendInfo)
   sendInfoRef.current = sendInfo
 
@@ -273,9 +286,40 @@ export default function SendForm() {
   )
   const activeAsset = accountAsset ?? selectedAsset
   const isAssetSend = activeAsset !== null
+  const hasAppIntent = appIntent?.status === 'send'
+  const isNormalBtcSend = !isAssetSend && !hasAppIntent
+  const satspath = sendInfo.satspath
+
+  useEffect(() => {
+    if (!satspath || satspath.expiresAt === null) return
+    setSatspathNowSec(Math.floor(Date.now() / 1000))
+    return scheduleProofExpiry(satspath.expiresAt, () => {
+      setSatspathNowSec(Math.floor(Date.now() / 1000))
+    })
+  }, [satspath])
+
+  const satspathBindingCode = satspath
+    ? validateSatspathBinding(
+        satspath,
+        {
+          address: sendInfo.address,
+          satoshis: sendInfo.satoshis,
+          network: operatorInfo.network,
+          operatorUrl: operatorInfo.url,
+          hasNonOnchainTarget: Boolean(
+            sendInfo.arkAddress || sendInfo.invoice || sendInfo.lnUrl || sendInfo.pendingLnSend,
+          ),
+          isAssetSend,
+          hasAppIntent,
+        },
+        satspathNowSec,
+      )
+    : null
+  const satspathError = satspathBindingCode ? translateSatspathError(satspathBindingCode, t) : ''
   // No destination at all is not a missing recipient: it issues an Arkade Cash
-  // voucher. A pre-filled target (deep link, previous step) still wins.
+  // voucher. A pre-filled target (deep link, previous step) or in-progress edit still wins.
   const isCash =
+    !recipientPending &&
     !isAssetSend &&
     !recipient.trim() &&
     !sendInfo.address &&
@@ -308,14 +352,16 @@ export default function SendForm() {
   const currencyConversionUseful = canConvertCurrency(config.currency, toFiat, fromFiat)
   const [entryMode, setEntryMode] = useState<InputAmountMode>(useFiat && currencyConversionUseful ? 'fiat' : 'unit')
   const fiatEntry = entryMode === 'fiat' && useFiat && currencyConversionUseful
+  const getTextValue = (sats: number, fiat = fiatEntry) => textFromSats(sats, fiat, config.unit, toFiat, fiatDecimals)
+  const [amountTextValue, setAmountTextValue] = useState(() =>
+    satspath && sendInfo.satoshis ? getTextValue(sendInfo.satoshis) : '',
+  )
 
   useEffect(() => {
     if (currencyConversionUseful || entryMode !== 'fiat') return
     setEntryMode('unit')
     setAmountTextValue(sendInfo.satoshis ? getTextValue(sendInfo.satoshis, false) : '')
   }, [config.unit, currencyConversionUseful, entryMode, sendInfo.satoshis])
-
-  const getTextValue = (sats: number, fiat = fiatEntry) => textFromSats(sats, fiat, config.unit, toFiat, fiatDecimals)
 
   const handleEntryModeChange = (mode: InputAmountMode) => {
     setEntryMode(mode)
@@ -412,18 +458,35 @@ export default function SendForm() {
   // every branch stores `recipient`: sendDestination trusts a payment URI there,
   // so one left over from an earlier parse would name the wrong payee
   useEffect(() => {
-    if (!readyToParse) return
+    if (!readyToParse || generation !== parseGenerationRef.current) return
+    let cancelled = false
+    const isStale = () => cancelled || parseGenerationRef.current !== generation
     setRecipientError('')
+    const finishParse = () => {
+      if (!isStale()) setRecipientPending(false)
+    }
     const parseRecipient = async () => {
-      if (!recipient) return setSendInfo((prev) => ({ ...prev, ...noTarget, recipient: undefined }))
+      if (!recipient) {
+        if (isStale()) return
+        setSendInfo((prev) => ({ ...prev, ...noTarget, recipient: undefined, satspath: undefined }))
+        finishParse()
+        return
+      }
       const lowerCaseData = recipient.toLowerCase().replace(/^lightning:/, '')
       if (isURLWithLightningQueryString(recipient)) {
         const url = new URL(recipient)
-        return setRecipient(url.searchParams.get('lightning')!)
+        if (isStale()) return
+        setRecipientState({ recipient: url.searchParams.get('lightning')!, generation })
+        return
       }
       if (isBip21(lowerCaseData)) {
         const { address, arkAddress, invoice, lnUrl, satoshis, assetId, assetAmount } = decodeBip21(recipient.trim())
-        if (!address && !arkAddress && !invoice && !lnUrl) return setRecipientError(t('send.unableToParseBip21'))
+        if (!address && !arkAddress && !invoice && !lnUrl) {
+          if (isStale()) return
+          setRecipientError(t('send.unableToParseBip21'))
+          finishParse()
+          return
+        }
         if (assetId) {
           let found = assetOptions.find((a) => a.assetId === assetId)
           if (!found) {
@@ -431,11 +494,14 @@ export default function SendForm() {
             if (!meta && svcWallet) {
               try {
                 const fetched = await svcWallet.assetManager.getAssetDetails(assetId)
+                if (isStale()) return
                 if (fetched) meta = setCacheEntry(assetId, fetched)
               } catch (err) {
+                if (isStale()) return
                 consoleError(err, `error fetching metadata for ${assetId}`)
               }
             }
+            if (isStale()) return
             const presentation = rawAssetPresentation(meta?.metadata, `${assetId.slice(0, 8)}...`)
             found = {
               assetId,
@@ -447,10 +513,11 @@ export default function SendForm() {
               trusted: isVerifiedAsset(assetId),
             }
           }
+          if (isStale()) return
           setSelectedAsset(found)
           const rawAmount = assetAmount ? unitsToAtomic(assetAmount, found.decimals) : BigInt(0)
           if (assetAmount) setAmountTextValue(assetAmount)
-          return setSendInfo((prev) => ({
+          setSendInfo((prev) => ({
             ...prev,
             address,
             arkAddress,
@@ -460,8 +527,12 @@ export default function SendForm() {
             satoshis: 0,
             assets: [{ assetId, amount: rawAmount }],
             pendingLnSend: invoice === prev.invoice ? prev.pendingLnSend : undefined,
+            satspath: undefined,
           }))
+          finishParse()
+          return
         }
+        if (isStale()) return
         setSendInfo((prev) => ({
           ...prev,
           account: prev.account,
@@ -473,16 +544,30 @@ export default function SendForm() {
           recipient,
           satoshis: satoshis ?? prev.satoshis,
           pendingLnSend: invoice && invoice === prev.invoice ? prev.pendingLnSend : undefined,
+          satspath: undefined,
         }))
         if (satoshis) setAmountTextValue(getTextValue(satoshis))
+        finishParse()
         return
       }
       if (isValidArkAddress(lowerCaseData)) {
-        return setSendInfo((prev) => ({ ...prev, ...noTarget, recipient, arkAddress: lowerCaseData }))
+        if (isStale()) return
+        setSendInfo((prev) => ({
+          ...prev,
+          ...noTarget,
+          recipient,
+          arkAddress: lowerCaseData,
+          satspath: undefined,
+        }))
+        finishParse()
+        return
       }
       if (isLightningInvoice(lowerCaseData)) {
         if (isAssetSend) {
-          return setRecipientError(t('send.assetsOnlyToArkade'))
+          if (isStale()) return
+          setRecipientError(t('send.assetsOnlyToArkade'))
+          finishParse()
+          return
         }
         // Amount from the wallet's own decoder; expiry and chain are re-checked
         // by the RFQ client before any solver sees the invoice.
@@ -490,9 +575,18 @@ export default function SendForm() {
         try {
           satoshis = decodeInvoice(lowerCaseData).amountSats
         } catch {
-          return setRecipientError(t('send.unableToDecodeInvoice'))
+          if (isStale()) return
+          setRecipientError(t('send.unableToDecodeInvoice'))
+          finishParse()
+          return
         }
-        if (!satoshis) return setRecipientError(t('send.invoiceMustHaveAmount'))
+        if (!satoshis) {
+          if (isStale()) return
+          setRecipientError(t('send.invoiceMustHaveAmount'))
+          finishParse()
+          return
+        }
+        if (isStale()) return
         setSendInfo((prev) => ({
           ...prev,
           ...noTarget,
@@ -500,37 +594,61 @@ export default function SendForm() {
           invoice: lowerCaseData,
           satoshis,
           pendingLnSend: lowerCaseData === prev.invoice ? prev.pendingLnSend : undefined,
+          satspath: undefined,
         }))
         setAmountTextValue(getTextValue(satoshis))
         // The field text may be fiat, and cents cannot round-trip sats; this is
         // the amount the invoice named, which the field must never re-derive.
         setValueSats(satoshis)
         setAmountIsReadOnly(true)
+        finishParse()
         return
       }
       if (isBTCAddress(recipient)) {
         if (isAssetSend) {
-          return setRecipientError(t('send.assetsOnlyToArkade'))
+          if (isStale()) return
+          setRecipientError(t('send.assetsOnlyToArkade'))
+          finishParse()
+          return
         }
-        return setSendInfo((prev) => ({ ...prev, ...noTarget, recipient, address: recipient }))
+        if (isStale()) return
+        setSendInfo((prev) => ({
+          ...prev,
+          ...noTarget,
+          recipient,
+          address: recipient,
+          satspath: prev.satspath?.address === recipient ? prev.satspath : undefined,
+        }))
+        finishParse()
+        return
       }
       if (isArkNote(lowerCaseData)) {
         try {
           const { value } = ArkNote.fromString(recipient)
+          if (isStale()) return
           setNoteInfo({ note: recipient, satoshis: value })
+          finishParse()
           return navigate(Pages.NotesRedeem)
         } catch (err) {
           consoleError(err, 'error parsing ark note')
         }
       }
       if (isValidLnUrl(lowerCaseData)) {
-        return setSendInfo((prev) => ({ ...prev, ...noTarget, recipient, lnUrl: lowerCaseData }))
+        if (isStale()) return
+        setSendInfo((prev) => ({ ...prev, ...noTarget, recipient, lnUrl: lowerCaseData, satspath: undefined }))
+        finishParse()
+        return
       }
+      if (isStale()) return
       setRecipientError(t('send.invalidRecipient'))
       setReadyToParse(false)
+      finishParse()
     }
     parseRecipient()
-  }, [recipient, isAssetSend, readyToParse])
+    return () => {
+      cancelled = true
+    }
+  }, [recipient, generation, isAssetSend, readyToParse])
 
   // verify the current recipient with branta (the SDK only looks up destinations it can encrypt)
   useEffect(() => {
@@ -659,7 +777,8 @@ export default function SendForm() {
 
   // validate recipient addresses
   useEffect(() => {
-    if (!receivingAddresses) return
+    // A prior render's effects can flush after a new selection, including its amount and read-only state.
+    if (!receivingAddresses || generation !== parseGenerationRef.current) return
     const { offchainAddr } = receivingAddresses
     const { address, arkAddress, invoice, lnUrl, satoshis } = sendInfo
     // check server limits for onchain transactions
@@ -696,11 +815,21 @@ export default function SendForm() {
         invo = undefined
         if (!address && !lnUrl) return setRecipientError(t('send.unableToDecodeInvoice'))
       }
-      setSendInfo((prev) => ({ ...prev, satoshis: sats, invoice: invo }))
+      setSendInfo((prev) =>
+        prev.invoice === invoice && !prev.arkAddress ? { ...prev, satoshis: sats, invoice: invo } : prev,
+      )
     }
     // everything is ok, clean error
     setRecipientError('')
-  }, [receivingAddresses, sendInfo.address, sendInfo.arkAddress, sendInfo.invoice, sendInfo.lnUrl, sendInfo.recipient])
+  }, [
+    generation,
+    receivingAddresses,
+    sendInfo.address,
+    sendInfo.arkAddress,
+    sendInfo.invoice,
+    sendInfo.lnUrl,
+    sendInfo.recipient,
+  ])
 
   const lnurlAmountUnavailable = Boolean(
     lnUrlResponse &&
@@ -837,12 +966,20 @@ export default function SendForm() {
     if (sendInfo.arkAddress) {
       setDeductFromAmount(false)
     } else if (onlyBtcAddress) {
-      // Only send-max pays its fees out of the amount; any other amount arrives in full.
-      setDeductFromAmount(satoshis > 0 && satoshis === liquidBalance)
+      // Only send-max pays its fees out of the amount; any other amount (or a SatsPath-bound exact amount) arrives in full.
+      setDeductFromAmount(!sendInfo.satspath && satoshis > 0 && satoshis === liquidBalance)
     } else {
       setDeductFromAmount(false)
     }
-  }, [liquidBalance, sendInfo.satoshis, sendInfo.address, sendInfo.arkAddress, sendInfo.invoice, sendInfo.lnUrl])
+  }, [
+    liquidBalance,
+    sendInfo.satoshis,
+    sendInfo.address,
+    sendInfo.arkAddress,
+    sendInfo.invoice,
+    sendInfo.lnUrl,
+    sendInfo.satspath,
+  ])
 
   // The same destination rememberSentDestination will save, so the tick can be checked against it.
   const destination = sendDestination(sendInfo)
@@ -897,7 +1034,11 @@ export default function SendForm() {
       const num = Number(value)
       if (Number.isNaN(num) || !Number.isFinite(num)) return setError(t('send.invalidAmount'))
       const sats = satsFromEntry(num, fiatEntry, config.unit, fromFiat)
-      setSendInfo({ ...sendInfo, satoshis: sats })
+      setSendInfo({
+        ...sendInfo,
+        satoshis: sats,
+        satspath: sendInfo.satspath?.amountSats === sats ? sendInfo.satspath : undefined,
+      })
     }
   }
 
@@ -911,7 +1052,11 @@ export default function SendForm() {
     setEntryMode(inputMode === 'fiat' ? 'fiat' : 'unit')
     setAmountTextValue(value)
     setValueSats(sats)
-    setSendInfo({ ...sendInfo, satoshis: sats })
+    setSendInfo({
+      ...sendInfo,
+      satoshis: sats,
+      satspath: sendInfo.satspath?.amountSats === sats ? sendInfo.satspath : undefined,
+    })
   }
 
   const handleSelectAsset = (asset: AssetOption | null) => {
@@ -927,30 +1072,51 @@ export default function SendForm() {
         address: '',
         assets: [{ assetId: asset.assetId, amount: BigInt(0) }],
         satoshis: 0,
+        satspath: undefined,
       })
     } else {
-      setSendInfo({ ...sendInfo, account: undefined, assets: undefined, satoshis: 0 })
+      setSendInfo({ ...sendInfo, account: undefined, assets: undefined, satoshis: 0, satspath: undefined })
     }
     setAmountTextValue('')
   }
 
-  const handleRecipientChange = (recipient: string) => {
+  // Invalidate pending work synchronously and trigger parsing even for an identical scan or contact.
+  const replaceRecipient = (recipient: string) => {
     if (timeoutRef.current) clearTimeout(timeoutRef.current)
-    setRecipient(recipient)
-    // A new destination pins no amount until it is parsed.
+    setRecipientState({ recipient, generation: ++parseGenerationRef.current })
+  }
+
+  const handleRecipientChange = (recipient: string) => {
+    replaceRecipient(recipient)
+    // A new destination pins no amount or prior target until it is parsed.
     setValueSats(undefined)
     setAmountIsReadOnly(false)
     setReadyToParse(false)
+    setRecipientPending(true)
     setRawScanData('')
+    setSendInfo((prev) => ({
+      ...prev,
+      ...noTarget,
+      recipient: undefined,
+      saveAsContact: undefined,
+      satspath: undefined,
+    }))
     timeoutRef.current = setTimeout(() => setReadyToParse(true), RECIPIENT_DEBOUNCE_MS)
   }
 
-  const handleSelectContact = (address: string) => {
-    if (timeoutRef.current) clearTimeout(timeoutRef.current)
-    setRecipient(address)
+  const handleSelectRecipient = (address: string, scanned = false) => {
+    replaceRecipient(address)
     setValueSats(undefined)
     setAmountIsReadOnly(false)
-    setRawScanData('')
+    setRawScanData(scanned ? address : '')
+    setRecipientPending(true)
+    setSendInfo((prev) => ({
+      ...prev,
+      ...noTarget,
+      recipient: undefined,
+      saveAsContact: undefined,
+      satspath: undefined,
+    }))
     setReadyToParse(true)
   }
 
@@ -979,9 +1145,79 @@ export default function SendForm() {
     lnUrlResponse?.transferAmounts?.some((method) => method.method === 'Ark' && method.available),
   )
 
+  const handleSatspathApply = (verified: SatspathVerification) => {
+    if (!isNormalBtcSend) return
+    const bindingFailure = validateSatspathBinding(verified, {
+      address: verified.address,
+      satoshis: verified.amountSats,
+      network: operatorInfo.network,
+      operatorUrl: operatorInfo.url,
+      hasNonOnchainTarget: false,
+      isAssetSend,
+      hasAppIntent,
+    })
+    if (bindingFailure) {
+      setError(translateSatspathError(bindingFailure, t))
+      return
+    }
+    replaceRecipient(verified.address)
+    setError('')
+    setRecipientError('')
+    setRawScanData('')
+    setAmountIsReadOnly(false)
+    setSendAll(false)
+    setRecipientPending(false)
+    setValueSats(verified.amountSats)
+    setAmountTextValue(getTextValue(verified.amountSats))
+    // Construct fresh SendInfo so stale assets, app intents, invoices, Ark addresses, or LNURL targets cannot survive.
+    setSendInfo({
+      address: verified.address,
+      recipient: verified.address,
+      satoshis: verified.amountSats,
+      satspath: verified,
+    })
+    setReadyToParse(false)
+    setShowSatspath(false)
+  }
+
+  const handleClearSatspath = () => {
+    replaceRecipient('')
+    setAmountTextValue('')
+    setValueSats(undefined)
+    setSendAll(false)
+    setRecipientError('')
+    setRecipientPending(false)
+    setReadyToParse(false)
+    setSendInfo({
+      address: undefined,
+      recipient: undefined,
+      satoshis: 0,
+      satspath: undefined,
+    })
+  }
+
   const handleContinue = async () => {
+    if (recipientPending) return
     setProcessing(true)
     const satoshis = sendInfo.satoshis ?? 0
+    if (sendInfo.satspath) {
+      const bindingFailure = validateSatspathBinding(sendInfo.satspath, {
+        address: sendInfo.address,
+        satoshis,
+        network: operatorInfo.network,
+        operatorUrl: operatorInfo.url,
+        hasNonOnchainTarget: Boolean(
+          sendInfo.arkAddress || sendInfo.invoice || sendInfo.lnUrl || sendInfo.pendingLnSend,
+        ),
+        isAssetSend,
+        hasAppIntent,
+      })
+      if (bindingFailure) {
+        setError(translateSatspathError(bindingFailure, t))
+        setProcessing(false)
+        return
+      }
+    }
     // The recipient and amount stay editable during the awaits below; a result for either's old value is dropped.
     const target = sendInfo.lnUrl
     const stale = () => sendInfoRef.current.lnUrl !== target || (sendInfoRef.current.satoshis ?? 0) !== satoshis
@@ -1065,7 +1301,11 @@ export default function SendForm() {
       setAmount(liquidBalance)
       setValueSats(liquidBalance)
       setSendAll(true)
-      setSendInfo({ ...sendInfo, satoshis: liquidBalance })
+      setSendInfo({
+        ...sendInfo,
+        satoshis: liquidBalance,
+        satspath: sendInfo.satspath?.amountSats === liquidBalance ? sendInfo.satspath : undefined,
+      })
       setAmountTextValue(getTextValue(liquidBalance))
     }
   }
@@ -1141,6 +1381,8 @@ export default function SendForm() {
       (lnUrl && !arkAddress && !address && !invoice && !lnUrlResponse) ||
       (lnUrlArkMethodAvailable && !receivingAddresses?.offchainAddr) ||
       Boolean(recipientError) ||
+      Boolean(satspathError) ||
+      recipientPending ||
       lnurlAmountUnavailable ||
       amountIsAboveMaxLimit(satoshis) ||
       amountIsBelowMinLimit(satoshis) ||
@@ -1208,9 +1450,7 @@ export default function SendForm() {
         label={t('send.recipientAddress')}
         onData={(data) => {
           setScan(false)
-          setRecipient(data)
-          setRawScanData(data)
-          setReadyToParse(true)
+          handleSelectRecipient(data, true)
         }}
         onError={smartSetError}
       />
@@ -1264,7 +1504,62 @@ export default function SendForm() {
               <Text smaller color='neutral-500'>
                 {isCash ? t('send.voucherDestination') : t('send.recipientOrVoucher')}
               </Text>
-              <ContactPicker disabled={processing} onSelect={handleSelectContact} />
+              <ContactPicker disabled={processing} onSelect={handleSelectRecipient} />
+              {isNormalBtcSend ? (
+                <button
+                  type='button'
+                  className='contact-picker-trigger'
+                  disabled={processing}
+                  onClick={() => {
+                    setKeys(false)
+                    setScan(false)
+                    setShowSatspath(true)
+                  }}
+                >
+                  <ShieldCheckOutline />
+                  <span>{t('satspath.action')}</span>
+                </button>
+              ) : null}
+              {satspath ? (
+                <div
+                  data-testid='satspath-verified-banner'
+                  className='flex flex-col gap-2 rounded-lg border border-border p-3 text-xs'
+                >
+                  <div className='flex items-center justify-between gap-2'>
+                    <span className='font-medium text-foreground'>{t('satspath.verifiedBannerTitle')}</span>
+                    <button
+                      type='button'
+                      className='text-xs text-muted-foreground underline hover:text-foreground'
+                      onClick={handleClearSatspath}
+                    >
+                      {t('satspath.clearVerification')}
+                    </button>
+                  </div>
+                  <div className='flex justify-between gap-2'>
+                    <span className='text-muted-foreground'>{t('satspath.aliasLabel')}</span>
+                    <span className='font-mono break-all text-foreground'>{satspath.displayAlias}</span>
+                  </div>
+                  <div className='flex justify-between gap-2'>
+                    <span className='text-muted-foreground'>{t('satspath.sourceLabel')}</span>
+                    <span className='text-foreground'>
+                      {satspath.proofSource === 'signed_profile'
+                        ? t('satspath.sourceSignedProfile')
+                        : t('satspath.sourceDnssec')}
+                    </span>
+                  </div>
+                  <div className='flex justify-between gap-2'>
+                    <span className='text-muted-foreground'>{t('satspath.expiryLabel')}</span>
+                    <span className='font-mono text-foreground'>
+                      {satspath.expiresAt === null ? t('satspath.noExpiry') : prettyDate(satspath.expiresAt, language)}
+                    </span>
+                  </div>
+                  {satspathError ? (
+                    <div role='alert'>
+                      <ErrorMessage error text={satspathError} />
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
               {canSaveRecipient ? (
                 <Checkbox checked={savingAsContact} onChange={toggleSaveAsContact} text={t('contacts.saveAsContact')} />
               ) : null}
@@ -1452,6 +1747,17 @@ export default function SendForm() {
           <Button label={t('common.cancel')} secondary onClick={() => setContactSheetFor(undefined)} />
         </div>
       </SheetModal>
+      {isNormalBtcSend ? (
+        <SatspathSheet
+          isOpen={showSatspath}
+          onClose={() => setShowSatspath(false)}
+          onApply={handleSatspathApply}
+          walletNetwork={operatorInfo.network}
+          operatorUrl={operatorInfo.url}
+          onchainAllowed={utxoTxsAllowed()}
+          initialAmountSats={sendInfo.satoshis}
+        />
+      ) : null}
     </>
   )
 }

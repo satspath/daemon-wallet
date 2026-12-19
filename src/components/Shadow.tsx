@@ -35,19 +35,25 @@ export default function Shadow({
 }: ShadowProps) {
   const style: React.CSSProperties = {
     backgroundColor: darkPurple
-      ? 'var(--purplebg)'
+      ? 'var(--brand-smoke)'
       : purple
-        ? 'var(--purple)'
+        ? 'var(--brand-primary)'
         : red
-          ? 'var(--red)'
+          ? 'var(--brand-red)'
           : lighter
             ? 'var(--neutral-50)'
             : inverted
-              ? 'var(--magenta)'
+              ? 'var(--brand-red)'
               : 'var(--neutral-100)',
-    border: border ? `1px solid var(--${borderPurple ? 'purple' : 'neutral-100'})` : undefined,
+    border: border ? `1px solid var(--${borderPurple ? 'brand-primary' : 'neutral-100'})` : undefined,
     borderRadius: squared ? undefined : '0.5rem',
-    color: purple || darkPurple ? 'white' : '',
+    color: darkPurple
+      ? 'var(--brand-ivory)'
+      : purple
+        ? 'var(--brand-primary-fg)'
+        : red || inverted
+          ? 'var(--brand-ink)'
+          : '',
     cursor: onClick ? 'pointer' : undefined,
     overflow: 'hidden',
     padding: slim ? '0.25rem' : fat ? '1rem' : '0.5rem',

@@ -273,6 +273,12 @@ export default function Init() {
                   >
                     {t('browser.welcome')}
                   </h1>
+                  <p
+                    className='font-mono text-[11px] tracking-[0.1em] uppercase text-neutral-500'
+                    style={{ paddingLeft: 4, marginTop: '0.25rem' }}
+                  >
+                    SatsPath
+                  </p>
                 </motion.div>
               </div>
 

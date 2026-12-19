@@ -101,13 +101,13 @@
   /* shadcn required tokens */
   --color-background: var(--bg);
   --color-foreground: var(--fg);
-  --color-primary: var(--purple-700);
-  --color-primary-foreground: #fff;
+  --color-primary: var(--brand-primary);
+  --color-primary-foreground: var(--brand-primary-fg);
   /* Secondary: lighter neutral so buttons don't read as disabled. */
   --color-secondary: var(--neutral-100);
   --color-secondary-foreground: var(--fg);
-  --color-destructive: var(--red-700);
-  --color-destructive-foreground: #fff;
+  --color-destructive: var(--brand-red);
+  --color-destructive-foreground: var(--brand-ink);
   --color-accent: var(--neutral-50);
   --color-accent-foreground: var(--fg);
   --color-muted: var(--neutral-100);
@@ -118,7 +118,7 @@
   --color-card-foreground: var(--fg);
   --color-input: var(--neutral-200);
   --color-border: var(--neutral-100);
-  --color-ring: var(--purple-700);
+  --color-ring: var(--brand-focus);
 
   /* ======================================
    * TYPOGRAPHY
@@ -159,9 +159,9 @@
   --text-9xl--line-height: var(--text-9xl-line);
 
   /*
-   * Heading / display scale — TT Firs Neue. Use text-heading-* for actual
+   * Heading / display scale — Geist. Use text-heading-* for actual
    * headings (h1-h6, hero text). Ships font, line-height, letter-spacing, and
-   * semi-bold weight in one utility so callers don't forget any of them.
+   * medium weight in one utility so callers don't forget any of them.
    */
   --text-heading-sm: var(--heading-sm-size);
   --text-heading-sm--line-height: var(--heading-sm-line);
@@ -391,70 +391,70 @@
 }
 
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
+  --background: #eeeae2;
+  --foreground: #050506;
+  --card: #f4f1ea;
+  --card-foreground: #050506;
+  --popover: #eeeae2;
+  --popover-foreground: #050506;
+  --primary: #050506;
+  --primary-foreground: #eeeae2;
+  --secondary: #e2ddd3;
+  --secondary-foreground: #050506;
+  --muted: #e2ddd3;
+  --muted-foreground: #585b58;
+  --accent: #e6e1d7;
+  --accent-foreground: #050506;
+  --destructive: #a9162a;
+  --border: rgb(5 5 6 / 12%);
+  --input: rgb(5 5 6 / 18%);
+  --ring: #a9162a;
+  --chart-1: #050506;
+  --chart-2: #585b58;
+  --chart-3: #a7a9a7;
+  --chart-4: #ff273f;
+  --chart-5: #17191c;
   --radius: 0.625rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  --sidebar: #eeeae2;
+  --sidebar-foreground: #050506;
+  --sidebar-primary: #050506;
+  --sidebar-primary-foreground: #eeeae2;
+  --sidebar-accent: #e2ddd3;
+  --sidebar-accent-foreground: #050506;
+  --sidebar-border: rgb(5 5 6 / 10%);
+  --sidebar-ring: #a9162a;
 }
 
 html.palette-dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  --background: #050506;
+  --foreground: #eeeae2;
+  --card: #17191c;
+  --card-foreground: #eeeae2;
+  --popover: #17191c;
+  --popover-foreground: #eeeae2;
+  --primary: #eeeae2;
+  --primary-foreground: #050506;
+  --secondary: #17191c;
+  --secondary-foreground: #eeeae2;
+  --muted: #17191c;
+  --muted-foreground: #a7a9a7;
+  --accent: #17191c;
+  --accent-foreground: #eeeae2;
+  --destructive: #ff273f;
+  --border: rgb(238 234 226 / 12%);
+  --input: rgb(238 234 226 / 18%);
+  --ring: #ff273f;
+  --chart-1: #eeeae2;
+  --chart-2: #a7a9a7;
+  --chart-3: #585b58;
+  --chart-4: #ff273f;
+  --chart-5: #17191c;
+  --sidebar: #050506;
+  --sidebar-foreground: #eeeae2;
+  --sidebar-primary: #eeeae2;
+  --sidebar-primary-foreground: #050506;
+  --sidebar-accent: #17191c;
+  --sidebar-accent-foreground: #eeeae2;
+  --sidebar-border: rgb(238 234 226 / 10%);
+  --sidebar-ring: #ff273f;
 }

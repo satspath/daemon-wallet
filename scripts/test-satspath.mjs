@@ -1,0 +1,632 @@
+#!/usr/bin/env node
+// Offline browser integration smoke test for Daemon Wallet's real SatsPath
+// on-chain resolver (`src/lib/satspath.ts`) with real `@satspath/wasm/signed-profile`,
+// `@satspath/wasm/wallet`, the isolated `/satspath-compiler.js` Web Worker, and
+// the exact production CSP from `public/_headers`.
+//
+// Usage:
+//   CHROMIUM=/usr/bin/chromium node scripts/test-satspath.mjs
+// Optional env vars:
+//   CHROMIUM             Path to Chromium executable (defaults to Playwright's Chromium)
+//   SATSPATH_SCREENSHOT  If set and `dist/index.html` exists, saves settled onboarding using local operator info
+//
+// Vector attribution:
+//   Uses `src/test/fixtures/sdk-signed-onchain.json`, copied verbatim from
+//   `satspath-sdk/crates/satspath-wasm/tests/fixtures/sdk-signed-onchain.json`
+//   (canonical source: `satspath/satspath` commit
+//   2141ec422bf96f0c8193c5b209885c6ef015d819,
+//   `crates/satspath-conformance/vectors/sdk-signed-onchain.json`).
+//   Public REGTEST vector only; no private keys or secrets.
+
+import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { chromium } from '@playwright/test'
+import { build as viteBuild, loadConfigFromFile } from 'vite'
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const PUBLIC_DIR = path.join(REPO_ROOT, 'public')
+const DIST_DIR = path.join(REPO_ROOT, 'dist')
+const HEADERS_FILE = path.join(PUBLIC_DIR, '_headers')
+const FIXTURE_FILE = path.join(REPO_ROOT, 'src/test/fixtures/sdk-signed-onchain.json')
+const VITE_CONFIG_FILE = path.join(REPO_ROOT, 'vite.config.ts')
+const TEMP_PARENT = path.join(REPO_ROOT, 'test-results')
+
+const SMOKE_PREFIX = '/__satspath-smoke__'
+const SMOKE_ASSETS_DIR = '__satspath-smoke__/assets'
+const COMPILER_WORKER_PATH = '/satspath-compiler.js'
+const EXPECTED_WORKER_CSP = "default-src 'none'; script-src 'wasm-unsafe-eval'"
+const EXPECTED_AMOUNT_SATS = 21_000
+// Public secp256k1 generator point G (non-secret); guaranteed valid pin that does not match the fixture.
+const MISMATCHED_IDENTITY_PIN = '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798'
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.wasm': 'application/wasm',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.ttf': 'font/ttf',
+  '.map': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json',
+}
+
+function normalizeCsp(value) {
+  return String(value ?? '')
+    .trim()
+    .replace(/;\s*$/, '')
+    .replace(/\s+/g, ' ')
+}
+
+function parseCloudflareHeaders(raw) {
+  const rules = []
+  let current = null
+
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim()
+    if (!trimmed || trimmed.startsWith('#')) continue
+    if (!/^\s/.test(line)) {
+      current = { pattern: trimmed, ops: [] }
+      rules.push(current)
+      continue
+    }
+    if (!current) continue
+    if (trimmed.startsWith('! ')) {
+      current.ops.push({ detach: trimmed.slice(2).trim().toLowerCase() })
+      continue
+    }
+    const colon = trimmed.indexOf(':')
+    if (colon === -1) continue
+    const name = trimmed.slice(0, colon).trim()
+    const value = trimmed.slice(colon + 1).trim()
+    current.ops.push({ name, key: name.toLowerCase(), value })
+  }
+
+  return (pathname) => {
+    const headers = new Map()
+    for (const rule of rules) {
+      const matches =
+        rule.pattern === pathname ||
+        rule.pattern === '/*' ||
+        (rule.pattern.endsWith('/*') && pathname.startsWith(rule.pattern.slice(0, -1)))
+      if (!matches) continue
+      for (const op of rule.ops) {
+        if (op.detach) {
+          headers.delete(op.detach)
+        } else {
+          const prev = headers.get(op.key)
+          headers.set(op.key, {
+            name: op.name,
+            value: prev ? `${prev.value}, ${op.value}` : op.value,
+          })
+        }
+      }
+    }
+    const result = {}
+    for (const { name, value } of headers.values()) {
+      result[name] = value
+    }
+    return result
+  }
+}
+
+function getHeaderCaseInsensitive(headers, name) {
+  const target = name.toLowerCase()
+  for (const [k, v] of Object.entries(headers)) {
+    if (k.toLowerCase() === target) return v
+  }
+  return undefined
+}
+
+function assertStrictCspConfig(headersForPath) {
+  const docHeaders = headersForPath('/')
+  const docCsp = normalizeCsp(getHeaderCaseInsensitive(docHeaders, 'content-security-policy'))
+  assert.ok(docCsp.length > 0, 'public/_headers must define Content-Security-Policy for /*')
+  assert.ok(!docCsp.includes("'wasm-unsafe-eval'"), 'Document CSP must not allow wasm-unsafe-eval')
+  assert.ok(!docCsp.includes("'unsafe-eval'"), 'Document CSP must not allow unsafe-eval')
+
+  const workerHeaders = headersForPath(COMPILER_WORKER_PATH)
+  const workerCsp = normalizeCsp(getHeaderCaseInsensitive(workerHeaders, 'content-security-policy'))
+  const workerCache = String(getHeaderCaseInsensitive(workerHeaders, 'cache-control') ?? '')
+  assert.equal(
+    workerCsp,
+    EXPECTED_WORKER_CSP,
+    `${COMPILER_WORKER_PATH} CSP must override /* via '! Content-Security-Policy'`,
+  )
+  assert.ok(workerCache.includes('no-cache'), `${COMPILER_WORKER_PATH} must set Cache-Control: no-cache`)
+  return { docCsp, workerCsp }
+}
+
+function resolveSafeFile(rootDir, pathname) {
+  let decoded
+  try {
+    decoded = decodeURIComponent(pathname)
+  } catch {
+    return null
+  }
+  if (decoded.includes('\0')) return null
+  const rel = decoded.replace(/^\/+/, '')
+  const resolved = path.resolve(rootDir, rel)
+  if (resolved !== rootDir && !resolved.startsWith(`${rootDir}${path.sep}`)) return null
+  if (!existsSync(resolved)) return null
+  const stat = statSync(resolved)
+  return stat.isFile() ? resolved : null
+}
+
+function isInterceptedProfileUrl(url) {
+  return (
+    url.protocol === 'https:' &&
+    url.hostname === 'example.com' &&
+    url.port === '' &&
+    !url.username &&
+    !url.password &&
+    url.pathname.startsWith('/.well-known/')
+  )
+}
+
+async function buildSmokeBundle(tempDir) {
+  const tempSrcDir = path.join(tempDir, 'src')
+  const tempOutDir = path.join(tempDir, 'out')
+  mkdirSync(tempSrcDir, { recursive: true })
+
+  const satspathImport = path.relative(tempSrcDir, path.join(REPO_ROOT, 'src/lib/satspath')).replaceAll('\\', '/')
+
+  writeFileSync(
+    path.join(tempSrcDir, 'satspath-smoke.html'),
+    [
+      '<!doctype html>',
+      '<html lang="en">',
+      '  <head>',
+      '    <meta charset="utf-8" />',
+      '    <title>SatsPath Offline Smoke Test</title>',
+      '  </head>',
+      '  <body>',
+      '    <main id="status">loading</main>',
+      '    <script type="module" src="./main.js"></script>',
+      '  </body>',
+      '</html>',
+      '',
+    ].join('\n'),
+  )
+
+  writeFileSync(
+    path.join(tempSrcDir, 'main.js'),
+    [
+      `import { resolveSatspathOnchain } from ${JSON.stringify(satspathImport)}`,
+      '',
+      'window.__satspathSmoke = {',
+      '  resolveSatspathOnchain,',
+      '  probeMainThreadWasmCompileBlocked: async () => {',
+      '    const minimalWasm = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00])',
+      '    try {',
+      '      await WebAssembly.compile(minimalWasm)',
+      '      return { blocked: false, errorName: null }',
+      '    } catch (err) {',
+      '      return {',
+      '        blocked: err instanceof WebAssembly.CompileError,',
+      '        errorName: err instanceof Error ? err.name : String(err),',
+      '      }',
+      '    }',
+      '  },',
+      '}',
+      '',
+      "const status = document.getElementById('status')",
+      "if (status) status.textContent = 'ready'",
+      '',
+    ].join('\n'),
+  )
+
+  const loaded = await loadConfigFromFile({ command: 'build', mode: 'production' }, VITE_CONFIG_FILE, REPO_ROOT)
+  assert.ok(loaded?.config?.resolve?.alias, 'Failed to load resolve.alias from vite.config.ts')
+
+  await viteBuild({
+    configFile: false,
+    root: tempSrcDir,
+    base: '/',
+    publicDir: PUBLIC_DIR,
+    logLevel: 'warn',
+    resolve: loaded.config.resolve,
+    worker: loaded.config.worker,
+    build: {
+      ...loaded.config.build,
+      outDir: tempOutDir,
+      emptyOutDir: true,
+      assetsDir: SMOKE_ASSETS_DIR,
+      sourcemap: false,
+      rollupOptions: {
+        ...loaded.config.build?.rollupOptions,
+        input: path.join(tempSrcDir, 'satspath-smoke.html'),
+      },
+    },
+  })
+
+  return tempOutDir
+}
+
+function startStaticServer({ smokeOutDir, hasBuiltApp, headersForPath }) {
+  const server = createServer((req, res) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8' })
+      res.end('Method Not Allowed')
+      return
+    }
+
+    const reqUrl = new URL(req.url ?? '/', 'http://127.0.0.1')
+    const pathname = reqUrl.pathname
+
+    let filePath = null
+    if (pathname === COMPILER_WORKER_PATH) {
+      filePath = resolveSafeFile(smokeOutDir, pathname)
+    } else if (pathname === SMOKE_PREFIX || pathname === `${SMOKE_PREFIX}/` || pathname === `${SMOKE_PREFIX}/index.html`) {
+      filePath = resolveSafeFile(smokeOutDir, '/satspath-smoke.html')
+    } else if (pathname.startsWith(`${SMOKE_PREFIX}/`)) {
+      filePath = resolveSafeFile(smokeOutDir, pathname)
+    } else if (hasBuiltApp) {
+      filePath = resolveSafeFile(DIST_DIR, pathname)
+      if (!filePath && !path.posix.basename(pathname).includes('.')) {
+        filePath = resolveSafeFile(DIST_DIR, '/index.html')
+      }
+    }
+
+    if (!filePath) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', ...headersForPath(pathname) })
+      res.end('Not Found')
+      return
+    }
+
+    const ext = path.extname(filePath).toLowerCase()
+    const contentType = MIME_TYPES[ext] ?? 'application/octet-stream'
+    const headers = {
+      'Content-Type': contentType,
+      ...headersForPath(pathname),
+    }
+    res.writeHead(200, headers)
+    if (req.method === 'HEAD') {
+      res.end()
+      return
+    }
+    res.end(readFileSync(filePath))
+  })
+
+  return new Promise((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', () => {
+      const addr = server.address()
+      assert.ok(addr && typeof addr === 'object', 'Failed to bind ephemeral localhost port')
+      resolve({ server, origin: `http://127.0.0.1:${addr.port}` })
+    })
+  })
+}
+
+async function checkAutoMarks(page, size, alt) {
+  await page.getByTestId('loading-logo').waitFor({ state: 'detached' })
+  await page.evaluate(async () => {
+    await document.fonts.ready
+  })
+  const desktop = page.viewportSize()
+  assert.equal(await page.locator('html.palette-dark').count(), 0, 'Expected the initial light palette')
+  for (const viewport of [{ width: 390, height: 844 }, desktop]) {
+    await page.setViewportSize(viewport)
+    for (const variant of ['Carbon', 'Marfil']) {
+      // Exercise the root palette override independently of the browser's light preference.
+      await page.evaluate((dark) => document.documentElement.classList.toggle('palette-dark', dark), variant === 'Carbon')
+      const label = `${size}px ${variant} at ${viewport.width}px`
+      const marks = await page.locator('.brand-mark-auto').all()
+      assert.ok(marks.length > 0, `${label}: missing auto mark`)
+      for (const mark of marks) {
+        const image = mark.locator('img:visible')
+        assert.equal(await image.count(), 1, `${label}: expected exactly one visible image`)
+        await image.evaluate((img) => img.decode())
+        const expected = new URL(`/brand/SatsPath-04-${variant}.svg`, page.url()).href
+        assert.equal(await image.evaluate((img) => img.currentSrc), expected, `${label}: wrong asset`)
+        assert.equal(await mark.getByRole('img').count(), alt ? 1 : 0, `${label}: accessible image count`)
+        assert.equal(await image.getAttribute('alt'), alt, `${label}: wrong alt text`)
+        const box = await mark.boundingBox()
+        const logo = await image.boundingBox()
+        assert.ok(box && logo && box.width === size && box.height === size, `${label}: unexpected mark size`)
+        assert.deepEqual(logo, box, `${label}: image must fill and be centered in its container`)
+      }
+    }
+  }
+}
+
+async function run() {
+  const fixtureRaw = readFileSync(FIXTURE_FILE, 'utf8')
+  const fixture = JSON.parse(fixtureRaw)
+  const expectedAlias = fixture.profile.alias
+  const expectedPin = fixture.profile.identity_pubkey.toLowerCase()
+  const expectedAddress = fixture.profile.methods[0].address
+  assert.notEqual(expectedPin, MISMATCHED_IDENTITY_PIN, 'Mismatched pin must differ from fixture pin')
+
+  const headersForPath = parseCloudflareHeaders(readFileSync(HEADERS_FILE, 'utf8'))
+  const { docCsp, workerCsp } = assertStrictCspConfig(headersForPath)
+  const hasBuiltApp = existsSync(path.join(DIST_DIR, 'index.html'))
+
+  mkdirSync(TEMP_PARENT, { recursive: true })
+  const tempDir = mkdtempSync(path.join(TEMP_PARENT, 'satspath-smoke-'))
+  let server
+  let browser
+
+  try {
+    const smokeOutDir = await buildSmokeBundle(tempDir)
+    assert.ok(existsSync(path.join(smokeOutDir, 'satspath-compiler.js')), 'Missing built /satspath-compiler.js')
+
+    const started = await startStaticServer({ smokeOutDir, hasBuiltApp, headersForPath })
+    server = started.server
+    const serverOrigin = started.origin
+
+    browser = await chromium.launch({
+      headless: true,
+      ...(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {}),
+    })
+
+    // --- Part 1: Real resolveSatspathOnchain + WASM compiler worker + strict CSP ---
+    const smokeContext = await browser.newContext({ reducedMotion: 'reduce' })
+    const interceptedProfileUrls = []
+    const blockedExternalRequests = []
+    const pageErrors = []
+    const consoleErrors = []
+    const cspViolations = []
+    const workerResponses = []
+    const wasmResponses = []
+    let docResponseCsp = null
+    let allowProbeCspViolation = false
+
+    await smokeContext.route('**/*', async (route) => {
+      const request = route.request()
+      const url = new URL(request.url())
+      if (url.origin === serverOrigin) {
+        await route.continue()
+        return
+      }
+      if (isInterceptedProfileUrl(url)) {
+        if (request.method() === 'OPTIONS') {
+          await route.fulfill({
+            status: 204,
+            headers: {
+              'access-control-allow-origin': serverOrigin,
+              'access-control-allow-methods': 'GET, OPTIONS',
+              'access-control-allow-headers': request.headers()['access-control-request-headers'] ?? 'content-type',
+              vary: 'Origin',
+            },
+          })
+          return
+        }
+        if (request.method() === 'GET') {
+          interceptedProfileUrls.push(url.toString())
+          await route.fulfill({
+            status: 200,
+            headers: {
+              'content-type': 'application/json; charset=utf-8',
+              'access-control-allow-origin': serverOrigin,
+              vary: 'Origin',
+            },
+            body: fixtureRaw,
+          })
+          return
+        }
+      }
+      blockedExternalRequests.push(`${request.method()} ${url.toString()}`)
+      await route.abort('blockedbyclient')
+    })
+
+    const smokePage = await smokeContext.newPage()
+    await smokePage.exposeFunction('__reportCspViolation', (directive) => {
+      if (!allowProbeCspViolation) cspViolations.push(directive)
+    })
+    await smokePage.addInitScript(() => {
+      document.addEventListener('securitypolicyviolation', (event) => {
+        window.__reportCspViolation?.(event.effectiveDirective || event.violatedDirective || 'unknown')
+      })
+    })
+    smokePage.on('pageerror', (err) => pageErrors.push(err.message))
+    smokePage.on('console', (msg) => {
+      if (msg.type() === 'error' && !allowProbeCspViolation) consoleErrors.push(msg.text())
+    })
+    smokePage.on('response', (response) => {
+      const url = new URL(response.url())
+      if (url.origin !== serverOrigin) return
+      const headers = response.headers()
+      if (url.pathname === `${SMOKE_PREFIX}/`) {
+        docResponseCsp = normalizeCsp(headers['content-security-policy'])
+      } else if (url.pathname === COMPILER_WORKER_PATH) {
+        workerResponses.push({
+          status: response.status(),
+          csp: normalizeCsp(headers['content-security-policy']),
+          cacheControl: headers['cache-control'] ?? '',
+        })
+      } else if (url.pathname.endsWith('.wasm')) {
+        wasmResponses.push({
+          status: response.status(),
+          contentType: (headers['content-type'] ?? '').split(';', 1)[0].trim().toLowerCase(),
+        })
+      }
+    })
+
+    await smokePage.goto(`${serverOrigin}${SMOKE_PREFIX}/`, { waitUntil: 'load' })
+    await smokePage.waitForFunction(() => Boolean(window.__satspathSmoke))
+
+    assert.equal(docResponseCsp, docCsp, 'Smoke document response CSP must match public/_headers')
+    assert.ok(!docResponseCsp.includes("'wasm-unsafe-eval'"), 'Served document CSP must exclude wasm-unsafe-eval')
+
+    const validResult = await smokePage.evaluate(
+      (input) => window.__satspathSmoke.resolveSatspathOnchain(input),
+      {
+        alias: expectedAlias,
+        amountSatsText: String(EXPECTED_AMOUNT_SATS),
+        identityPin: expectedPin,
+        walletNetwork: 'regtest',
+        operatorUrl: '',
+        onchainAllowed: true,
+      },
+    )
+
+    assert.equal(validResult.ok, true, `Expected valid signed-profile resolution, got: ${JSON.stringify(validResult)}`)
+    assert.ok(
+      validResult.verification.displayAlias === expectedAlias ||
+        validResult.verification.displayAlias === `₿${expectedAlias}`,
+      `Unexpected displayAlias: ${JSON.stringify(validResult.verification.displayAlias)}`,
+    )
+    assert.ok(
+      typeof validResult.verification.verifiedAt === 'number' &&
+        Number.isSafeInteger(validResult.verification.verifiedAt) &&
+        validResult.verification.verifiedAt > 0,
+      `Unexpected verifiedAt: ${JSON.stringify(validResult.verification.verifiedAt)}`,
+    )
+    assert.deepEqual(validResult.verification, {
+      alias: expectedAlias,
+      displayAlias: validResult.verification.displayAlias,
+      address: expectedAddress,
+      amountSats: EXPECTED_AMOUNT_SATS,
+      network: 'regtest',
+      proofSource: 'signed_profile',
+      proofSubject: expectedPin,
+      expiresAt: null,
+      verifiedAt: validResult.verification.verifiedAt,
+      operatorUrl: '',
+    })
+
+    assert.ok(interceptedProfileUrls.length >= 1, 'Expected at least one intercepted https://example.com/.well-known/ request')
+    assert.ok(workerResponses.length >= 1, `Expected ${COMPILER_WORKER_PATH} worker request`)
+    for (const workerRes of workerResponses) {
+      assert.equal(workerRes.status, 200, `${COMPILER_WORKER_PATH} must respond 200`)
+      assert.equal(workerRes.csp, workerCsp, `${COMPILER_WORKER_PATH} response CSP mismatch`)
+      assert.ok(workerRes.cacheControl.includes('no-cache'), `${COMPILER_WORKER_PATH} must respond with no-cache`)
+    }
+    assert.ok(wasmResponses.length >= 1, 'Expected at least one same-origin .wasm request')
+    for (const wasmRes of wasmResponses) {
+      assert.equal(wasmRes.status, 200, 'WASM asset must respond 200')
+      assert.equal(wasmRes.contentType, 'application/wasm', 'WASM asset must use application/wasm MIME type')
+    }
+
+    const mismatchResult = await smokePage.evaluate(
+      (input) => window.__satspathSmoke.resolveSatspathOnchain(input),
+      {
+        alias: expectedAlias,
+        amountSatsText: String(EXPECTED_AMOUNT_SATS),
+        identityPin: MISMATCHED_IDENTITY_PIN,
+        walletNetwork: 'regtest',
+        operatorUrl: '',
+        onchainAllowed: true,
+      },
+    )
+
+    assert.equal(mismatchResult.ok, false, 'Mismatched identity pin must be rejected')
+    assert.ok(
+      mismatchResult.code === 'resolution_failed' || mismatchResult.code === 'verification_failed',
+      `Expected SDK/verifier pin rejection, got: ${JSON.stringify(mismatchResult)}`,
+    )
+
+    assert.deepEqual(blockedExternalRequests, [], `Unexpected external requests: ${blockedExternalRequests.join(', ')}`)
+    assert.deepEqual(pageErrors, [], `Unexpected page errors: ${pageErrors.join(' | ')}`)
+    assert.deepEqual(cspViolations, [], `Unexpected CSP violations: ${cspViolations.join(', ')}`)
+    assert.deepEqual(consoleErrors, [], `Unexpected console errors: ${consoleErrors.join(' | ')}`)
+
+    // Confirm the main document CSP genuinely blocks direct WebAssembly compilation.
+    allowProbeCspViolation = true
+    const probe = await smokePage.evaluate(() => window.__satspathSmoke.probeMainThreadWasmCompileBlocked())
+    allowProbeCspViolation = false
+    assert.equal(probe.blocked, true, `Expected main-thread WebAssembly.compile to be blocked by CSP, got: ${JSON.stringify(probe)}`)
+
+    await smokeContext.close()
+    console.log(
+      `PASS satspath smoke: address=${expectedAddress} amountSats=${EXPECTED_AMOUNT_SATS} ` +
+        `intercepted=${interceptedProfileUrls.join(', ')} workerCsp="${workerCsp}" mismatch=${mismatchResult.code}`,
+    )
+
+    // --- Part 2 (bonus): Built app branded first-launch page on the same server ---
+    if (hasBuiltApp) {
+      const appContext = await browser.newContext({ reducedMotion: 'reduce', colorScheme: 'light', serviceWorkers: 'block' })
+      const appPageErrors = []
+      const appCspViolations = []
+      let appDocCsp = null
+
+      await appContext.routeWebSocket('**/*', (socket) => socket.close())
+      await appContext.route('**/*', async (route) => {
+        const url = new URL(route.request().url())
+        if (url.origin === serverOrigin || url.protocol === 'data:' || url.protocol === 'blob:') {
+          await route.continue()
+          return
+        }
+        await route.abort('blockedbyclient')
+      })
+
+      const appPage = await appContext.newPage()
+      await appPage.exposeFunction('__reportAppCspViolation', (directive) => appCspViolations.push(directive))
+      await appPage.addInitScript(() => {
+        document.addEventListener('securitypolicyviolation', (event) => {
+          window.__reportAppCspViolation?.(event.effectiveDirective || event.violatedDirective || 'unknown')
+        })
+      })
+      appPage.on('pageerror', (err) => appPageErrors.push(err.message))
+      appPage.on('response', (response) => {
+        const url = new URL(response.url())
+        if (url.origin === serverOrigin && url.pathname === '/') {
+          appDocCsp = normalizeCsp(response.headers()['content-security-policy'])
+        }
+      })
+
+      await appPage.goto(`${serverOrigin}/`, { waitUntil: 'domcontentloaded' })
+      assert.equal(appDocCsp, docCsp, 'Built app document CSP must match public/_headers')
+      // A blocked operator replaces onboarding with Unavailable, the original 88px regression.
+      await appPage.getByText('Operator unreachable', { exact: true }).waitFor({ timeout: 15_000 })
+      await checkAutoMarks(appPage, 88, 'Daemon Wallet')
+
+      // Only answer the read-only boot probe locally. No wallet setup or persistent theme changes.
+      await appPage.route('**/v1/info', (route) => {
+        const method = route.request().method()
+        const headers = {
+          'access-control-allow-origin': serverOrigin,
+          'access-control-allow-methods': 'GET, OPTIONS',
+          'access-control-allow-headers': 'x-build-version, x-sdk-version',
+        }
+        if (method === 'OPTIONS') return route.fulfill({ status: 204, headers })
+        if (method !== 'GET') return route.abort('blockedbyclient')
+        return route.fulfill({
+          headers,
+          json: { network: 'regtest', signerPubkey: MISMATCHED_IDENTITY_PIN },
+        })
+      })
+      await appPage.reload({ waitUntil: 'domcontentloaded' })
+      await appPage.getByRole('button', { name: 'Create wallet', exact: true, disabled: false }).waitFor({ timeout: 15_000 })
+      await appPage.getByRole('heading', { name: 'Welcome to Daemon Wallet' }).waitFor({ state: 'visible', timeout: 15_000 })
+      await checkAutoMarks(appPage, 28, '')
+      const title = await appPage.title()
+      assert.match(title, /Daemon Wallet/i, `Unexpected app title: ${title}`)
+      assert.equal(await appPage.getByText('SatsPath', { exact: true }).isVisible(), true, 'Expected SatsPath brand text')
+      assert.deepEqual(appPageErrors, [], `Unexpected app page errors: ${appPageErrors.join(' | ')}`)
+      assert.deepEqual(appCspViolations, [], `Unexpected app CSP violations: ${appCspViolations.join(', ')}`)
+
+      if (process.env.SATSPATH_SCREENSHOT) {
+        const screenshotPath = path.resolve(process.env.SATSPATH_SCREENSHOT)
+        mkdirSync(path.dirname(screenshotPath), { recursive: true })
+        await appPage.screenshot({ path: screenshotPath, fullPage: true })
+        console.log(`PASS screenshot saved: ${screenshotPath}`)
+      }
+
+      await appContext.close()
+      console.log('PASS built app: offline and onboarding marks centered in light/dark on phone and desktop')
+    } else {
+      console.log('SKIP built app first-launch check: dist/index.html not found')
+    }
+  } finally {
+    await browser?.close()
+    await new Promise((resolve) => (server ? server.close(resolve) : resolve()))
+    rmSync(tempDir, { recursive: true, force: true })
+  }
+}
+
+run().catch((err) => {
+  console.error('FAIL satspath smoke:', err instanceof Error ? err.stack ?? err.message : err)
+  process.exitCode = 1
+})

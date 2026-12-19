@@ -1,27 +1,42 @@
 /*
- * Design tokens for arkade-wallet
+ * Design tokens for Daemon Wallet (SatsPath)
  * Single source of truth for colors, typography, spacing.
- * Light theme is :root, dark theme is html.palette-dark
+ * Light theme is :root (ivory), dark theme is html.palette-dark (ink).
  */
 
 :root {
-  /* Background & foreground */
-  --bg: #fff;
-  --fg: #040404;
-  --fg-rgb: 4, 4, 4;
+  /* SatsPath / Daemon Wallet brand palette */
+  --brand-ink: #050506;
+  --brand-smoke: #17191c;
+  --brand-etched: #a7a9a7;
+  --brand-ivory: #eeeae2;
+  --brand-red: #ff273f;
+  --brand-red-text: #a9162a;
+  --brand-red-deep: #a9162a;
 
-  /* Purple ramp — built from brand primary #391998 (placed at 700) */
-  --purple-50: #f5f3ff;
-  --purple-100: #ede7fb;
-  --purple-200: #d5c6ff;
-  --purple-300: #b49aff;
-  --purple-400: #9172f0;
-  --purple-500: #7043f4;
-  --purple-600: #5528d4;
-  --purple-700: #391998;
-  --purple-800: #24154f;
-  --purple-900: #1a0b4a;
-  --purple-950: #0f062d;
+  /* Background & foreground (ivory ground, ink foreground) */
+  --bg: var(--brand-ivory);
+  --fg: var(--brand-ink);
+  --fg-rgb: 5, 5, 6;
+
+  /* Primary interactive surface & focus tokens */
+  --brand-primary: var(--brand-ink);
+  --brand-primary-fg: var(--brand-ivory);
+  --brand-focus: var(--brand-red-text);
+
+  /* Legacy ramp name retained for compatibility — remapped to restrained
+   * ivory / etched / smoke / ink tones with readable red accent text. */
+  --purple-50: #f7f5f0;
+  --purple-100: #e6e1d7;
+  --purple-200: #cfccc5;
+  --purple-300: #a7a9a7;
+  --purple-400: #767876;
+  --purple-500: #a9162a;
+  --purple-600: #17191c;
+  --purple-700: #050506;
+  --purple-800: #17191c;
+  --purple-900: #0d0e10;
+  --purple-950: #050506;
 
   /* Green ramp — base #60b18a placed at 500 (success) */
   --green-50: #effaf4;
@@ -36,18 +51,18 @@
   --green-900: #1b3d2c;
   --green-950: #0e2117;
 
-  /* Red ramp — base #a51515 placed at 700 (danger) */
-  --red-50: #fef2f2;
-  --red-100: #fde4e4;
-  --red-200: #fac3c3;
-  --red-300: #f49a9a;
-  --red-400: #eb6363;
-  --red-500: #d53737;
-  --red-600: #bc2222;
-  --red-700: #a51515;
-  --red-800: #851010;
-  --red-900: #5f0b0b;
-  --red-950: #380505;
+  /* Red ramp — anchored to #FF273F accent and #A9162A readable small text on ivory */
+  --red-50: #fff0f2;
+  --red-100: #ffdde1;
+  --red-200: #ffb8c1;
+  --red-300: #ff8594;
+  --red-400: #ff4f64;
+  --red-500: #ff273f;
+  --red-600: #d81b33;
+  --red-700: #a9162a;
+  --red-800: #821120;
+  --red-900: #590c16;
+  --red-950: #33060c;
 
   /* Orange ramp — base #ff8e24 placed at 500 (warning) */
   --orange-50: #fff5e8;
@@ -84,68 +99,66 @@
   --account-chart-eur: #003399;
   --account-chart-gbp: #012169;
   --account-chart-jpy: #bc002d;
-  --account-chart-default: var(--purple-700);
+  --account-chart-default: var(--brand-ink);
 
   /* Convenience aliases (backward compat with existing code) */
-  --purple: var(--purple-700);
-  --purple10: color-mix(in srgb, var(--purple-700) 8%, transparent);
-  --purple20: color-mix(in srgb, var(--purple-700) 20%, transparent);
-  --purplebg: var(--purple-800);
-  --purpletext: var(--purple-500);
-  --magenta: #8563e4;
-  --liz: var(--purple-200);
+  --purple: var(--brand-primary);
+  --purple10: color-mix(in srgb, var(--brand-primary) 7%, transparent);
+  --purple20: color-mix(in srgb, var(--brand-primary) 16%, transparent);
+  --purplebg: var(--brand-smoke);
+  --purpletext: var(--brand-red-text);
+  --magenta: var(--brand-red);
+  --liz: var(--brand-red);
 
   /* Semantic single-shade aliases (backward compat) */
   --green: var(--green-500);
   --greenbg: var(--green-900);
   --red: var(--red-700);
-  --redbg: #68222b;
+  --redbg: #590c16;
   --orange: var(--orange-500);
   --orangebg: color-mix(in srgb, var(--orange-500) 9%, transparent);
   --yellow: var(--yellow-500);
   --yellowoutlier: #debb20;
-  --grey: #747474;
+  --grey: #585b58;
   --danger: var(--red-700);
   --warning: var(--orange-700);
   --success: var(--green-500);
 
   /* Named colors */
-  --black: #040404;
-  --white: #fbfbfb;
-  --cream: var(--purple-700);
-  --logo-color: var(--purple-700);
+  --black: var(--brand-ink);
+  --white: var(--brand-ivory);
+  --cream: var(--brand-ink);
+  --logo-color: var(--brand-ink);
 
-  /* Neutral ramp — solid grays via color-mix(fg, bg). Replaces the old
-     opacity-based --darkXX scale. Numeric = fg-mix percentage. */
+  /* Neutral ramp — solid grays via color-mix(fg, bg). Numeric = fg-mix percentage. */
   --neutral-50: color-mix(in oklab, var(--fg) 5%, var(--bg));
   --neutral-100: color-mix(in oklab, var(--fg) 10%, var(--bg));
   --neutral-200: color-mix(in oklab, var(--fg) 20%, var(--bg));
   --neutral-300: color-mix(in oklab, var(--fg) 30%, var(--bg));
   --neutral-400: color-mix(in oklab, var(--fg) 40%, var(--bg));
-  --neutral-500: color-mix(in oklab, var(--fg) 50%, var(--bg));
-  --neutral-600: color-mix(in oklab, var(--fg) 60%, var(--bg));
-  --neutral-700: color-mix(in oklab, var(--fg) 70%, var(--bg));
-  --neutral-800: color-mix(in oklab, var(--fg) 80%, var(--bg));
-  --neutral-900: color-mix(in oklab, var(--fg) 90%, var(--bg));
-  --neutral-950: color-mix(in oklab, var(--fg) 95%, var(--bg));
+  --neutral-500: color-mix(in oklab, var(--fg) 55%, var(--bg));
+  --neutral-600: color-mix(in oklab, var(--fg) 65%, var(--bg));
+  --neutral-700: color-mix(in oklab, var(--fg) 75%, var(--bg));
+  --neutral-800: color-mix(in oklab, var(--fg) 84%, var(--bg));
+  --neutral-900: color-mix(in oklab, var(--fg) 92%, var(--bg));
+  --neutral-950: color-mix(in oklab, var(--fg) 96%, var(--bg));
 
   /* UI */
-  --fade-rgb: 255, 255, 255;
-  --toggle-background: #fbfbfb;
-  --bullet-icon-bg: var(--purple-100);
+  --fade-rgb: 238, 234, 226;
+  --toggle-background: var(--brand-ivory);
+  --bullet-icon-bg: color-mix(in srgb, var(--brand-ink) 7%, var(--brand-ivory));
 
   /* Legacy aliases — map old names to new tokens for backward compat */
   --background-color: var(--bg);
   --text-color: var(--fg);
   --heading-font: var(--font-family-heading);
 
-  /* Typography families — named --font-family-* (not --font-*) so Tailwind's
-   * @theme can expose --font-sans/heading/mono without creating a CSS var
-   * cycle. Inline usage goes through var(--font-sans) which @theme emits. */
+  /* Typography families — Geist for headings & actions (sentence case),
+   * Geist Mono for data, amounts, addresses, and aliases. */
   --font-family-sans:
     'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen', 'Ubuntu', 'Cantarell', 'Fira Sans',
     'Droid Sans', 'Helvetica Neue', sans-serif;
-  --font-family-heading: 'TT Firs Neue', 'Geist', sans-serif;
+  --font-family-heading: var(--font-family-sans);
   --font-family-mono: 'Geist Mono', monospace;
 
   /* Body / UI scale — Geist. text-base is 16px so iOS Safari doesn't zoom
@@ -177,7 +190,7 @@
   --text-9xl-size: 8rem; /* 128px */
   --text-9xl-line: 1;
 
-  /* Heading / display scale — TT Firs Neue. Exposed as `text-heading-*` in
+  /* Heading / display scale — Geist. Exposed as `text-heading-*` in
      @theme, which bundles font, weight, line-height, and letter-spacing. */
   --heading-sm-size: 1.125rem; /* 18px — small section label */
   --heading-sm-line: 1.5rem; /* 24px — 1.33 */
@@ -207,57 +220,56 @@
   /* Animation */
   --animation-pulse: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
 
-  /* Shadows — three-layer (outline + soft + depth) per ui-polish skill.
+  /* Shadows — three-layer (outline + soft + depth).
      Named --elevation-* so app.css @theme can map `--shadow-sm: var(--elevation-sm)`
      without a CSS var cycle. */
-  --elevation-sm: 0 0 0 1px rgb(0 0 0 / 0.04), 0 1px 2px -1px rgb(0 0 0 / 0.06), 0 2px 4px 0 rgb(0 0 0 / 0.04);
-  --elevation-md: 0 0 0 1px rgb(0 0 0 / 0.06), 0 2px 4px -1px rgb(0 0 0 / 0.08), 0 4px 8px 0 rgb(0 0 0 / 0.05);
-  --elevation-lg: 0 0 0 1px rgb(0 0 0 / 0.06), 0 6px 12px -2px rgb(0 0 0 / 0.1), 0 10px 20px 0 rgb(0 0 0 / 0.06);
-  --elevation-xl: 0 0 0 1px rgb(0 0 0 / 0.08), 0 12px 24px -4px rgb(0 0 0 / 0.12), 0 20px 32px 0 rgb(0 0 0 / 0.08);
-
-  /* Radius tokens live in app.css @theme (Tailwind v4 emits them at :root). */
+  --elevation-sm: 0 0 0 1px rgb(5 5 6 / 0.06), 0 1px 2px -1px rgb(5 5 6 / 0.06), 0 2px 4px 0 rgb(5 5 6 / 0.04);
+  --elevation-md: 0 0 0 1px rgb(5 5 6 / 0.08), 0 2px 4px -1px rgb(5 5 6 / 0.08), 0 4px 8px 0 rgb(5 5 6 / 0.05);
+  --elevation-lg: 0 0 0 1px rgb(5 5 6 / 0.08), 0 6px 12px -2px rgb(5 5 6 / 0.1), 0 10px 20px 0 rgb(5 5 6 / 0.06);
+  --elevation-xl: 0 0 0 1px rgb(5 5 6 / 0.1), 0 12px 24px -4px rgb(5 5 6 / 0.12), 0 20px 32px 0 rgb(5 5 6 / 0.08);
 
   /* Touch targets — 44px iOS HIG minimum, 48px Material comfort */
   --size-touch-min: 2.75rem; /* 44px */
   --size-touch-lg: 3rem; /* 48px */
 
   /* Layout */
-  /* Single source of truth for any bottom-anchored UI (pill nav, footer buttons, etc).
-     Use this instead of env(safe-area-inset-bottom) directly. iOS draws the home
-     indicator on top of our chrome surface, same as native tab bars, so we don't
-     need to account for safe-area in layout math. */
   --bottom-anchor-gap: 8px;
 }
 
 html.palette-dark {
-  --bg: #101010;
-  --fg: #fbfbfb;
-  --fg-rgb: 251, 251, 251;
+  --bg: var(--brand-ink);
+  --fg: var(--brand-ivory);
+  --fg-rgb: 238, 234, 226;
 
-  --black: #fbfbfb;
-  --cream: #d9d9d9;
+  --brand-primary: var(--brand-ivory);
+  --brand-primary-fg: var(--brand-ink);
+  --brand-focus: var(--brand-red);
+  --brand-red-text: var(--brand-red);
+
+  --black: var(--brand-ivory);
+  --white: var(--brand-ink);
+  --cream: var(--brand-etched);
+  --grey: var(--brand-etched);
   --greenbg: var(--green-950);
   --orange: var(--orange-400);
   --orangebg: var(--orange-950);
-  --purple10: color-mix(in srgb, var(--purple-700) 13%, transparent);
-  --purplebg: color-mix(in srgb, var(--purple-700) 20%, transparent);
-  --red: var(--red-400);
+  --purple10: color-mix(in srgb, var(--brand-ivory) 8%, transparent);
+  --purple20: color-mix(in srgb, var(--brand-ivory) 16%, transparent);
+  --purplebg: var(--brand-smoke);
+  --purpletext: var(--brand-red);
+  --red: var(--brand-red);
   --redbg: var(--red-950);
   --yellow: var(--yellow-400);
   --yellowoutlier: #ffdd46;
-  --fade-rgb: 16, 16, 16;
-  --logo-color: #fbfbfb;
-  --toggle-background: #ddd;
-  --danger: var(--red-400);
-  --purpletext: #9678f7;
-  --bullet-icon-bg: #1f1050;
+  --fade-rgb: 5, 5, 6;
+  --logo-color: var(--brand-ivory);
+  --toggle-background: var(--brand-ivory);
+  --danger: var(--brand-red);
+  --bullet-icon-bg: var(--brand-smoke);
 
-  /* Shadows — three-layer, stronger in dark mode for visibility.
-     Outline layer uses white-alpha for crisp rim in dark mode. */
-  --elevation-sm: 0 0 0 1px rgb(255 255 255 / 0.06), 0 1px 2px -1px rgb(0 0 0 / 0.4), 0 2px 4px 0 rgb(0 0 0 / 0.3);
-  --elevation-md: 0 0 0 1px rgb(255 255 255 / 0.08), 0 2px 4px -1px rgb(0 0 0 / 0.45), 0 4px 8px 0 rgb(0 0 0 / 0.3);
-  --elevation-lg: 0 0 0 1px rgb(255 255 255 / 0.08), 0 6px 12px -2px rgb(0 0 0 / 0.5), 0 10px 20px 0 rgb(0 0 0 / 0.35);
-  --elevation-xl: 0 0 0 1px rgb(255 255 255 / 0.1), 0 12px 24px -4px rgb(0 0 0 / 0.6), 0 20px 32px 0 rgb(0 0 0 / 0.4);
-
-  /* Opacity scale auto-derives from --fg-rgb */
+  /* Shadows — restrained dark mode rims using etched/ivory alpha. */
+  --elevation-sm: 0 0 0 1px rgb(238 234 226 / 0.08), 0 1px 2px -1px rgb(0 0 0 / 0.5), 0 2px 4px 0 rgb(0 0 0 / 0.35);
+  --elevation-md: 0 0 0 1px rgb(238 234 226 / 0.1), 0 2px 4px -1px rgb(0 0 0 / 0.55), 0 4px 8px 0 rgb(0 0 0 / 0.4);
+  --elevation-lg: 0 0 0 1px rgb(238 234 226 / 0.1), 0 6px 12px -2px rgb(0 0 0 / 0.6), 0 10px 20px 0 rgb(0 0 0 / 0.45);
+  --elevation-xl: 0 0 0 1px rgb(238 234 226 / 0.12), 0 12px 24px -4px rgb(0 0 0 / 0.65), 0 20px 32px 0 rgb(0 0 0 / 0.5);
 }

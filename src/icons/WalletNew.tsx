@@ -1,3 +1,5 @@
+import BrandMark from '../components/BrandMark'
+
 export default function WalletNewIcon() {
-  return <img height='183px' width='190px' src='/wallet-new.png' />
+  return <BrandMark size={88} variant='auto' alt='Daemon Wallet' />
 }

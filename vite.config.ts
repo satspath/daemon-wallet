@@ -9,9 +9,15 @@ import basicAuth from './plugins/vite-plugin-basic-auth'
 // https://vitejs.dev/config/
 export default defineConfig({
   resolve: {
-    alias: {
-      '@': path.resolve(__dirname, './src'),
-    },
+    alias: [
+      // File sits outside `@satspath/wasm`'s package exports map; alias it
+      // with a regex so `?url` is preserved before Vite's asset plugin runs.
+      {
+        find: /^@satspath-wasm-bg(?=\/|\?|$)/,
+        replacement: path.resolve(__dirname, './node_modules/@satspath/wasm/signed-profile/satspath_wasm_bg.wasm'),
+      },
+      { find: '@', replacement: path.resolve(__dirname, './src') },
+    ],
   },
   plugins: [
     basicAuth(),
@@ -32,6 +38,7 @@ export default defineConfig({
   build: {
     emptyOutDir: true,
     sourcemap: true,
+    assetsInlineLimit: (filePath) => (filePath.endsWith('.wasm') ? false : undefined),
     rollupOptions: {
       external: ['fs'],
     },

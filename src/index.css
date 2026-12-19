@@ -2,29 +2,30 @@
 :root {
   --active-transform-scale: 0.97;
   --background-focused: var(--purple20);
-  --btn-shadow-color: var(--purple-950);
-  --control-secondary-bg: color-mix(in srgb, var(--purple-100) 18%, var(--neutral-50));
+  --btn-shadow-color: color-mix(in srgb, var(--brand-ink) 45%, transparent);
+  --control-secondary-bg: color-mix(in srgb, var(--brand-ink) 6%, var(--bg));
   --control-secondary-fg: var(--fg);
-  --control-secondary-ring: color-mix(in srgb, var(--fg) 5%, transparent);
-  --control-secondary-shadow: color-mix(in srgb, var(--purple-800) 18%, transparent);
+  --control-secondary-ring: color-mix(in srgb, var(--fg) 10%, transparent);
+  --control-secondary-shadow: color-mix(in srgb, var(--fg) 14%, transparent);
   --font-body: var(--font-family-sans);
-  --header-divider: color-mix(in srgb, var(--fg) 5%, transparent);
+  --header-divider: color-mix(in srgb, var(--fg) 8%, transparent);
   --sheet-bg: var(--bg);
-  --toast-bg: #1a1a1a;
-  --toast-color: #fafafa;
+  --toast-bg: var(--brand-ink);
+  --toast-color: var(--brand-ivory);
 }
 
 html.palette-dark {
   --background-focused: var(--neutral-100);
-  --control-secondary-bg: color-mix(in srgb, var(--purple-500) 14%, var(--neutral-50));
+  --btn-shadow-color: color-mix(in srgb, var(--brand-ivory) 35%, transparent);
+  --control-secondary-bg: var(--brand-smoke);
   --control-secondary-fg: var(--fg);
-  --control-secondary-ring: color-mix(in srgb, var(--fg) 6%, transparent);
-  --control-secondary-shadow: color-mix(in srgb, var(--bg) 72%, transparent);
-  --header-divider: color-mix(in srgb, var(--fg) 4%, transparent);
-  --sheet-bg: #1a1a1a;
-  --toast-bg: #2a2a2a;
-  --toast-color: #e0e0e0;
-  --rsbs-bg: #202020;
+  --control-secondary-ring: color-mix(in srgb, var(--brand-ivory) 10%, transparent);
+  --control-secondary-shadow: color-mix(in srgb, #000 72%, transparent);
+  --header-divider: color-mix(in srgb, var(--fg) 8%, transparent);
+  --sheet-bg: var(--brand-smoke);
+  --toast-bg: var(--brand-smoke);
+  --toast-color: var(--brand-ivory);
+  --rsbs-bg: var(--brand-smoke);
   --tab-bar-background: transparent;
 }
 
@@ -74,6 +75,12 @@ video {
 
 /* end of tailwindcss/base */
 
+/* Keep this unlayered: the img reset above overrides Tailwind's display utilities. */
+html:not(.palette-dark) .brand-mark-auto > .on-dark,
+html.palette-dark .brand-mark-auto > .on-light {
+  display: none;
+}
+
 html,
 body,
 #root {
@@ -121,11 +128,11 @@ body::before {
    beyond the dynamic viewport. */
 html.wallet-success-surface-active,
 html.wallet-success-surface-active body {
-  background-color: var(--purple-800);
+  background-color: var(--brand-ink);
 }
 
 html.wallet-success-surface-active body::before {
-  background-color: var(--purple-600);
+  background-color: var(--brand-ink);
 }
 
 body {
@@ -224,21 +231,21 @@ iframe {
     }
   }
   &.dark {
-    background: var(--purple);
+    background: var(--brand-primary);
     box-shadow: 0 4px 0 0 var(--btn-shadow-color);
-    color: white;
+    color: var(--brand-primary-fg);
   }
   &.outline {
     background: none;
     border-color: var(--neutral-500);
-    box-shadow: 0 4px 0 0 rgba(0, 0, 0, 0.1);
-    color: var(--neutral-500);
+    box-shadow: 0 4px 0 0 rgba(5, 5, 6, 0.12);
+    color: var(--neutral-600);
   }
   &.red {
-    background: var(--red);
-    border-color: var(--red);
-    box-shadow: 0 4px 0 0 var(--red-800);
-    color: white;
+    background: var(--brand-red);
+    border-color: var(--brand-red);
+    box-shadow: 0 4px 0 0 var(--brand-red-deep);
+    color: var(--brand-ink);
   }
   &.secondary {
     background: var(--control-secondary-bg);
@@ -1540,31 +1547,53 @@ button {
 
   .desktop-wallet-brand {
     display: flex;
-    height: 2.25rem;
+    min-height: 2.5rem;
     align-items: center;
-    gap: 0.5rem;
+    gap: 0.625rem;
     padding: 0 0.625rem;
     color: var(--fg);
     font-family: var(--font-heading);
-    font-size: 1.25rem;
+    font-size: 1rem;
     font-weight: 500;
-    line-height: 1;
+    line-height: 1.1;
     letter-spacing: var(--heading-sm-tracking);
   }
 
   .desktop-wallet-brand__mark,
+  .desktop-wallet-brand__mark img,
   .desktop-wallet-brand__mark svg {
-    width: 1.375rem;
-    height: 1.375rem;
+    width: 1.75rem;
+    height: 1.75rem;
   }
 
   .desktop-wallet-brand__mark {
     display: flex;
     flex: none;
+    align-items: center;
+    justify-content: center;
   }
 
-  .desktop-wallet-brand > span {
-    transform: translateY(1px);
+  .desktop-wallet-brand__copy {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 0.125rem;
+  }
+
+  .desktop-wallet-brand__name {
+    color: var(--fg);
+    font-size: 1rem;
+    font-weight: 500;
+    line-height: 1.1;
+  }
+
+  .desktop-wallet-brand__sub {
+    color: var(--neutral-500);
+    font-family: var(--font-family-mono);
+    font-size: 0.6875rem;
+    font-weight: 400;
+    line-height: 1;
+    letter-spacing: 0.04em;
   }
 
   .desktop-wallet-nav {
@@ -1603,7 +1632,7 @@ button {
   }
 
   .desktop-wallet-nav__item:focus-visible {
-    outline: 2px solid var(--purple-700);
+    outline: 2px solid var(--brand-focus);
     outline-offset: 2px;
   }
 
@@ -4109,9 +4138,9 @@ a.asset-detail-fact:focus-visible {
     env(safe-area-inset-left, 0px);
   border: 0;
   background:
-    radial-gradient(circle at 50% 34%, color-mix(in srgb, var(--purple-500) 28%, transparent), transparent 32%),
-    linear-gradient(180deg, var(--purple-600), var(--purple-800));
-  color: white;
+    radial-gradient(circle at 50% 34%, color-mix(in srgb, var(--brand-red) 14%, transparent), transparent 36%),
+    linear-gradient(180deg, var(--brand-smoke), var(--brand-ink));
+  color: var(--brand-ivory);
   font: inherit;
   text-align: center;
   cursor: pointer;
@@ -4264,7 +4293,7 @@ a.asset-detail-fact:focus-visible {
 }
 
 .wallet-success-splash__copy small {
-  color: color-mix(in srgb, white 72%, transparent);
+  color: color-mix(in srgb, var(--brand-ivory) 76%, transparent);
   font-size: var(--text-sm);
   font-weight: 400;
   line-height: var(--text-sm-line);

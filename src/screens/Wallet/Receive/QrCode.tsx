@@ -810,7 +810,7 @@ export default function ReceiveQRCode() {
                       {Array.from({ length: 16 }, (_, index) => (
                         <span
                           key={index}
-                          className='size-3 rounded-xs bg-purple-700 dark:bg-purple-300'
+                          className='size-3 rounded-xs bg-[var(--brand-primary)]'
                           style={{ animationDelay: `${index * 75}ms` }}
                         />
                       ))}
@@ -1012,7 +1012,7 @@ function TokenQuoteNote(p: {
         {isMobileBrowser && quote.value !== quote.destination ? (
           <>
             {' · '}
-            <a href={quote.value} className='font-semibold text-purple-700 dark:text-purple-300'>
+            <a href={quote.value} className='font-semibold text-[var(--brand-red-text)]'>
               {t('receive.openInWallet')}
             </a>
           </>

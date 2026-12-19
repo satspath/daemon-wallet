@@ -80,7 +80,7 @@ export default function PixelSplash({ bounceCount, reducedMotion }: PixelSplashP
               width: p.size,
               height: p.size,
               borderRadius: 1,
-              background: 'var(--liz)',
+              background: 'var(--brand-red)',
             }}
           />
         )),

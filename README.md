@@ -1,8 +1,54 @@
-# 👾 Arkade Wallet
+# Daemon Wallet
 
-Arkade Wallet is the entry-point to the Arkade ecosystem—a self-custodial Bitcoin wallet delivered as a lightweight Progressive Web App (installable on mobile or desktop in seconds, no app-store gatekeepers). Built around the open-source ARK protocol, it speaks natively to any [arkd](https://github.com/arkade-os/arkd) instance, letting you create, send, and receive Virtual Transaction Outputs (VTXOs) for instant, off-chain pre-confirmations and batched, fee-efficient on-chain settlement.
+Daemon Wallet (`satspath/daemon-wallet`) is a fork of the self-custodial Bitcoin/Arkade Progressive Web App [Arkade Wallet](https://github.com/arkade-os/wallet), extended with explicit **onchain-only** SatsPath alias resolution in **Send**.
 
-## Screenshots
+> **Status:** Development fork — no live deployment or production release is published from this repository yet.
+
+For SatsPath architecture, trust model, and protocol details, see [docs/satspath.md](./docs/satspath.md).
+
+## SatsPath alias lookup (Send)
+
+Daemon Wallet adds an explicit, user-triggered **onchain-only** SatsPath alias lookup in the **Send** flow using either:
+
+- **DNSSEC** verification, or
+- A **pinned signed profile**.
+
+### Limitations
+
+- **Onchain-only:** Alias resolution is scoped to onchain Bitcoin sends; it does not resolve off-chain Arkade or Lightning recipients.
+- **Explicit lookup:** Lookups run when requested in Send rather than silently rewriting arbitrary addresses.
+- **Experimental / pre-release:** There is no hosted production deployment or published release image for Daemon Wallet at this time.
+- **External WASM SDK:** Cryptographic/protocol verification uses `@satspath/wasm`, vendored from `github.com/satspath/satspath-sdk` (see [Refreshing `@satspath/wasm`](#refreshing-satspathwasm)).
+
+## Upstream Attribution & License
+
+Daemon Wallet is derived from [Arkade Wallet](https://github.com/arkade-os/wallet) and remains licensed under the [MIT License](./LICENSE) (`Copyright (c) 2025 Ark Labs`).
+
+Arkade Wallet is a self-custodial Bitcoin wallet delivered as a lightweight Progressive Web App built around the open-source ARK protocol and [arkd](https://github.com/arkade-os/arkd), enabling Virtual Transaction Outputs (VTXOs) for instant off-chain pre-confirmations and batched, fee-efficient on-chain settlement.
+
+## Refreshing `@satspath/wasm`
+
+The `@satspath/wasm` dependency is vendored as a local tarball (`vendor/satspath-wasm.tgz`) with provenance metadata (`vendor/satspath-wasm.provenance.json`) recording the `github.com/satspath/satspath-sdk` commit, package version, SHA-256 checksum, and SRI integrity hash.
+
+To refresh it reproducibly from a clean checkout of `satspath/satspath-sdk`:
+
+1. Build the WASM package inside the clean `satspath/satspath-sdk` checkout:
+
+   ```bash
+   node crates/satspath-wasm/scripts/build-package.mjs pkg/release
+   ```
+
+2. From this repository root, run the vendor refresh script with the SDK checkout root:
+
+   ```bash
+   node scripts/vendor-satspath.mjs <path-to-satspath-sdk-checkout>
+   ```
+
+The script verifies the SDK checkout is clean (ignoring only untracked output under `pkg/release/`) and points at `github.com/satspath/satspath-sdk`, validates `@satspath/wasm` metadata and required files without executing package lifecycle scripts, packs the staged package with `gitHead` set to the SDK commit, writes `vendor/satspath-wasm.tgz` and `vendor/satspath-wasm.provenance.json`, updates `@satspath/wasm` to `file:vendor/satspath-wasm.tgz` via `pnpm --ignore-scripts`, and verifies the updated `pnpm-lock.yaml` integrity hash.
+
+If other dependencies in your workspace require lifecycle build scripts (for example after a fresh install), run `pnpm install` separately.
+
+## Upstream Screenshots
 
 <!-- Using a table for more consistent layout -->
 <table>
@@ -56,9 +102,11 @@ Recovery records are stored in this browser, not in the Nostr backup; use the sa
 
 ## Docker
 
-The wallet is available as a Docker image on GitHub Container Registry.
+No Daemon Wallet Docker image is automatically published from this fork; `.github/workflows/docker-publish.yml` is restricted to manual `workflow_dispatch` runs.
 
-### Pull and run
+### Upstream image (Arkade Wallet)
+
+The upstream Arkade Wallet image is published on GitHub Container Registry:
 
 ```bash
 docker pull ghcr.io/arkade-os/wallet:latest
@@ -81,13 +129,15 @@ See the [Environment Variables](#environment-variables) table for all supported 
 
 ### Build locally
 
+Ensure `vendor/satspath-wasm.tgz` is present first (see [Refreshing `@satspath/wasm`](#refreshing-satspathwasm)); the `Dockerfile` copies it before `pnpm install --frozen-lockfile`.
+
 ```bash
-docker build -t arkade-wallet .
+docker build -t daemon-wallet .
 
 # With build-time configuration
 docker build \
   --build-arg VITE_OPERATOR_URL=https://arkade.computer \
-  -t arkade-wallet .
+  -t daemon-wallet .
 ```
 
 ## Content Security Policy

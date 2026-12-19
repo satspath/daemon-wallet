@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import Button from '../../../components/Button'
 import { NavigationContext, Pages } from '../../../providers/navigation'
 import { FlowContext } from '../../../providers/flow'
@@ -11,7 +11,7 @@ import { OperatorContext } from '../../../providers/operator'
 import { SwapsContext } from '../../../providers/swaps'
 import Header from '../../../components/Header'
 import { defaultFee } from '../../../lib/constants'
-import { prettyNumber } from '../../../lib/format'
+import { prettyDate, prettyNumber } from '../../../lib/format'
 import Content from '../../../components/Content'
 import FlexCol from '../../../components/FlexCol'
 import { operatorErrorText, InsufficientFundsError, maxCollaborativeExit, sendOffChain } from '../../../lib/operator'
@@ -43,6 +43,7 @@ import { lnurlSends, recordLnurlSend, watchLnurlConfirmation } from '../../../li
 import { useTranslation } from '../../../providers/language'
 import { readContacts, rememberSentDestination } from '../../../lib/contacts'
 import { BackupContext } from '../../../providers/backup'
+import { scheduleProofExpiry, translateSatspathError, validateSatspathBinding } from '../../../lib/satspath'
 
 export default function SendDetails() {
   const displayContext = useAmountDisplayContext()
@@ -63,7 +64,7 @@ export default function SendDetails() {
   const { operatorInfo } = useContext(OperatorContext)
   const { sendRouter } = useContext(SwapsContext)
   const { backupContacts } = useContext(BackupContext)
-  const { t } = useTranslation()
+  const { language, t } = useTranslation()
   const operatorError = operatorInfo.unreachable
     ? operatorErrorText(operatorInfo, t('init.operatorUnreachable'), t('errors.outdatedWallet'))
     : revalidatingOperator
@@ -82,9 +83,54 @@ export default function SendDetails() {
   const [pricing, setPricing] = useState(false)
   const [sending, setSending] = useState(false)
   const [sendDone, setSendDone] = useState(false)
+  const [satspathNowSec, setSatspathNowSec] = useState(() => Math.floor(Date.now() / 1000))
 
-  const { address, arkAddress, invoice, lnUrl, pendingLnSend, satoshis } = sendInfo
+  const { address, arkAddress, invoice, lnUrl, pendingLnSend, satoshis, satspath } = sendInfo
   const lnurlRoute = Boolean(lnUrl && pendingLnSend && isLnurlRail(pendingLnSend.railId))
+
+  const liveContextRef = useRef({
+    network: operatorInfo.network,
+    operatorUrl: operatorInfo.url,
+    availableBalance,
+    isAssetSend,
+    hasAppIntent: appIntent?.status === 'send',
+    hasNonOnchainTarget: Boolean(arkAddress || invoice || lnUrl || pendingLnSend),
+    satspath,
+  })
+  liveContextRef.current = {
+    network: operatorInfo.network,
+    operatorUrl: operatorInfo.url,
+    availableBalance,
+    isAssetSend,
+    hasAppIntent: appIntent?.status === 'send',
+    hasNonOnchainTarget: Boolean(arkAddress || invoice || lnUrl || pendingLnSend),
+    satspath,
+  }
+
+  useEffect(() => {
+    if (!satspath || satspath.expiresAt === null) return
+    setSatspathNowSec(Math.floor(Date.now() / 1000))
+    return scheduleProofExpiry(satspath.expiresAt, () => {
+      setSatspathNowSec(Math.floor(Date.now() / 1000))
+    })
+  }, [satspath])
+
+  const satspathBindingCode = satspath
+    ? validateSatspathBinding(
+        satspath,
+        {
+          address: details?.destination,
+          satoshis: details?.satoshis,
+          network: operatorInfo.network,
+          operatorUrl: operatorInfo.url,
+          hasNonOnchainTarget: Boolean(arkAddress || invoice || lnUrl || pendingLnSend),
+          isAssetSend,
+          hasAppIntent: appIntent?.status === 'send',
+        },
+        satspathNowSec,
+      )
+    : null
+  const satspathError = satspathBindingCode ? translateSatspathError(satspathBindingCode, t) : ''
   const amountDisplay = buildTransactionAmountDisplay({
     ...displayContext,
     assets: sendInfo.account
@@ -98,9 +144,11 @@ export default function SendDetails() {
   })
 
   const offerToSign = (total: number) => {
-    if (balance < total) {
+    // SatsPath exact-amount sends must fit within spendable availableBalance, not total balance.
+    const spendable = satspath ? availableBalance : balance
+    if (spendable < total) {
       setButtonLabel(t('send.insufficientFunds'))
-      setError(t('send.insufficientFundsDetail', { balance: prettyNumber(balance) }))
+      setError(t('send.insufficientFundsDetail', { balance: prettyNumber(spendable) }))
     } else {
       setButtonLabel(t('send.tapToSign'))
     }
@@ -164,7 +212,8 @@ export default function SendDetails() {
     // Onchain, the amount typed arrives and the output fee goes on top; send-max pays it out of the amount.
     // Both are provisional until the router prices the send below.
     const outputFee = destinationType === 'mainnet' ? calcOnchainOutputFee() : 0
-    const sendMax = satoshis === availableBalance
+    // SatsPath binds an exact delivered satoshi amount, so never deduct fees from it on send-max.
+    const sendMax = !satspath && satoshis === availableBalance
     const total = pendingLnSend ? pendingLnSend.total : satoshis + (sendMax ? 0 : outputFee)
     const amount = sendMax ? satoshis - outputFee : satoshis
     const fees = total - amount > 0 ? total - amount : 0
@@ -202,7 +251,8 @@ export default function SendDetails() {
     const priced = sendRouter({ outputFee: calcOnchainOutputFee, intentFee })
       .then(async (router): Promise<Priced | undefined> => {
         // Send-max is priced on the exit alone: a solver charging more than the balance must not block it.
-        const rail = satoshis === availableBalance ? WALLET_EXIT_RAIL : undefined
+        const sendMax = !satspath && satoshis === availableBalance
+        const rail = sendMax ? WALLET_EXIT_RAIL : undefined
         const cost = await previewOnchainCost(router, details.destination!, asked, rail)
         if (cost || !svcWallet) return cost && { cost }
         const most =
@@ -214,7 +264,8 @@ export default function SendDetails() {
             : undefined
         if (!atMost) return undefined
         // Max asks for the whole balance, so the fees can only come out of the amount, as the exit fee does.
-        if (satoshis === availableBalance) return { cost: atMost }
+        // SatsPath sends must never silently reduce the recipient's bound amount.
+        if (sendMax) return { cost: atMost }
         // Any other amount stays as asked, at the fee of spending every coin: more than they hold.
         return { cost: { amount: asked, fee: atMost.fee, total: asked + atMost.fee }, most }
       })
@@ -341,10 +392,33 @@ export default function SendDetails() {
   /** Pay an L1 address through the router. The request is built from `address` —
    *  what THIS screen is showing — at the moment of the spend, so no carried
    *  quote exists to go stale. A rail that cannot quote is skipped. */
-  const payOnchain = async (address: string, shown: DetailsProps): Promise<void> => {
+  const payOnchain = async (address: string, shown: DetailsProps, capturedSatspath = satspath): Promise<void> => {
+    const assertSatspathLive = (targetAmount: number | undefined, quoteTotal?: number) => {
+      if (!capturedSatspath) return
+      const live = liveContextRef.current
+      if (live.satspath !== capturedSatspath) {
+        throw new Error(translateSatspathError('invalid_binding', t))
+      }
+      const failure = validateSatspathBinding(capturedSatspath, {
+        address,
+        satoshis: targetAmount,
+        network: live.network,
+        operatorUrl: live.operatorUrl,
+        hasNonOnchainTarget: live.hasNonOnchainTarget,
+        isAssetSend: live.isAssetSend,
+        hasAppIntent: live.hasAppIntent,
+      })
+      if (failure) throw new Error(translateSatspathError(failure, t))
+      if (quoteTotal !== undefined && live.availableBalance < quoteTotal) {
+        throw new Error(t('send.insufficientFundsDetail', { balance: prettyNumber(live.availableBalance) }))
+      }
+    }
+
     const router = await sendRouter({ outputFee: calcOnchainOutputFee, intentFee })
+    assertSatspathLive(shown.satoshis)
     // Receiver-exact: `details` shows what arrives.
     const options = await router.options({ raw: address, amount: shown.satoshis! })
+    assertSatspathLive(shown.satoshis)
     let repriced: RouteQuote | undefined
     let insufficient = false
     let otherwiseRefused = false
@@ -359,6 +433,8 @@ export default function SendDetails() {
         else otherwiseRefused = true
         continue
       }
+      // Abort immediately if proof expired or network/provider changed while quoting.
+      assertSatspathLive(shown.satoshis)
       if (!quoteIsForThisSend(quote, shown, address)) {
         if (quoteIsForThisSend({ ...quote, total: shown.total ?? 0 }, shown, address)) repriced ??= quote
         else otherwiseRefused = true
@@ -368,6 +444,7 @@ export default function SendDetails() {
         )
         continue
       }
+      assertSatspathLive(quote.amount, quote.total)
       consoleLog(`${ONCHAIN_ROUTE_LOG} paying via ${option.railId}`)
       // Deliberately NOT caught, and the funding is why: this reaches
       // `ServiceWorkerWallet.send`, whose worker submits the Ark tx and only
@@ -390,11 +467,27 @@ export default function SendDetails() {
   }
 
   const handleContinue = async () => {
-    if (!details || !svcWallet || pricing || operatorError) return
+    if (!details || !svcWallet || pricing || operatorError || satspathError) return
     if (!isAssetSend && (!details.total || !details.satoshis)) return
     if (isAssetSend && !arkAddress) {
       setError(t('send.assetsOnlyToArkade'))
       return
+    }
+
+    if (satspath) {
+      const freshFailure = validateSatspathBinding(satspath, {
+        address: details.destination,
+        satoshis: details.satoshis,
+        network: operatorInfo.network,
+        operatorUrl: operatorInfo.url,
+        hasNonOnchainTarget: Boolean(arkAddress || invoice || lnUrl || pendingLnSend),
+        isAssetSend,
+        hasAppIntent: appIntent?.status === 'send',
+      })
+      if (freshFailure) {
+        setError(translateSatspathError(freshFailure, t))
+        return
+      }
     }
 
     setNotice('')
@@ -422,7 +515,7 @@ export default function SendDetails() {
       if (!details.satoshis) return handleError(t('send.missingSatoshisAmount'))
       // Blanked by the limit, not by routing: every rail fails `quoteIsForThisSend`.
       if (!details.destination) return handleError('On-chain sends are not permitted on this account')
-      payOnchain(address, details).catch(handleError)
+      payOnchain(address, details, satspath).catch(handleError)
     }
   }
 
@@ -450,10 +543,44 @@ export default function SendDetails() {
             <FlexCol>
               <div role='status'>
                 <ErrorMessage
-                  error={Boolean(operatorError || error || notice)}
-                  text={operatorError || error || notice}
+                  error={Boolean(operatorError || satspathError || error || notice)}
+                  text={operatorError || satspathError || error || notice}
                 />
               </div>
+              {satspath && !satspathError ? (
+                <div
+                  data-testid='satspath-details-evidence'
+                  className='flex flex-col gap-1.5 rounded-lg border border-border p-3 text-xs'
+                >
+                  <span className='font-medium text-foreground'>{t('satspath.verifiedBannerTitle')}</span>
+                  <div className='flex justify-between gap-2'>
+                    <span className='text-muted-foreground'>{t('satspath.aliasLabel')}</span>
+                    <span className='font-mono break-all text-foreground'>{satspath.displayAlias}</span>
+                  </div>
+                  <div className='flex justify-between gap-2'>
+                    <span className='text-muted-foreground'>{t('satspath.sourceLabel')}</span>
+                    <span className='text-foreground'>
+                      {satspath.proofSource === 'signed_profile'
+                        ? t('satspath.sourceSignedProfile')
+                        : t('satspath.sourceDnssec')}
+                    </span>
+                  </div>
+                  <div className='flex flex-col gap-0.5'>
+                    <span className='text-muted-foreground'>
+                      {satspath.proofSource === 'signed_profile'
+                        ? t('satspath.identityPinLabel')
+                        : t('satspath.dnsNameLabel')}
+                    </span>
+                    <span className='font-mono break-all text-foreground'>{satspath.proofSubject}</span>
+                  </div>
+                  <div className='flex justify-between gap-2'>
+                    <span className='text-muted-foreground'>{t('satspath.expiryLabel')}</span>
+                    <span className='font-mono text-foreground'>
+                      {satspath.expiresAt === null ? t('satspath.noExpiry') : prettyDate(satspath.expiresAt, language)}
+                    </span>
+                  </div>
+                </div>
+              ) : null}
               {details && amountDisplay ? (
                 <TransactionAmountSummary amount={amountDisplay} label={t('send.amountToSend')} />
               ) : null}
@@ -468,7 +595,11 @@ export default function SendDetails() {
       </Content>
       <ButtonsOnBottom>
         {sending ? null : (
-          <Button onClick={handleContinue} label={buttonLabel} disabled={Boolean(operatorError || error) || pricing} />
+          <Button
+            onClick={handleContinue}
+            label={buttonLabel}
+            disabled={Boolean(operatorError || satspathError || error) || pricing}
+          />
         )}
       </ButtonsOnBottom>
     </>

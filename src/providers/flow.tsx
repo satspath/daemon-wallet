@@ -3,6 +3,7 @@ import { ReactNode, SetStateAction, createContext, useState } from 'react'
 import type { Asset, AssetDetails, RouteQuote, ServiceWorkerWalletMode } from '@arkade-os/sdk'
 import { Tx, Wallet } from '../lib/types'
 import type { FiatAccountSend } from '../lib/accountAssets'
+import type { SatspathVerification } from '../lib/satspath'
 
 export interface InitInfo {
   password?: string
@@ -79,6 +80,8 @@ export type SendInfo = {
   satoshis?: number
   /** Opt-in tick from the send form, bound to the destination it was ticked for. */
   saveAsContact?: { address: string; name: string }
+  /** Verified on-chain destination metadata imported via SatsPath. */
+  satspath?: SatspathVerification
   scan?: boolean
   total?: number
   text?: string

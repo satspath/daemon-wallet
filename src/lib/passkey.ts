@@ -31,10 +31,10 @@ export async function createPasskeyWallet(
   rpId: string = passkeyRpId(),
 ): Promise<PasskeyWallet> {
   const handle = crypto.getRandomValues(new Uint8Array(21))
-  const passkeyName = `Arkade wallet · ${hex.encode(handle).slice(0, 8)}`
+  const passkeyName = `Daemon Wallet · ${hex.encode(handle).slice(0, 8)}`
   try {
     const made = await MnemonicIdentity.createPasskey({
-      rp: { id: rpId, name: 'Arkade' },
+      rp: { id: rpId, name: 'Daemon Wallet' },
       // Unique: some authenticators silently replace a passkey with the same name for the same site.
       userName: passkeyName,
       userId: handle,

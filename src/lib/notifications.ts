@@ -9,7 +9,7 @@ export const requestPermission = async (): Promise<boolean> => {
 export const sendNotification = (title: string, body: string) => {
   if (!notificationApiSupport) return
   if (Notification.permission !== 'granted') return
-  const options = { body, icon: '/arkade-icon.svg' }
+  const options = { body, icon: '/daemon-icon.svg' }
   try {
     new Notification(title, options)
   } catch {

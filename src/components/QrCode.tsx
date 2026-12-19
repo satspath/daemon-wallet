@@ -1,11 +1,12 @@
 import { useMemo, useRef, type ReactNode } from 'react'
 import encodeQR from 'qr'
 import FlexCol from './FlexCol'
+import BrandMark from './BrandMark'
 import { useReducedMotion } from '../hooks/useReducedMotion'
 
 interface QrCodeProps {
   value: string
-  /** Replaces the Arkade mark in the centre; drawn over the white clearing, which stays unencoded either way. */
+  /** Replaces the SatsPath mark in the centre; drawn over the white clearing, which stays unencoded either way. */
   logo?: ReactNode
 }
 
@@ -94,9 +95,8 @@ export default function QrCode({ value, logo }: QrCodeProps) {
     const svgSize = size * moduleSize + quietZone * 2
 
     // Hardcoded for scanner reliability — QR must always be dark-on-white regardless of theme
-    const fgColor = '#040404'
+    const fgColor = '#050506'
     const bgColor = '#ffffff'
-    const logoColor = '#391998'
 
     const logoModules = Math.ceil(size * 0.2)
     const logoZoneSize = logoModules % 2 === 0 ? logoModules + 1 : logoModules
@@ -171,25 +171,12 @@ export default function QrCode({ value, logo }: QrCodeProps) {
 
     elements.push(<circle key='logo-bg' cx={centerX} cy={centerY} r={logoCircleR} fill={bgColor} />)
 
-    const logoInnerSize = logoCircleR * 1.2
-    const logoOffsetX = centerX - logoInnerSize / 2
-    const logoOffsetY = centerY - logoInnerSize / 2
-    const scale = logoInnerSize / 35
-
-    if (!hasLogo) {
-      elements.push(
-        <g key='logo' transform={`translate(${logoOffsetX}, ${logoOffsetY}) scale(${scale})`}>
-          <path d='M0 8.75L8.75 0H26.25L35 8.75V17.5H26.25V8.75H8.75V17.5H2.45431e-07L0 8.75Z' fill={logoColor} />
-          <path d='M8.75 26.25V17.5H26.25V26.25H8.75Z' fill={logoColor} />
-          <path d='M8.75 26.25H2.45431e-07V35H8.75V26.25Z' fill={logoColor} />
-          <path d='M26.25 26.25V35H35V26.25H26.25Z' fill={logoColor} />
-        </g>,
-      )
-    }
+    const logoInnerSize = logoCircleR * 1.25
 
     return {
       // 1.25x the clearing's radius keeps a corner badge (TokenOnChainLogo) inside the white circle.
       logoPercent: ((logoCircleR * 1.25) / svgSize) * 100,
+      defaultLogoPercent: (logoInnerSize / svgSize) * 100,
       svg: (
         <svg
           viewBox={`0 0 ${svgSize} ${svgSize}`}
@@ -234,7 +221,15 @@ export default function QrCode({ value, logo }: QrCodeProps) {
             >
               {logo}
             </div>
-          ) : null}
+          ) : (
+            <div
+              aria-hidden='true'
+              className='absolute top-1/2 left-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center justify-center'
+              style={{ width: `${svgContent.defaultLogoPercent}%`, aspectRatio: '1' }}
+            >
+              <BrandMark variant='dark' className='h-full w-full' />
+            </div>
+          )}
         </div>
       ) : null}
     </FlexCol>

@@ -180,6 +180,12 @@ export default function InAppBrowser() {
                   transition={{ duration: 0.3, ease: EASE_OUT_QUINT_TUPLE }}
                 >
                   <h1 style={{ ...titleStyle, paddingLeft: 4 }}>{t('browser.welcome')}</h1>
+                  <p
+                    className='font-mono text-[11px] tracking-[0.1em] uppercase text-neutral-500'
+                    style={{ paddingLeft: 4, marginTop: '0.25rem', marginBottom: '0.25rem' }}
+                  >
+                    SatsPath
+                  </p>
                   <Text color='neutral-500' thin wrap>
                     {t('browser.notSupported')}
                   </Text>

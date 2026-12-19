@@ -87,11 +87,21 @@ const renderForm = () =>
     </NavigationContext.Provider>,
   )
 
-/** Paste the invoice the way a user does, and wait out the parse debounce. */
+/** The first setSendInfo clears the old recipient before the debounced parse. */
 const pasteInvoice = async (container: HTMLElement) => {
   const recipient = container.querySelector('input[name="send-address"]')!
   fireEvent.change(recipient, { target: { value: INVOICE } })
-  await waitFor(() => expect(setSendInfo).toHaveBeenCalled(), { timeout: 3_000 })
+
+  // The lossy path renders 0.00002103 for a 2,100-sat invoice.
+  const exact = `0.${String(INVOICE_SATS).padStart(8, '0')}`
+  return waitFor(
+    () => {
+      expect(setSendInfo).toHaveBeenCalled()
+      expect(screen.getByRole('spinbutton')).toHaveAttribute('readonly')
+      return screen.getByText(`${exact} BTC`)
+    },
+    { timeout: 3_000 },
+  )
 }
 
 const satoshisWritten = () =>
@@ -106,11 +116,8 @@ describe('an amount the destination pinned', () => {
 
   it('is displayed as the invoice’s own sats, not a fiat round-trip of them', async () => {
     const { container } = renderForm()
-    await pasteInvoice(container)
-
-    // The lossy path renders 0.00002103 for a 2,100-sat invoice.
-    const exact = `0.${String(INVOICE_SATS).padStart(8, '0')}`
-    await waitFor(() => expect(screen.getByText(`${exact} BTC`)).toBeInTheDocument())
+    const exactAmount = await pasteInvoice(container)
+    expect(exactAmount).toBeInTheDocument()
   })
 
   it('is not replaced by the balance when the available amount is tapped', async () => {

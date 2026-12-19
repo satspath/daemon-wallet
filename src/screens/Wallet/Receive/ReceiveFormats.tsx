@@ -99,7 +99,7 @@ function Row({
     <button
       type='button'
       {...button}
-      className='flex w-full cursor-pointer items-center gap-3 border-b border-neutral-100 py-3.5 text-left last:border-b-0 focus-visible:outline-2 focus-visible:outline-purple-700'
+      className='flex w-full cursor-pointer items-center gap-3 border-b border-neutral-100 py-3.5 text-left last:border-b-0 focus-visible:outline-2 focus-visible:outline-[var(--brand-focus)]'
     >
       <span className='flex size-10 shrink-0 items-center justify-center rounded-full bg-background' aria-hidden='true'>
         {row.icon}
@@ -122,7 +122,7 @@ function Row({
 
 const Check = ({ on }: { on: boolean }) => (
   <span
-    className={`flex size-6 shrink-0 items-center justify-center rounded-full border-2 [&_svg]:size-3.5 ${on ? 'border-purple-700 bg-purple-700 text-white' : 'border-neutral-300'}`}
+    className={`flex size-6 shrink-0 items-center justify-center rounded-full border-2 [&_svg]:size-3.5 ${on ? 'border-[var(--brand-primary)] bg-[var(--brand-primary)] text-[var(--brand-primary-fg)]' : 'border-neutral-300'}`}
   >
     {on ? <CheckMarkIcon small /> : null}
   </span>

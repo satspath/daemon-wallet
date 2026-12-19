@@ -54,9 +54,12 @@ export default function DesktopWalletShell({ logoVisible, page }: DesktopWalletS
     <aside className='desktop-wallet-shell' aria-label='Wallet navigation'>
       <div className='desktop-wallet-brand' style={{ visibility: logoVisible ? 'visible' : 'hidden' }}>
         <div ref={logoRef} className='desktop-wallet-brand__mark'>
-          <SmallLogo />
+          <SmallLogo size={28} />
         </div>
-        <span>Arkade</span>
+        <div className='desktop-wallet-brand__copy'>
+          <span className='desktop-wallet-brand__name'>Daemon Wallet</span>
+          <span className='desktop-wallet-brand__sub'>SatsPath</span>
+        </div>
       </div>
       <nav className='desktop-wallet-nav' aria-label='Primary navigation'>
         <button

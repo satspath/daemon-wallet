@@ -12,9 +12,9 @@ export default function PixelSunrise({ show, reducedMotion }: PixelSunriseProps)
     <div
       style={{
         width: '100%',
-        height: '50%',
+        height: '45%',
         background:
-          'radial-gradient(ellipse 300% 100% at 50% 0%, rgba(57,25,152,0.65) 0%, rgba(57,25,152,0.5) 25%, rgba(57,25,152,0.22) 50%, rgba(57,25,152,0.07) 72%, transparent 100%)',
+          'radial-gradient(ellipse 220% 90% at 50% 0%, color-mix(in srgb, var(--brand-red) 14%, transparent) 0%, color-mix(in srgb, var(--brand-red) 6%, transparent) 38%, transparent 78%)',
       }}
     />
   )
@@ -40,7 +40,7 @@ export default function PixelSunrise({ show, reducedMotion }: PixelSunriseProps)
         initial={{ opacity: 0, scaleY: 0.3 }}
         animate={show ? { opacity: 1, scaleY: 1 } : { opacity: 0, scaleY: 0.3 }}
         transition={{
-          duration: 1.8,
+          duration: 1.4,
           ease: EASE_OUT_QUINT_TUPLE,
         }}
         style={wrapperStyle}

@@ -66,11 +66,12 @@ const containerStyle: React.CSSProperties = {
 }
 
 const iconStyle: React.CSSProperties = {
-  backgroundColor: 'var(--purple)',
+  backgroundColor: 'var(--brand-smoke)',
+  border: '1px solid color-mix(in srgb, var(--brand-etched) 30%, transparent)',
   borderRadius: '6px',
   padding: '5px',
   flexShrink: 0,
-  color: 'var(--white)',
+  color: 'var(--brand-ivory)',
 }
 
 function BannerContent({ icon, title, description, descriptionTestId, action, onDismiss }: DismissibleBannerProps) {

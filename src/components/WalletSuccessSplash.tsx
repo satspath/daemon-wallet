@@ -8,7 +8,7 @@ import { hapticLight } from '../lib/haptics'
 import { useReducedMotion } from '../hooks/useReducedMotion'
 
 const SUCCESS_SURFACE_CLASS = 'wallet-success-surface-active'
-const SUCCESS_THEME_COLOR = '#5528d4'
+const SUCCESS_THEME_COLOR = '#050506'
 
 interface WalletSuccessSplashProps {
   show?: boolean

@@ -107,7 +107,7 @@ describe('Init screen — passkey wallets', () => {
       mnemonic: words,
       passkeyId: 'ab',
       passkeyRpId: 'localhost',
-      passkeyName: 'Arkade wallet · ab12cd34',
+      passkeyName: 'Daemon Wallet · ab12cd34',
     })
     const { navigate, setInitInfo, updateWallet } = renderWithSpies()
     await startPasskeyWallet()
@@ -130,7 +130,7 @@ describe('Init screen — passkey wallets', () => {
     password: 'cafe',
     passkeyId: 'ab',
     passkeyRpId: 'localhost',
-    passkeyName: 'Arkade wallet · ab12cd34',
+    passkeyName: 'Daemon Wallet · ab12cd34',
   }
 
   it('asks before falling back when the passkey cannot derive the wallet keys', async () => {
@@ -160,7 +160,7 @@ describe('Init screen — passkey wallets', () => {
     await startPasskeyWallet()
     await screen.findByText(/stays on this device/)
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-    expect(await screen.findByText(/Arkade wallet · ab12cd34/)).toBeInTheDocument()
+    expect(await screen.findByText(/Daemon Wallet · ab12cd34/)).toBeInTheDocument()
     expect(navigate).not.toHaveBeenCalled()
     expect(updateWallet).not.toHaveBeenCalled()
   })
@@ -221,7 +221,7 @@ describe('Init screen — passkey wallets', () => {
 
     unmount()
     await act(async () =>
-      settle({ prf: true, mnemonic: words, passkeyId: 'ab', passkeyRpId: 'localhost', passkeyName: 'Arkade wallet' }),
+      settle({ prf: true, mnemonic: words, passkeyId: 'ab', passkeyRpId: 'localhost', passkeyName: 'Daemon Wallet' }),
     )
 
     expect(setInitInfo).not.toHaveBeenCalled()
@@ -229,10 +229,10 @@ describe('Init screen — passkey wallets', () => {
   })
 
   it('creates nothing when the new passkey fails its confirming use, and names it', async () => {
-    vi.mocked(createPasskeyWallet).mockRejectedValue(new PasskeyNotConfirmed('Arkade wallet · ab12cd34'))
+    vi.mocked(createPasskeyWallet).mockRejectedValue(new PasskeyNotConfirmed('Daemon Wallet · ab12cd34'))
     const { navigate, setInitInfo, updateWallet } = renderWithSpies()
     await startPasskeyWallet()
-    expect(await screen.findByText(/Arkade wallet · ab12cd34/)).toBeInTheDocument()
+    expect(await screen.findByText(/Daemon Wallet · ab12cd34/)).toBeInTheDocument()
     expect(screen.queryByText(/stays on this device/)).toBeNull()
     expect(navigate).not.toHaveBeenCalled()
     expect(setInitInfo).not.toHaveBeenCalled()

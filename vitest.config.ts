@@ -5,9 +5,13 @@ import path from 'path'
 export default defineConfig({
   plugins: [react()],
   resolve: {
-    alias: {
-      '@': path.resolve(__dirname, './src'),
-    },
+    alias: [
+      {
+        find: /^@satspath-wasm-bg(?=\/|\?|$)/,
+        replacement: path.resolve(__dirname, './node_modules/@satspath/wasm/signed-profile/satspath_wasm_bg.wasm'),
+      },
+      { find: '@', replacement: path.resolve(__dirname, './src') },
+    ],
   },
   test: {
     environment: 'jsdom',

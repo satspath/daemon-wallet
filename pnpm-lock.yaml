@@ -42,6 +42,9 @@ importers:
       '@noble/hashes':
         specifier: ^2.0.1
         version: 2.0.1
+      '@satspath/wasm':
+        specifier: file:vendor/satspath-wasm.tgz
+        version: file:vendor/satspath-wasm.tgz
       '@scure/base':
         specifier: 2.0.0
         version: 2.0.0
@@ -1001,6 +1004,10 @@ packages:
 
   '@rtsao/scc@1.1.0':
     resolution: {integrity: sha512-zt6OdqaDoOnJ1ZYsCYGt9YmWzDXl4vQdKTyJev62gFhRGKdx7mcT54V9KIjg+d2wi9EXsPvAPKe7i7WjfVWB8g==}
+
+  '@satspath/wasm@file:vendor/satspath-wasm.tgz':
+    resolution: {integrity: sha512-IDRWRQBZOKKNUWzqtU3umEGeYKTq/y5rGC0iBqVobmXyqAwsTKDSA65SpAXmsXeiUTJTyT+DCqgwYNjwZIcTRg==, tarball: file:vendor/satspath-wasm.tgz}
+    version: 0.1.0
 
   '@scure/base@1.1.1':
     resolution: {integrity: sha512-ZxOhsSyxYwLJj3pLZCefNitxsj093tb2vq90mp2txoYeBqbcjDjqFhyM8eUjq/uFm6zJ+mUuqxlS2FkuSY1MTA==}
@@ -3971,6 +3978,8 @@ snapshots:
     optional: true
 
   '@rtsao/scc@1.1.0': {}
+
+  '@satspath/wasm@file:vendor/satspath-wasm.tgz': {}
 
   '@scure/base@1.1.1': {}
 

@@ -34,8 +34,9 @@ export default function Unavailable() {
     <CenterScreen>
       <WalletNewIcon />
       <Text bigger heading medium>
-        Arkade Wallet
+        Daemon Wallet
       </Text>
+      <p className='font-mono text-xs tracking-[0.12em] uppercase text-neutral-500'>SatsPath</p>
       <ErrorMessage error text={error} />
     </CenterScreen>
   )

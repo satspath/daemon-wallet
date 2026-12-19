@@ -60,7 +60,7 @@ describe('WalletSuccessSplash', () => {
     expect(splash.parentElement).toBe(document.body)
     expect(pageContainer).not.toContainElement(splash)
     expect(document.documentElement).toHaveClass('wallet-success-surface-active')
-    expect(themeColorMeta).toHaveAttribute('content', '#5528d4')
+    expect(themeColorMeta).toHaveAttribute('content', '#050506')
 
     unmount()
     expect(document.documentElement).not.toHaveClass('wallet-success-surface-active')

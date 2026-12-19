@@ -27,7 +27,7 @@ function Switch({
         'data-[size=sm]:h-[14px] data-[size=sm]:w-[24px]',
         'data-[size=lg]:h-[24px] data-[size=lg]:w-[44px]',
         // Track colors + inner shadow for depth
-        'data-checked:bg-purple-700 data-unchecked:bg-neutral-300 dark:data-unchecked:bg-neutral-600',
+        'data-checked:bg-[var(--brand-primary)] data-unchecked:bg-neutral-300 dark:data-unchecked:bg-neutral-600',
         'shadow-[inset_0_1px_2px_rgba(0,0,0,0.1)]',
         // Disabled
         'data-disabled:cursor-not-allowed data-disabled:opacity-50',
@@ -38,7 +38,7 @@ function Switch({
       <SwitchPrimitive.Thumb
         data-slot='switch-thumb'
         className={cn(
-          'pointer-events-none block rounded-full bg-white ring-0 transition-transform duration-200 ease-out',
+          'pointer-events-none block rounded-full bg-[var(--brand-primary-fg)] ring-0 transition-transform duration-200 ease-out',
           // Three-layer shadow for depth (iOS-like)
           'shadow-[0_0_0_1px_rgba(0,0,0,0.04),0_1px_2px_rgba(0,0,0,0.1),0_2px_4px_rgba(0,0,0,0.06)]',
           // Size variants

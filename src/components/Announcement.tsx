@@ -46,8 +46,8 @@ const Tag = ({ text }: { text: string }) => (
       borderRadius: '1000px',
       display: 'inline-block',
       padding: '0.25rem 0.75rem',
-      color: 'var(--white)',
-      backgroundColor: 'var(--purple)',
+      color: 'var(--brand-primary-fg)',
+      backgroundColor: 'var(--brand-primary)',
     }}
   >
     Introducing: {text}
@@ -151,7 +151,7 @@ export function NostrBackupsAnnouncement({ close }: { close: () => void }) {
       icon={<NostrIcon big />}
       message='Backup to Nostr.'
       bulletPoints={[
-        ['Backup settings', 'Have your Arkade wallet settings safely backed up on Nostr.'],
+        ['Backup settings', 'Have your Daemon Wallet settings safely backed up on Nostr.'],
         ['Secure', 'All backups are encrypted and stored securely on the Nostr network.'],
       ]}
     />

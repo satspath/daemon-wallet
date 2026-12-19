@@ -108,7 +108,7 @@ export const ConfigProvider = ({ children }: { children: ReactNode }) => {
     if (resolved === Themes.Dark) root.classList.add(darkPalette)
     else root.classList.remove(darkPalette)
 
-    const themeColor = resolved === Themes.Dark ? '#101010' : '#fff'
+    const themeColor = resolved === Themes.Dark ? '#050506' : '#EEEAE2'
     setDocumentThemeColor(themeColor)
   }
 

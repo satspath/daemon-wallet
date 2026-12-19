@@ -149,7 +149,7 @@ describe('App startup routing', () => {
     renderApp({ authState: 'authenticated', initialized: true })
 
     await waitFor(() => expect(screen.getByTestId('app')).toBeInTheDocument())
-    expect(screen.queryByText(/Welcome to Arkade/i)).toBeNull()
+    expect(screen.queryByText(/Welcome to Daemon Wallet/i)).toBeNull()
     expect(screen.queryByText(/Create wallet/i)).toBeNull()
   })
 

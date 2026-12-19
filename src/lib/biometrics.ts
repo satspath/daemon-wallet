@@ -45,14 +45,14 @@ export async function registerUser(): Promise<{ password: string; passkeyId: str
       },
     ],
     rp: {
-      name: 'Arkade',
+      name: 'Daemon Wallet',
       id: window.location.hostname,
     },
     timeout: 60000,
     user: {
       id: password as BufferSource,
-      name: 'Arkade wallet',
-      displayName: 'Arkade wallet',
+      name: 'Daemon Wallet',
+      displayName: 'Daemon Wallet',
     },
   }
 

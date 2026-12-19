@@ -6,8 +6,8 @@ export interface CalendarEvent {
   duration: number
 }
 
-const DEFAULT_EVENT_MESSAGE =
-  'Open your application at https://Arkade.Money to renew your virtual coins for optimal fees during market hours. This ensures lower transaction costs and better efficiency.'
+const getDefaultEventMessage = () =>
+  `Open Daemon Wallet at ${window.location.origin} to renew your virtual coins for optimal fees during market hours. This ensures lower transaction costs and better efficiency.`
 
 export const formatTime = (time: number, format = 'yyyymmddThhmmss'): string => {
   // Ensure we're working with milliseconds
@@ -54,7 +54,7 @@ END:VCALENDAR`
 export const generateGoogleCalendarUrl = (event: CalendarEvent): string => {
   const details = {
     text: event.name,
-    details: DEFAULT_EVENT_MESSAGE,
+    details: getDefaultEventMessage(),
     dates: formatTime(event.startTime) + '/' + formatTime(event.startTime + event.duration),
   }
   return `https://www.google.com/calendar/render?action=TEMPLATE&${stringify(details)}`
@@ -67,7 +67,7 @@ export const generateOutlookCalendarUrl = (event: CalendarEvent): string => {
     startdt: formatTime(event.startTime, 'yyyy-mm-ddThh:mm:ss'),
     enddt: formatTime(event.startTime + event.duration, 'yyyy-mm-ddThh:mm:ss'),
     subject: event.name,
-    body: DEFAULT_EVENT_MESSAGE,
+    body: getDefaultEventMessage(),
     allday: false,
   }
   const action = isMobileBrowser ? 'deeplink' : 'compose'

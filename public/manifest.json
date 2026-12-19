@@ -1,6 +1,7 @@
 {
-  "short_name": "Arkade",
-  "name": "Arkade",
+  "short_name": "Daemon",
+  "name": "Daemon Wallet",
+  "description": "Daemon Wallet by SatsPath. Self-custodial Bitcoin wallet built on the Arkade protocol.",
   "icons": [
     {
       "src": "favicon.ico",
@@ -8,26 +9,28 @@
       "sizes": "64x64 32x32 24x24 16x16"
     },
     {
-      "src": "arkade-icon.svg",
+      "src": "daemon-icon.svg",
       "type": "image/svg+xml",
       "sizes": "any",
       "purpose": "any maskable"
     },
     {
-      "src": "arkade-icon-192.png",
+      "src": "daemon-icon-192.png",
       "type": "image/png",
-      "sizes": "192x192"
+      "sizes": "192x192",
+      "purpose": "any maskable"
     },
     {
-      "src": "arkade-icon-512.png",
+      "src": "daemon-icon-512.png",
       "type": "image/png",
-      "sizes": "512x512"
+      "sizes": "512x512",
+      "purpose": "any maskable"
     }
   ],
   "start_url": ".",
   "display": "standalone",
-  "theme_color": "#fff",
-  "background_color": "#ffffff",
+  "theme_color": "#050506",
+  "background_color": "#EEEAE2",
   "protocol_handlers": [
     {
       "protocol": "web+arkade",
