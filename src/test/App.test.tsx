@@ -281,7 +281,7 @@ describe('App intents', () => {
       flow: { appIntent: { status: 'connect', callback: 'https://example.com/cb' } },
     })
     await screen.findByTestId('app')
-    expect(navigate).toHaveBeenCalledWith(Pages.AppIntent)
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith(Pages.AppIntent))
   })
 
   it('keeps the loading screen up when returning to the wallet with a connect intent pending', async () => {

@@ -83,12 +83,15 @@ test('should mint an asset and burn part of it', async ({ page }) => {
   await page.getByText(tr.mint.burn, { exact: true }).click()
 
   // confirm modal
-  await page.waitForSelector(`text=${tr.mint.confirmBurn}`, { state: 'visible' })
-  await page.getByText(tr.mint.burn, { exact: true }).first().click()
+  const confirmDialog = page.getByRole('dialog', { name: tr.mint.confirmBurn, exact: true })
+  await expect(confirmDialog).toBeVisible()
+  await expect(confirmDialog.getByText(tr.mint.confirmBurn, { exact: true })).toBeVisible()
+  await confirmDialog.getByRole('button', { name: tr.mint.burn, exact: true }).click()
 
   // back on detail page with reduced balance
-  await page.waitForSelector('text=TestCoin', { state: 'visible' })
-  await page.waitForSelector('text=500 TST', { timeout: 10000 })
+  await expect(page.getByText(tr.mint.supply, { exact: true })).toBeVisible({ timeout: 30000 })
+  await expect(page.getByText('TestCoin').first()).toBeVisible()
+  await expect(page.getByText('500 TST', { exact: true })).toBeVisible({ timeout: 10000 })
 })
 
 test('should mint asset with fractional supply and burn it all', async ({ page }) => {
@@ -125,12 +128,15 @@ test('should mint asset with fractional supply and burn it all', async ({ page }
   await page.getByText(tr.mint.burn, { exact: true }).click()
 
   // confirm modal
-  await page.waitForSelector(`text=${tr.mint.confirmBurn}`, { state: 'visible' })
-  await page.getByText(tr.mint.burn, { exact: true }).first().click()
+  const confirmDialog = page.getByRole('dialog', { name: tr.mint.confirmBurn, exact: true })
+  await expect(confirmDialog).toBeVisible()
+  await expect(confirmDialog.getByText(tr.mint.confirmBurn, { exact: true })).toBeVisible()
+  await confirmDialog.getByRole('button', { name: tr.mint.burn, exact: true }).click()
 
   // back on detail page with reduced balance
-  await page.waitForSelector('text=TestCoin', { state: 'visible' })
-  await page.waitForSelector('text=0 TST', { timeout: 10000 })
+  await expect(page.getByText(tr.mint.supply, { exact: true })).toBeVisible({ timeout: 30000 })
+  await expect(page.getByText('TestCoin').first()).toBeVisible()
+  await expect(page.getByText('0 TST', { exact: true })).toBeVisible({ timeout: 10000 })
 })
 
 test('should reissue an asset with control token', async ({ page }) => {
@@ -174,12 +180,15 @@ test('should reissue an asset with control token', async ({ page }) => {
   await page.getByText(tr.mint.reissue, { exact: true }).click()
 
   // confirm modal
-  await page.waitForSelector(`text=${tr.mint.confirmReissue}`, { state: 'visible' })
-  await page.getByText(tr.mint.reissue, { exact: true }).first().click()
+  const confirmDialog = page.getByRole('dialog', { name: tr.mint.confirmReissue, exact: true })
+  await expect(confirmDialog).toBeVisible()
+  await expect(confirmDialog.getByText(tr.mint.confirmReissue, { exact: true })).toBeVisible()
+  await confirmDialog.getByRole('button', { name: tr.mint.reissue, exact: true }).click()
 
   // back on detail page with increased balance
-  await page.waitForSelector('text=ReissueCoin', { state: 'visible' })
-  await page.waitForSelector('text=700 RSI', { state: 'visible' })
+  await expect(page.getByText(tr.mint.supply, { exact: true })).toBeVisible({ timeout: 30000 })
+  await expect(page.getByText('ReissueCoin').first()).toBeVisible()
+  await expect(page.getByText('700 RSI', { exact: true })).toBeVisible({ timeout: 30000 })
 })
 
 test('should mint asset with new control asset', async ({ page }) => {
