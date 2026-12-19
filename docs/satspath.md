@@ -1,51 +1,36 @@
-# SatsPath On-Chain Alias Verification
+# SatsPath alias payments
 
-Daemon Wallet integrates SatsPath (`@satspath/wasm`) as an explicit, opt-in address verification step inside the native Bitcoin **Send** form.
+Open **Send → Pay with SatsPath** for a BTC payment. Select the payment method, enter an alias such as `alex@example.com` and enter a positive whole number of sats. The sheet is unavailable for asset transfers, designated currency accounts and external app payment intents.
 
-## Scope
+## Supported networks
 
-- Available only for normal on-chain BTC sends.
-- Hidden for asset sends, designated currency accounts, and external app payment intents.
-- Existing inputs (Bitcoin addresses, BIP-21 URIs, Arkade addresses, BOLT11 invoices, LNURL, Lightning Addresses, and Arkade Cash vouchers) behave identically to before.
-- No transaction is created, signed, or broadcast by SatsPath. The wallet keeps full ownership of recipient validation, fee calculation, limits, and final confirmation.
+| Wallet network | On-chain Bitcoin | Lightning | Arkade |
+| --- | --- | --- | --- |
+| Bitcoin mainnet | Yes | Yes | No |
+| Testnet | Yes | No | Yes |
+| Signet | Yes | Yes | Yes |
+| Regtest | Yes | Yes | Yes |
+| Mutinynet | No | No | Yes |
 
-## Flow
+These are eligibility checks. Lightning still needs a compatible solver and Arkade needs a supported HTTPS operator. The wallet has no Lightning solver discovery on testnet. The [browser SDK](https://github.com/satspath/satspath-sdk/blob/main/docs/SDK_QUICKSTART.md) only prepares Arkade payments on test networks. Its mainnet inspection API cannot authorize a payment. Direct payments outside SatsPath retain the wallet's usual network support.
 
-1. Open **Send** and choose **Pay with SatsPath**.
-2. Choose a verification mode:
-   - **DNSSEC (BIP-353)** (default): queries DNS-over-HTTPS resolvers and verifies the RFC 9102 DNSSEC proof locally inside the SatsPath WASM module.
-   - **Signed profile** (optional): fetches a signed profile over HTTPS and verifies its signature and on-chain ownership proof against an **independently obtained** 33-byte compressed secp256k1 identity public key (`02`/`03` + 64 hex characters).
-3. Enter the recipient alias (for example `alex@example.com`), exact amount in whole satoshis, and (for signed profiles) the compressed identity public key. No requests are made while typing, and the alias is never passed to the wallet's LNURL or Branta lookups.
-4. Select **Resolve & verify** to lazily import `@satspath/wasm/signed-profile`, initialize WASM via `initSatsPathWasm(sdk)`, and call `createWalletAdapter(sdk).prepare(...)`.
-5. Review the exact verified destination address, whole-sat amount, network, alias, verification source, DNS record or pinned identity key, and proof expiry.
-6. Select **Use verified address** to construct a fresh on-chain `SendInfo` state bound to the alias, address, exact satoshis, active network, active operator URL, and proof expiry.
-7. Complete the wallet's ordinary Bitcoin send review and confirmation (**Continue** -> **Tap to Sign**).
+## Verification
 
-## Supported Networks
+Obtain public keys through an independent channel. Use compressed public keys of 33 bytes (66 hex characters beginning with `02` or `03`). Never paste a seed or private key.
 
-| Active wallet network | Adapter request network | Expected response network |
-| --------------------- | ----------------------- | ------------------------- |
-| `bitcoin`             | `mainnet`               | `bitcoin`                 |
-| `testnet`             | `testnet`               | `testnet`                 |
-| `signet`              | `signet`                | `signet`                  |
-| `regtest`             | `regtest`               | `regtest`                 |
+- **On-chain Bitcoin** uses a BIP-353 DNSSEC record by default. Alternatively, choose a signed profile and enter its identity public key. Select **Resolve & verify**. The resulting Bitcoin URI must have a single address and the exact amount.
+- **Lightning** requires the signed profile's identity public key and the receiving Lightning node's public key. **Request & verify invoice** authorizes the SDK to contact the profile, check ownership and request a BOLT11 through LNURL-pay. The SDK verifies the recipient against the receiver key. The wallet checks the invoice network, payment hash, expiry and exact amount in millisatoshis. At resolution the earliest expiry must be at least 60 seconds away.
+- **Arkade** requires the operator's public key, independently obtained from the operator. The SDK looks up the alias with DNSSEC and checks the wallet's active HTTPS operator at `/v1/info`, including network and amount limits. The wallet requires a single Ark destination and exact amount in the returned Bitcoin URI. The address's server key, operator signer and wallet's own Ark server key must match the pinned operator.
 
-`mutinynet`, `testnet4`, and unknown/empty networks fail closed with no silent fallback.
+No lookup happens while typing. The SDK receives no spending credentials. Resolution uses `createWalletAdapter(sdk).prepare(...)` from the pinned package. The wallet discards pending results if the method, input, provider, network or relevant permissions change. A failed request leaves the user on the selected method.
 
-## Fail-Closed Guarantees
+## Review and confirmation
 
-- **Strict request & response checks:** rejects invalid aliases, non-integer/out-of-range amounts, malformed identity keys, unexpected handoff/proof fields, wrong rails (`lightning`, `ark`, `silent_payment`), mismatched alias/amount/network, mismatched DNS name or identity pin, expired proofs, and non-onchain or multi-rail BIP-21 URIs (extra query parameters, fragments, duplicate params, percent-encoded keys, ambiguous testnet/regtest legacy addresses).
-- **Exact amount binding (no max fee deduction):** SatsPath sends disable the wallet's send-max fee deduction so fees are never silently subtracted from the recipient's bound amount. If the balance cannot cover the exact amount plus network fees, confirmation fails with insufficient funds.
-- **Fresh state & edit invalidation:** applying a verified address constructs a fresh `SendInfo` object without stale assets, app intents, invoices, Ark addresses, LNURL state, or contact-save ticks. Editing the recipient, amount, asset, or scanning a QR detaches the SatsPath binding.
-- **Stale async protection:** any edit, verification mode toggle, sheet close, unmount, or network/operator change immediately invalidates in-flight resolutions.
-- **Confirmation guards:** expiry, active network, operator URL, exact address, exact arriving satoshis, and absence of non-onchain targets/assets/app intents are re-checked at handoff, on **Continue**, on the confirmation screen (with expiry timers), and immediately before calling `payOnchain`.
-- **No silent fallback:** if `@satspath/wasm` fails to load or verification fails, resolution stops with a concise neutral error.
+1. Review the alias, method, destination, amount, network, proof and expiry. Import the verified invoice or address into **Send**.
+2. Select **Continue**. For Lightning the wallet requests a quote for that exact invoice. If the quote fails, select **Continue** again to retry while the invoice is valid. Verify the displayed fees and total. Arkade uses the wallet's native off-chain send. Neither method deducts fees from the verified recipient amount.
+3. **Tap to Sign** authorizes payment. A changed method, mixed targets, changed operator, expired proof, invalid quote or insufficient spendable balance blocks payment. A Lightning quote must match the invoice hash, amount and displayed fees. Returning to the form allows a new quote. Arkade rechecks the operator against the wallet before sending.
 
-## Privacy & Logging
-
-- No signers, private keys, seeds, or spending credentials are ever passed to SatsPath.
-- Aliases, signed profiles, identity public keys, payment URIs, and raw SDK errors are never logged.
-- Entering an alias inside the SatsPath sheet never triggers LNURL or Branta requests.
+To change a verified off-chain amount, remove verification and verify a new payment. Editing or replacing the recipient drops the binding. The wallet never automatically pays through a different method. Verification metadata stays in the send flow. Normal wallet activity records still apply.
 
 ## Dependencies and deployment
 
@@ -62,9 +47,9 @@ Keep both `'wasm-unsafe-eval'` and `'unsafe-eval'` out of the document CSP. Serv
 
 ## Current Limits
 
-- Supports **on-chain BTC only** (no Lightning, Ark, BOLT12, or Silent Payment handoffs in this flow).
+- Lightning is limited to signed-profile BOLT11 payments. BOLT12 and Silent Payments are unavailable through this flow.
 - Browser resolution depends on CORS and DNS-over-HTTPS provider availability.
-- Non-expiring pinned signed profiles (`expires_at: null`) are accepted when explicitly returned by the SDK for a pinned profile; DNSSEC proofs always require a finite future expiry.
+- Non-expiring pinned signed profiles (`expires_at: null`) are accepted when explicitly returned by the SDK for a pinned on-chain profile. DNSSEC and Lightning proofs always require a finite future expiry.
 - Does not persist aliases in contacts/recents or transaction metadata.
 
 ## Testing
@@ -78,7 +63,7 @@ pnpm build
 node scripts/test-satspath.mjs
 ```
 
-After setup, the smoke test runs offline. Playwright intercepts the profile request and serves `src/test/fixtures/sdk-signed-onchain.json`, a public signed regtest profile from the SatsPath SDK. The real WASM resolver must return the expected on-chain address for 21,000 sats and reject a mismatched identity pin. No live profile service or regtest node is required.
+After setup, Playwright runs offline using the SDK's public signed fixtures in `src/test/fixtures`. The real WASM resolver must return the expected 21,000-sat regtest address and the exact 2,500-sat Signet invoice. The test also checks mismatched keys, explicit invoice consent and the mainnet Arkade restriction. The Arkade integration tests use a public Mutinynet receiver vector with a simulated DNSSEC handoff and wallet. No test transfers funds.
 
 The check also verifies that the worker can compile WASM while the document cannot. Building first enables the wallet’s first-launch check against `dist/index.html`.
 

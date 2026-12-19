@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Offline browser integration smoke test for Daemon Wallet's real SatsPath
-// on-chain resolver (`src/lib/satspath.ts`) with real `@satspath/wasm/signed-profile`,
+// payment resolver (`src/lib/satspath.ts`) with real `@satspath/wasm/signed-profile`,
 // `@satspath/wasm/wallet`, the isolated `/satspath-compiler.js` Web Worker, and
 // the exact production CSP from `public/_headers`.
 //
@@ -170,7 +170,7 @@ function isInterceptedProfileUrl(url) {
     url.port === '' &&
     !url.username &&
     !url.password &&
-    url.pathname.startsWith('/.well-known/')
+    (url.pathname.startsWith('/.well-known/') || url.pathname === '/fetch-fixture-invoice')
   )
 }
 
@@ -202,10 +202,11 @@ async function buildSmokeBundle(tempDir) {
   writeFileSync(
     path.join(tempSrcDir, 'main.js'),
     [
-      `import { resolveSatspathOnchain } from ${JSON.stringify(satspathImport)}`,
+      `import { resolveSatspath, resolveSatspathOnchain } from ${JSON.stringify(satspathImport)}`,
       '',
       'window.__satspathSmoke = {',
       '  resolveSatspathOnchain,',
+      '  resolveSatspath,',
       '  probeMainThreadWasmCompileBlocked: async () => {',
       '    const minimalWasm = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00])',
       '    try {',
@@ -343,6 +344,7 @@ async function checkAutoMarks(page, size, alt) {
 async function run() {
   const fixtureRaw = readFileSync(FIXTURE_FILE, 'utf8')
   const fixture = JSON.parse(fixtureRaw)
+  const lightning = JSON.parse(readFileSync(path.join(path.dirname(FIXTURE_FILE), 'sdk-signed-lightning.json'), 'utf8'))
   const expectedAlias = fixture.profile.alias
   const expectedPin = fixture.profile.identity_pubkey.toLowerCase()
   const expectedAddress = fixture.profile.methods[0].address
@@ -404,6 +406,30 @@ async function run() {
         }
         if (request.method() === 'GET') {
           interceptedProfileUrls.push(url.toString())
+          let body
+          switch (url.pathname) {
+            case '/.well-known/satspath/verified-onchain':
+              body = fixtureRaw
+              break
+            case '/.well-known/satspath/verified-lightning':
+              body = JSON.stringify(lightning.signed)
+              break
+            case '/.well-known/satspath/lightning/verified-lightning':
+              body = lightning.proof_body
+              break
+            case '/.well-known/lnurlp/verified-lightning':
+              body = JSON.stringify({
+                tag: 'payRequest',
+                minSendable: 2_500_000,
+                maxSendable: 2_500_000,
+                callback: 'https://example.com/fetch-fixture-invoice',
+              })
+              break
+            case '/fetch-fixture-invoice':
+              if (url.search === '?amount=2500000') body = JSON.stringify({ pr: lightning.invoice })
+              break
+          }
+          if (!body) return route.abort('blockedbyclient')
           await route.fulfill({
             status: 200,
             headers: {
@@ -411,7 +437,7 @@ async function run() {
               'access-control-allow-origin': serverOrigin,
               vary: 'Origin',
             },
-            body: fixtureRaw,
+            body,
           })
           return
         }
@@ -484,6 +510,7 @@ async function run() {
       `Unexpected verifiedAt: ${JSON.stringify(validResult.verification.verifiedAt)}`,
     )
     assert.deepEqual(validResult.verification, {
+      rail: 'onchain',
       alias: expectedAlias,
       displayAlias: validResult.verification.displayAlias,
       address: expectedAddress,
@@ -527,6 +554,37 @@ async function run() {
       `Expected SDK/verifier pin rejection, got: ${JSON.stringify(mismatchResult)}`,
     )
 
+    const resolve = (input) => smokePage.evaluate((req) => window.__satspathSmoke.resolveSatspath(req), input)
+    const lnRequest = {
+      rail: 'lightning',
+      alias: lightning.signed.profile.alias,
+      amountSatsText: '2500',
+      walletNetwork: 'signet',
+      operatorUrl: '',
+      onchainAllowed: false,
+      offchainAllowed: true,
+      identityPin: lightning.signed.profile.identity_pubkey,
+      receiverPin: lightning.receiver,
+    }
+    const before = interceptedProfileUrls.length
+    assert.equal((await resolve(lnRequest)).code, 'invoice_consent_required')
+    assert.equal((await resolve({ ...lnRequest, rail: 'ark', walletNetwork: 'bitcoin' })).code, 'unsupported_network')
+    assert.equal(interceptedProfileUrls.length, before)
+    const ln = await resolve({ ...lnRequest, requestInvoice: true })
+    assert.equal(ln.ok, true, 'Signet invoice verification failed: ' + ln.code)
+    assert.equal(ln.verification.rail, 'lightning')
+    assert.equal(ln.verification.network, 'signet')
+    assert.equal(ln.verification.amountSats, 2500)
+    assert.ok(ln.verification.address === lightning.invoice, 'The exact BOLT11 must be preserved')
+    assert.equal(interceptedProfileUrls.filter((u) => u.includes('/fetch-fixture-invoice')).length, 1)
+    const wrongReceiver = await resolve({
+      ...lnRequest,
+      receiverPin: lightning.signed.profile.identity_pubkey,
+      requestInvoice: true,
+    })
+    assert.equal(wrongReceiver.ok, false)
+    console.log('PASS SatsPath Lightning: Signet 2500 sats, explicit consent, exact invoice and receiver pin')
+
     assert.deepEqual(blockedExternalRequests, [], `Unexpected external requests: ${blockedExternalRequests.join(', ')}`)
     assert.deepEqual(pageErrors, [], `Unexpected page errors: ${pageErrors.join(' | ')}`)
     assert.deepEqual(cspViolations, [], `Unexpected CSP violations: ${cspViolations.join(', ')}`)
@@ -541,7 +599,7 @@ async function run() {
     await smokeContext.close()
     console.log(
       `PASS satspath smoke: address=${expectedAddress} amountSats=${EXPECTED_AMOUNT_SATS} ` +
-        `intercepted=${interceptedProfileUrls.join(', ')} workerCsp="${workerCsp}" mismatch=${mismatchResult.code}`,
+        `workerCsp="${workerCsp}" mismatch=${mismatchResult.code}`,
     )
 
     // --- Part 2 (bonus): Built app branded first-launch page on the same server ---

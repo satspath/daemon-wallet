@@ -4,7 +4,7 @@ import Button from '../../../components/Button'
 import ErrorMessage from '../../../components/Error'
 import ButtonsOnBottom from '../../../components/ButtonsOnBottom'
 import { NavigationContext, Pages } from '../../../providers/navigation'
-import { FlowContext } from '../../../providers/flow'
+import { FlowContext, type SendInfo } from '../../../providers/flow'
 import Padded from '../../../components/Padded'
 import {
   isBTCAddress,
@@ -89,6 +89,9 @@ import InputContainer from '../../../components/InputContainer'
 import { contactForAddress, isReusableContact, sendDestination } from '../../../lib/contacts'
 import ShieldCheckOutline from '../../../icons/ShieldCheckOutline'
 import {
+  matchesArkOperator,
+  satspathTarget,
+  satspathRailLabel,
   scheduleProofExpiry,
   translateSatspathError,
   validateSatspathBinding,
@@ -214,15 +217,19 @@ export default function SendForm() {
     balance,
     isVerifiedAsset,
     issueCash,
+    revalidatingOperator,
     setCacheEntry,
     svcWallet,
   } = useContext(WalletContext)
 
   const [amount, setAmount] = useState<number>()
-  const [amountIsReadOnly, setAmountIsReadOnly] = useState(false)
+  const [amountIsReadOnly, setAmountIsReadOnly] = useState(
+    Boolean(sendInfo.satspath && sendInfo.satspath.rail !== 'onchain'),
+  )
   const [assetOptions, setAssetOptions] = useState<AssetOption[]>([])
   const [deductFromAmount, setDeductFromAmount] = useState(false)
   const [error, setError] = useState('')
+  const [quoteError, setQuoteError] = useState('')
   const [focus, setFocus] = useState('recipient')
   const [label, setLabel] = useState('')
   const [lnUrlResponse, setLnUrlResponse] = useState<LnUrlConditions>()
@@ -290,6 +297,13 @@ export default function SendForm() {
   const isNormalBtcSend = !isAssetSend && !hasAppIntent
   const satspath = sendInfo.satspath
 
+  // Discard the previous quote on return so an expired RFQ cannot block a fresh request.
+  useEffect(() => {
+    if (sendInfoRef.current.satspath?.rail === 'lightning' && sendInfoRef.current.pendingLnSend) {
+      setSendInfo((prev) => (prev.satspath?.rail === 'lightning' ? { ...prev, pendingLnSend: undefined } : prev))
+    }
+  }, [])
+
   useEffect(() => {
     if (!satspath || satspath.expiresAt === null) return
     setSatspathNowSec(Math.floor(Date.now() / 1000))
@@ -298,23 +312,29 @@ export default function SendForm() {
     })
   }, [satspath])
 
-  const satspathBindingCode = satspath
-    ? validateSatspathBinding(
-        satspath,
-        {
-          address: sendInfo.address,
-          satoshis: sendInfo.satoshis,
-          network: operatorInfo.network,
-          operatorUrl: operatorInfo.url,
-          hasNonOnchainTarget: Boolean(
-            sendInfo.arkAddress || sendInfo.invoice || sendInfo.lnUrl || sendInfo.pendingLnSend,
-          ),
-          isAssetSend,
-          hasAppIntent,
-        },
-        satspathNowSec,
-      )
-    : null
+  const satspathContext = {
+    network: operatorInfo.network,
+    operatorUrl: operatorInfo.url,
+    operatorSigner: operatorInfo.signerPubkey,
+    onchainAllowed: utxoTxsAllowed(),
+    offchainAllowed: vtxoTxsAllowed() && !revalidatingOperator && !operatorInfo.unreachable,
+    isAssetSend,
+    hasAppIntent,
+  }
+  const currentSatspathContext = useRef(satspathContext)
+  currentSatspathContext.current = satspathContext
+
+  const verifyCurrentTarget = (binding: SatspathVerification, target: SendInfo, now?: number) => {
+    if (
+      binding.rail === 'ark' &&
+      (!receivingAddresses?.offchainAddr ||
+        !binding.operatorPin ||
+        !matchesArkOperator(receivingAddresses.offchainAddr, binding.operatorPin))
+    )
+      return 'invalid_operator_pin'
+    return validateSatspathBinding(binding, { ...target, ...satspathContext }, now)
+  }
+  const satspathBindingCode = satspath ? verifyCurrentTarget(satspath, sendInfo, satspathNowSec) : null
   const satspathError = satspathBindingCode ? translateSatspathError(satspathBindingCode, t) : ''
   // No destination at all is not a missing recipient: it issues an Arkade Cash
   // voucher. A pre-filled target (deep link, previous step) or in-progress edit still wins.
@@ -653,7 +673,7 @@ export default function SendForm() {
   // verify the current recipient with branta (the SDK only looks up destinations it can encrypt)
   useEffect(() => {
     const typed = recipient.trim()
-    if (!rawScanData && !typed) {
+    if (satspath || (!rawScanData && !typed)) {
       setBrantaPayment(null)
       setBrantaVerifyUrl(undefined)
       setBrantaLoading(false)
@@ -707,7 +727,7 @@ export default function SendForm() {
       cancelled = true
       if (timer) clearTimeout(timer)
     }
-  }, [rawScanData, recipient])
+  }, [rawScanData, recipient, satspath])
 
   // check lnurl limits
   useEffect(() => {
@@ -800,7 +820,7 @@ export default function SendForm() {
       }
     }
     // avoid mixed amounts between invoice amount and bip21 amount field
-    if (!arkAddress && invoice) {
+    if (!arkAddress && invoice && !sendInfo.satspath) {
       let sats: number | undefined = satoshis
       let invo: string | undefined = invoice
       try {
@@ -903,6 +923,11 @@ export default function SendForm() {
   // proceed to next step
   useEffect(() => {
     if (!proceed) return
+    if (satspath && satspathBindingCode) {
+      setProceed(false)
+      setProcessing(false)
+      return
+    }
     if (isCash) {
       if (!svcWallet || !sendInfo.satoshis) return setProcessing(false)
       // A destination typed mid-issue, or a changed amount, invalidates the result.
@@ -930,16 +955,43 @@ export default function SendForm() {
     // RFQ Lightning send: negotiate a quote over Nostr, derive the covenant
     // locally, verify, and carry the address+amount to the pay screen. The
     // negotiation is the only interactive step — funding IS acceptance.
+    let cancelled = false
+    const stale = () =>
+      cancelled ||
+      sendInfoRef.current.satspath !== satspath ||
+      sendInfoRef.current.invoice !== sendInfo.invoice ||
+      sendInfoRef.current.satoshis !== sendInfo.satoshis
+    // A failed quote can be retried while the verified invoice remains valid.
+    const quoteFailed = (message: string) => {
+      if (!satspath) return handleError(message)
+      setProceed(false)
+      setProcessing(false)
+      setQuoteError(message)
+    }
+    const checkCurrent = () => {
+      if (stale()) return false
+      if (!satspath) return true
+      const failure = validateSatspathBinding(satspath, { ...sendInfoRef.current, ...currentSatspathContext.current })
+      if (failure) {
+        setProceed(false)
+        setProcessing(false)
+        setError(translateSatspathError(failure, t))
+      }
+      return !failure
+    }
     const negotiate = async () => {
       if (!svcWallet) return handleError('Wallet not ready')
       // For the refusal message only — the rail ranks off the client's own
       // snapshot; a second read let a cold cache throw on the error path.
       const markets = await discoverMarkets(operatorInfo.network as NetworkName)
+      if (!checkCurrent()) return
       const router = await sendRouter()
+      if (!checkCurrent()) return
       const options = await router.options(lnSendRequest(sendInfo.invoice!, sendInfo.satoshis))
+      if (!checkCurrent()) return
       const route = options.find((option) => option.railId === LIGHTNING_RAIL)
       if (!route)
-        return handleError(
+        return quoteFailed(
           lnSendRefusal(
             markets.filter((market) =>
               isSolverEnabled(
@@ -954,10 +1006,40 @@ export default function SendForm() {
       // Unguarded: a quote that throws names an unpayable invoice or a
       // covenant that did not match, and neither reads as "no route".
       const pendingLnSend = await route.quote()
-      setSendInfo((prev) => ({ ...prev, pendingLnSend }))
+      if (!checkCurrent()) return
+      if (satspath) {
+        const failure = validateSatspathBinding(satspath, {
+          ...sendInfoRef.current,
+          pendingLnSend,
+          ...currentSatspathContext.current,
+        })
+        if (failure) return quoteFailed(translateSatspathError(failure, t))
+      }
+      setSendInfo((prev) =>
+        prev.satspath === satspath && prev.invoice === sendInfo.invoice && prev.satoshis === sendInfo.satoshis
+          ? { ...prev, pendingLnSend }
+          : prev,
+      )
     }
-    negotiate().catch(handleError)
-  }, [proceed, isCash, sendInfo.address, sendInfo.arkAddress, sendInfo.invoice, sendInfo.pendingLnSend])
+    negotiate().catch((err) => {
+      if (stale()) return
+      if (!satspath) return handleError(err)
+      quoteFailed(t('satspath.invalidQuote'))
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [
+    proceed,
+    isCash,
+    sendInfo.address,
+    sendInfo.arkAddress,
+    sendInfo.invoice,
+    sendInfo.pendingLnSend,
+    sendInfo.satoshis,
+    satspath,
+    satspathBindingCode,
+  ])
 
   // deal with fees deduction from amount
   useEffect(() => {
@@ -994,12 +1076,14 @@ export default function SendForm() {
   if (!svcWallet) return <LoadingLogo text={t('common.loading')} />
 
   const handleError = (err: any) => {
+    setProceed(false)
     consoleError(err, 'error sending payment')
     setError(extractError(err))
     setProcessing(false)
   }
 
   const handleAmountChange = (value: string) => {
+    if (satspath && satspath.rail !== 'onchain') return
     setValueSats(undefined)
     setSendAll(false)
     setAmountTextValue(value)
@@ -1082,6 +1166,11 @@ export default function SendForm() {
 
   // Invalidate pending work synchronously and trigger parsing even for an identical scan or contact.
   const replaceRecipient = (recipient: string) => {
+    setQuoteError('')
+    if (satspath) {
+      setProceed(false)
+      setProcessing(false)
+    }
     if (timeoutRef.current) clearTimeout(timeoutRef.current)
     setRecipientState({ recipient, generation: ++parseGenerationRef.current })
   }
@@ -1147,15 +1236,8 @@ export default function SendForm() {
 
   const handleSatspathApply = (verified: SatspathVerification) => {
     if (!isNormalBtcSend) return
-    const bindingFailure = validateSatspathBinding(verified, {
-      address: verified.address,
-      satoshis: verified.amountSats,
-      network: operatorInfo.network,
-      operatorUrl: operatorInfo.url,
-      hasNonOnchainTarget: false,
-      isAssetSend,
-      hasAppIntent,
-    })
+    const target = satspathTarget(verified)
+    const bindingFailure = verifyCurrentTarget(verified, { ...target, satoshis: verified.amountSats })
     if (bindingFailure) {
       setError(translateSatspathError(bindingFailure, t))
       return
@@ -1164,14 +1246,14 @@ export default function SendForm() {
     setError('')
     setRecipientError('')
     setRawScanData('')
-    setAmountIsReadOnly(false)
+    setAmountIsReadOnly(verified.rail !== 'onchain')
     setSendAll(false)
     setRecipientPending(false)
     setValueSats(verified.amountSats)
     setAmountTextValue(getTextValue(verified.amountSats))
     // Construct fresh SendInfo so stale assets, app intents, invoices, Ark addresses, or LNURL targets cannot survive.
     setSendInfo({
-      address: verified.address,
+      ...target,
       recipient: verified.address,
       satoshis: verified.amountSats,
       satspath: verified,
@@ -1182,6 +1264,8 @@ export default function SendForm() {
 
   const handleClearSatspath = () => {
     replaceRecipient('')
+    setError('')
+    setAmountIsReadOnly(false)
     setAmountTextValue('')
     setValueSats(undefined)
     setSendAll(false)
@@ -1198,20 +1282,11 @@ export default function SendForm() {
 
   const handleContinue = async () => {
     if (recipientPending) return
+    setQuoteError('')
     setProcessing(true)
     const satoshis = sendInfo.satoshis ?? 0
     if (sendInfo.satspath) {
-      const bindingFailure = validateSatspathBinding(sendInfo.satspath, {
-        address: sendInfo.address,
-        satoshis,
-        network: operatorInfo.network,
-        operatorUrl: operatorInfo.url,
-        hasNonOnchainTarget: Boolean(
-          sendInfo.arkAddress || sendInfo.invoice || sendInfo.lnUrl || sendInfo.pendingLnSend,
-        ),
-        isAssetSend,
-        hasAppIntent,
-      })
+      const bindingFailure = verifyCurrentTarget(sendInfo.satspath, sendInfo)
       if (bindingFailure) {
         setError(translateSatspathError(bindingFailure, t))
         setProcessing(false)
@@ -1284,6 +1359,7 @@ export default function SendForm() {
   }
 
   const applySendAll = () => {
+    if (satspath && satspath.rail !== 'onchain') return
     if (sendInfo.account) {
       setSendInfo({
         ...sendInfo,
@@ -1536,6 +1612,10 @@ export default function SendForm() {
                     </button>
                   </div>
                   <div className='flex justify-between gap-2'>
+                    <span className='text-muted-foreground'>{t('satspath.railLabel')}</span>
+                    <span>{satspathRailLabel(satspath.rail, t)}</span>
+                  </div>
+                  <div className='flex justify-between gap-2'>
                     <span className='text-muted-foreground'>{t('satspath.aliasLabel')}</span>
                     <span className='font-mono break-all text-foreground'>{satspath.displayAlias}</span>
                   </div>
@@ -1553,9 +1633,9 @@ export default function SendForm() {
                       {satspath.expiresAt === null ? t('satspath.noExpiry') : prettyDate(satspath.expiresAt, language)}
                     </span>
                   </div>
-                  {satspathError ? (
+                  {satspathError || quoteError ? (
                     <div role='alert'>
-                      <ErrorMessage error text={satspathError} />
+                      <ErrorMessage error text={satspathError || quoteError} />
                     </div>
                   ) : null}
                 </div>
@@ -1754,7 +1834,9 @@ export default function SendForm() {
           onApply={handleSatspathApply}
           walletNetwork={operatorInfo.network}
           operatorUrl={operatorInfo.url}
-          onchainAllowed={utxoTxsAllowed()}
+          onchainAllowed={satspathContext.onchainAllowed}
+          offchainAllowed={satspathContext.offchainAllowed}
+          operatorSigner={satspathContext.operatorSigner}
           initialAmountSats={sendInfo.satoshis}
         />
       ) : null}

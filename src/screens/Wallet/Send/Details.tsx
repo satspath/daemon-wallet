@@ -43,7 +43,13 @@ import { lnurlSends, recordLnurlSend, watchLnurlConfirmation } from '../../../li
 import { useTranslation } from '../../../providers/language'
 import { readContacts, rememberSentDestination } from '../../../lib/contacts'
 import { BackupContext } from '../../../providers/backup'
-import { scheduleProofExpiry, translateSatspathError, validateSatspathBinding } from '../../../lib/satspath'
+import {
+  matchesArkOperator,
+  satspathRailLabel,
+  scheduleProofExpiry,
+  translateSatspathError,
+  validateSatspathBinding,
+} from '../../../lib/satspath'
 
 export default function SendDetails() {
   const displayContext = useAmountDisplayContext()
@@ -88,48 +94,58 @@ export default function SendDetails() {
   const { address, arkAddress, invoice, lnUrl, pendingLnSend, satoshis, satspath } = sendInfo
   const lnurlRoute = Boolean(lnUrl && pendingLnSend && isLnurlRail(pendingLnSend.railId))
 
-  const liveContextRef = useRef({
-    network: operatorInfo.network,
-    operatorUrl: operatorInfo.url,
-    availableBalance,
-    isAssetSend,
-    hasAppIntent: appIntent?.status === 'send',
-    hasNonOnchainTarget: Boolean(arkAddress || invoice || lnUrl || pendingLnSend),
-    satspath,
-  })
-  liveContextRef.current = {
-    network: operatorInfo.network,
-    operatorUrl: operatorInfo.url,
-    availableBalance,
-    isAssetSend,
-    hasAppIntent: appIntent?.status === 'send',
-    hasNonOnchainTarget: Boolean(arkAddress || invoice || lnUrl || pendingLnSend),
-    satspath,
-  }
+  const mounted = useRef(false)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
 
+  const liveContext = {
+    ...sendInfo,
+    svcWallet,
+    network: operatorInfo.network,
+    operatorUrl: operatorInfo.url,
+    operatorSigner: operatorInfo.signerPubkey,
+    availableBalance,
+    isAssetSend,
+    hasAppIntent: appIntent?.status === 'send',
+    offchainAllowed: vtxoTxsAllowed() && !operatorError,
+    onchainAllowed: utxoTxsAllowed(),
+  }
+  const liveContextRef = useRef(liveContext)
+  liveContextRef.current = liveContext
+
+  const quoteDeadline = satspath?.rail === 'lightning' ? pendingLnSend?.validUntil : undefined
   useEffect(() => {
     if (!satspath || satspath.expiresAt === null) return
+    const deadline = Math.min(satspath.expiresAt, quoteDeadline ?? Infinity)
+    if (!Number.isSafeInteger(deadline)) return
     setSatspathNowSec(Math.floor(Date.now() / 1000))
-    return scheduleProofExpiry(satspath.expiresAt, () => {
-      setSatspathNowSec(Math.floor(Date.now() / 1000))
-    })
-  }, [satspath])
+    return scheduleProofExpiry(deadline, () => setSatspathNowSec(Math.floor(Date.now() / 1000)))
+  }, [satspath, quoteDeadline])
 
-  const satspathBindingCode = satspath
-    ? validateSatspathBinding(
-        satspath,
-        {
-          address: details?.destination,
-          satoshis: details?.satoshis,
-          network: operatorInfo.network,
-          operatorUrl: operatorInfo.url,
-          hasNonOnchainTarget: Boolean(arkAddress || invoice || lnUrl || pendingLnSend),
-          isAssetSend,
-          hasAppIntent: appIntent?.status === 'send',
-        },
-        satspathNowSec,
-      )
-    : null
+  const checkApproval = (now?: number) => {
+    if (!satspath) return null
+    const live = liveContextRef.current
+    if (live.svcWallet !== svcWallet || live.satspath !== satspath) return 'invalid_binding'
+    const failure = validateSatspathBinding(satspath, live, now)
+    if (failure) return failure
+    if (!details || details.destination !== satspath.address || details.satoshis !== satspath.amountSats)
+      return 'invalid_binding'
+    if (
+      satspath.rail === 'lightning' &&
+      (!live.pendingLnSend ||
+        live.pendingLnSend !== pendingLnSend ||
+        live.pendingLnSend.total !== details.total ||
+        live.pendingLnSend.fee !== details.fees)
+    )
+      return 'invalid_quote'
+    if (satspath.rail === 'ark' && details.total !== satspath.amountSats) return 'amount_mismatch'
+    return null
+  }
+  const satspathBindingCode = checkApproval(satspathNowSec)
   const satspathError = satspathBindingCode ? translateSatspathError(satspathBindingCode, t) : ''
   const amountDisplay = buildTransactionAmountDisplay({
     ...displayContext,
@@ -340,8 +356,13 @@ export default function SendDetails() {
   }
 
   const handleError = (err: any) => {
-    consoleError(err, 'error sending payment')
-    setError(extractError(err))
+    if (satspath && satspath.rail !== 'onchain') {
+      // A provider may include the invoice or discovery response in its exception.
+      setError(t('send.errorSendingTransaction'))
+    } else {
+      consoleError(err, 'error sending payment')
+      setError(extractError(err))
+    }
     setSendDone(true)
   }
 
@@ -396,18 +417,11 @@ export default function SendDetails() {
     const assertSatspathLive = (targetAmount: number | undefined, quoteTotal?: number) => {
       if (!capturedSatspath) return
       const live = liveContextRef.current
-      if (live.satspath !== capturedSatspath) {
+      if (!mounted.current || live.svcWallet !== svcWallet || live.satspath !== capturedSatspath) {
         throw new Error(translateSatspathError('invalid_binding', t))
       }
-      const failure = validateSatspathBinding(capturedSatspath, {
-        address,
-        satoshis: targetAmount,
-        network: live.network,
-        operatorUrl: live.operatorUrl,
-        hasNonOnchainTarget: live.hasNonOnchainTarget,
-        isAssetSend: live.isAssetSend,
-        hasAppIntent: live.hasAppIntent,
-      })
+      const failure = validateSatspathBinding(capturedSatspath, live)
+      if (address !== live.address || targetAmount !== live.satoshis) throw new Error(t('satspath.errorAmountMismatch'))
       if (failure) throw new Error(translateSatspathError(failure, t))
       if (quoteTotal !== undefined && live.availableBalance < quoteTotal) {
         throw new Error(t('send.insufficientFundsDetail', { balance: prettyNumber(live.availableBalance) }))
@@ -475,15 +489,11 @@ export default function SendDetails() {
     }
 
     if (satspath) {
-      const freshFailure = validateSatspathBinding(satspath, {
-        address: details.destination,
-        satoshis: details.satoshis,
-        network: operatorInfo.network,
-        operatorUrl: operatorInfo.url,
-        hasNonOnchainTarget: Boolean(arkAddress || invoice || lnUrl || pendingLnSend),
-        isAssetSend,
-        hasAppIntent: appIntent?.status === 'send',
-      })
+      const freshFailure = checkApproval()
+      if (satspath.rail !== 'onchain' && details.total && availableBalance < details.total) {
+        setError(t('send.insufficientFundsDetail', { balance: prettyNumber(availableBalance) }))
+        return
+      }
       if (freshFailure) {
         setError(translateSatspathError(freshFailure, t))
         return
@@ -502,6 +512,22 @@ export default function SendDetails() {
       return handleError(t('send.sendingOffchainNotAllowed'))
     } else if (arkAddress) {
       if (!details.total) return handleError(t('send.missingTotalAmount'))
+      if (satspath?.rail === 'ark') {
+        // Re-read the wallet operator before committing, then recheck anything that changed during the await.
+        const ownAddress = await Promise.resolve()
+          .then(() => svcWallet.getAddress())
+          .catch(() => undefined)
+        if (!mounted.current) return
+        const failure = checkApproval()
+        if (failure || !ownAddress || !satspath.operatorPin || !matchesArkOperator(ownAddress, satspath.operatorPin)) {
+          setSending(false)
+          return setError(translateSatspathError(failure ?? 'invalid_operator_pin', t))
+        }
+        if (liveContextRef.current.availableBalance < satspath.amountSats) {
+          setSending(false)
+          return setError(t('send.insufficientFunds'))
+        }
+      }
       sendOffChain(svcWallet, details.total, arkAddress)
         .then((txId: string) => handleTxid(txId))
         .catch(handleError)
@@ -553,6 +579,20 @@ export default function SendDetails() {
                   className='flex flex-col gap-1.5 rounded-lg border border-border p-3 text-xs'
                 >
                   <span className='font-medium text-foreground'>{t('satspath.verifiedBannerTitle')}</span>
+                  <div className='flex justify-between gap-2'>
+                    <span className='text-muted-foreground'>{t('satspath.railLabel')}</span>
+                    <span>{satspathRailLabel(satspath.rail, t)}</span>
+                  </div>
+                  {satspath.receiverPin || satspath.operatorPin ? (
+                    <div className='flex flex-col gap-0.5'>
+                      <span className='text-muted-foreground'>
+                        {satspath.rail === 'ark' ? t('satspath.operatorPinLabel') : t('satspath.receiverPinLabel')}
+                      </span>
+                      <span className='font-mono break-all text-foreground'>
+                        {satspath.receiverPin ?? satspath.operatorPin}
+                      </span>
+                    </div>
+                  ) : null}
                   <div className='flex justify-between gap-2'>
                     <span className='text-muted-foreground'>{t('satspath.aliasLabel')}</span>
                     <span className='font-mono break-all text-foreground'>{satspath.displayAlias}</span>

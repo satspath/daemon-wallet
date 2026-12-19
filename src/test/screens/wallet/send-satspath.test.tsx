@@ -1,7 +1,15 @@
 import { useState } from 'react'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { makeHandle } from '@arkade-os/sdk'
+import { ArkAddress, makeHandle, type RouteQuote } from '@arkade-os/sdk'
+import { hex } from '@scure/base'
+import { arkDestination, arkHandoff, aspOrigin, lnHandoff, lnQuote, operatorPin } from '../../fixtures/satspath'
+import lightning from '../../fixtures/sdk-signed-lightning.json'
+
+vi.mock('../../../lib/swapMarkets', async (original) => ({
+  ...(await original<typeof import('../../../lib/swapMarkets')>()),
+  discoverMarkets: async () => [],
+}))
 
 const { brantaVerifyMock, initWasmMock, prepareMock, collaborativeExitMock, consoleErrorMock, consoleLogMock } =
   vi.hoisted(() => ({
@@ -121,6 +129,7 @@ const regtestHandoff = (expiresOffsetSec = 300) => ({
 const validVerification = (overrides: Partial<SatspathVerification> = {}): SatspathVerification => {
   const now = Math.floor(Date.now() / 1000)
   return {
+    rail: 'onchain',
     alias: 'alex@example.com',
     displayAlias: '₿alex@example.com',
     address: REGTEST_ADDR,
@@ -163,13 +172,22 @@ function renderStatefulSendForm({
   appIntent,
   balance = 100_000,
   getAssetDetails,
+  operatorUrl = mockOperatorContextValue.operatorInfo.url,
+  signerPubkey = mockOperatorContextValue.operatorInfo.signerPubkey,
+  ownAddress = ARK_ADDR,
+  quote,
 }: {
+  operatorUrl?: string
+  signerPubkey?: string
+  ownAddress?: string
+  quote?: () => Promise<RouteQuote>
   initialSendInfo?: SendInfo
   network?: string
   appIntent?: typeof mockFlowContextValue.appIntent
   balance?: number
   getAssetDetails?: (assetId: string) => Promise<unknown>
 } = {}) {
+  const options = vi.fn(async () => (quote ? [{ railId: lnQuote().railId, quote }] : []))
   let latest: SendInfo = initialSendInfo
   const Wrapper = () => {
     const [sendInfo, setSendInfo] = useState<SendInfo>(initialSendInfo)
@@ -179,7 +197,7 @@ function renderStatefulSendForm({
         <OperatorContext.Provider
           value={{
             ...mockOperatorContextValue,
-            operatorInfo: { ...mockOperatorContextValue.operatorInfo, network },
+            operatorInfo: { ...mockOperatorContextValue.operatorInfo, network, url: operatorUrl, signerPubkey },
           }}
         >
           <ConfigContext.Provider value={mockConfigContextValue}>
@@ -193,7 +211,7 @@ function renderStatefulSendForm({
                       availableBalance: balance,
                       svcWallet: {
                         ...mockSvcWallet,
-                        getAddress: () => ARK_ADDR,
+                        getAddress: () => ownAddress,
                         getBoardingAddress: () => Promise.resolve(REGTEST_ADDR),
                         assetManager: {
                           getAssetDetails: getAssetDetails ?? (async () => undefined),
@@ -204,7 +222,7 @@ function renderStatefulSendForm({
                     <CashContext.Provider
                       value={{ setVoucher: vi.fn(), clearVoucher: vi.fn(), pendingToken: {}, voucherId: '' } as never}
                     >
-                      <SwapsContext.Provider value={{} as never}>
+                      <SwapsContext.Provider value={{ sendRouter: async () => ({ options }) } as never}>
                         <LimitsContext.Provider value={mockLimitsContextValue}>
                           <SendForm />
                         </LimitsContext.Provider>
@@ -220,7 +238,7 @@ function renderStatefulSendForm({
     )
   }
 
-  return { ...render(<Wrapper />), getSendInfo: () => latest }
+  return { ...render(<Wrapper />), getSendInfo: () => latest, options }
 }
 
 function renderSendDetails(
@@ -228,6 +246,8 @@ function renderSendDetails(
   {
     network = 'regtest',
     operatorUrl = mockOperatorContextValue.operatorInfo.url,
+    signerPubkey = mockOperatorContextValue.operatorInfo.signerPubkey,
+    wallet = mockSvcWallet,
     outputFee = 500,
     balance = 100_000,
     availableBalance = 100_000,
@@ -236,6 +256,8 @@ function renderSendDetails(
   }: {
     network?: string
     operatorUrl?: string
+    signerPubkey?: string
+    wallet?: object
     outputFee?: number
     balance?: number
     availableBalance?: number
@@ -272,7 +294,12 @@ function renderSendDetails(
           <OperatorContext.Provider
             value={{
               ...mockOperatorContextValue,
-              operatorInfo: { ...mockOperatorContextValue.operatorInfo, network: nextNetwork, url: nextOperatorUrl },
+              operatorInfo: {
+                ...mockOperatorContextValue.operatorInfo,
+                network: nextNetwork,
+                url: nextOperatorUrl,
+                signerPubkey,
+              },
             }}
           >
             <BackupContext.Provider value={mockBackupContextValue as never}>
@@ -285,7 +312,7 @@ function renderSendDetails(
                       ...mockWalletContextValue,
                       balance,
                       availableBalance: nextAvailableBalance,
-                      svcWallet: mockSvcWallet as never,
+                      svcWallet: wallet as never,
                     }}
                   >
                     <SwapsContext.Provider value={{ sendRouter } as never}>
@@ -897,8 +924,229 @@ describe('SendDetails SatsPath confirmation guards', () => {
       { address: REGTEST_ADDR, recipient: REGTEST_ADDR, satoshis: 21_000, satspath: validVerification() },
       { appIntent: { status: 'send', request: `bitcoin:${REGTEST_ADDR}`, callback: 'https://app.example/cb' } },
     )
-    expect(await screen.findByText(/plain on-chain Bitcoin sends/i)).toBeInTheDocument()
+    expect(await screen.findByText(/payment method no longer matches/i)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Tap to Sign' })).toBeDisabled()
     expect(collaborativeExitMock).not.toHaveBeenCalled()
+  })
+})
+
+describe('SatsPath off-chain payment flow', () => {
+  const ownAddress = new ArkAddress(hex.decode(operatorPin.slice(2)), hex.decode(PIN.slice(2)), 'tark').encode()
+  const arkOperator = { network: 'mutinynet', operatorUrl: aspOrigin, signerPubkey: operatorPin }
+  const lnOperator = { network: 'signet', operatorUrl: aspOrigin }
+  const future = () => Math.floor(Date.now() / 1000) + 300
+  const input = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
+  const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+  const pick = (name: string) => fireEvent.click(screen.getByRole('radio', { name }))
+  const fillLightning = () => {
+    click('Pay with SatsPath')
+    pick('Lightning')
+    input('Payment alias', lightning.signed.profile.alias)
+    input('Amount (sats)', '2500')
+    input('Identity public key', lightning.signed.profile.identity_pubkey)
+    input('Receiver public key', lightning.receiver)
+  }
+  const applyLightning = async () => {
+    fillLightning()
+    expect(prepareMock).not.toHaveBeenCalled()
+    click('Request & verify invoice')
+    await screen.findByTestId('satspath-verified-review')
+    click('Use verified invoice')
+  }
+  const arkPayment = (): SendInfo => ({
+    arkAddress: arkDestination,
+    recipient: arkDestination,
+    satoshis: 21000,
+    satspath: validVerification({
+      rail: 'ark',
+      address: arkDestination,
+      network: 'mutinynet',
+      operatorUrl: aspOrigin,
+      operatorPin,
+    }),
+  })
+  const lightningPayment = (pendingLnSend: RouteQuote): SendInfo => ({
+    recipient: lightning.invoice,
+    invoice: lightning.invoice,
+    satoshis: 2500,
+    pendingLnSend,
+    satspath: validVerification({
+      rail: 'lightning',
+      network: 'signet',
+      operatorUrl: aspOrigin,
+      amountSats: 2500,
+      alias: lightning.signed.profile.alias,
+      displayAlias: lightning.signed.profile.alias,
+      address: lightning.invoice,
+      proofSource: 'signed_profile',
+      proofSubject: lightning.signed.profile.identity_pubkey,
+      receiverPin: lightning.receiver,
+    }),
+  })
+
+  beforeEach(() => {
+    prepareMock.mockReset().mockResolvedValue(lnHandoff(future()))
+    brantaVerifyMock.mockClear()
+    collaborativeExitMock.mockClear()
+  })
+
+  it('requests a single pinned invoice, negotiates its exact native quote and waits for confirmation', async () => {
+    const send = vi.fn(async () => settledHandle({ railId: lnQuote().railId, txid: 'ln-txid' }))
+    const quote = vi.fn(async () => ({ ...lnQuote(), send }))
+    const form = renderStatefulSendForm({ ...lnOperator, quote })
+    await applyLightning()
+    expect(prepareMock).toHaveBeenCalledTimes(1)
+    expect(prepareMock).toHaveBeenCalledWith(
+      expect.objectContaining({ rail: 'lightning', requestInvoice: true, receiverPin: lightning.receiver }),
+    )
+    expect(form.getSendInfo()).toMatchObject({
+      invoice: lightning.invoice,
+      satoshis: 2500,
+      satspath: { rail: 'lightning' },
+    })
+    expect(form.getSendInfo().lnUrl).toBeUndefined()
+    expect(screen.getByRole('spinbutton')).toHaveAttribute('readonly')
+    expect(quote).not.toHaveBeenCalled()
+    click('Continue')
+    await waitFor(() => expect(form.getSendInfo().pendingLnSend).toBeDefined())
+    expect(form.options).toHaveBeenCalledWith({ raw: lightning.invoice })
+    expect(quote).toHaveBeenCalledTimes(1)
+    expect(brantaVerifyMock).not.toHaveBeenCalled()
+    const imported = form.getSendInfo()
+    form.unmount()
+    renderSendDetails(imported, lnOperator)
+    expect(await screen.findByTestId('satspath-details-evidence')).toHaveTextContent(lightning.receiver)
+    expect(send).not.toHaveBeenCalled()
+    click('Tap to Sign')
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    expect(collaborativeExitMock).not.toHaveBeenCalled()
+  })
+
+  it('discards an in-flight Lightning response on switching to Arkade', async () => {
+    const pending = deferred<unknown>()
+    prepareMock.mockReturnValueOnce(pending.promise)
+    renderStatefulSendForm(lnOperator)
+    fillLightning()
+    click('Request & verify invoice')
+    await waitFor(() => expect(prepareMock).toHaveBeenCalledTimes(1))
+    pick('Arkade')
+    await act(async () => pending.resolve(lnHandoff(future())))
+    expect(screen.queryByTestId('satspath-verified-review')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Receiver public key')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Operator public key')).toHaveValue('')
+  })
+
+  it('does not attach a stale RFQ after clearing the verified recipient', async () => {
+    const pending = deferred<RouteQuote>()
+    const quote = vi.fn(() => pending.promise)
+    const form = renderStatefulSendForm({ ...lnOperator, quote })
+    await applyLightning()
+    click('Continue')
+    await waitFor(() => expect(quote).toHaveBeenCalledTimes(1))
+    click('Remove verification')
+    await act(async () => pending.resolve(lnQuote()))
+    expect(form.getSendInfo().pendingLnSend).toBeUndefined()
+    expect(form.getSendInfo().satspath).toBeUndefined()
+    expect(form.getSendInfo().invoice).toBeUndefined()
+  })
+
+  it('retries a failed quote for the same verified invoice without a second invoice request', async () => {
+    const quote = vi.fn(async () => lnQuote()).mockRejectedValueOnce(new Error('RFQ failed'))
+    const form = renderStatefulSendForm({ ...lnOperator, quote })
+    await applyLightning()
+    click('Continue')
+    expect(await screen.findByText(/quote expired or changed/i)).toBeInTheDocument()
+    expect(form.getSendInfo().pendingLnSend).toBeUndefined()
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled()
+    click('Continue')
+    await waitFor(() => expect(form.getSendInfo().pendingLnSend).toBeDefined())
+    expect(form.getSendInfo().invoice).toBe(lightning.invoice)
+    expect(prepareMock).toHaveBeenCalledTimes(1)
+    expect(quote).toHaveBeenCalledTimes(2)
+    expect(screen.queryByText(/quote expired or changed/i)).not.toBeInTheDocument()
+  })
+
+  it('rejects an expired or different quote before invoking payment', async () => {
+    const send = vi.fn()
+    for (const change of [
+      { meta: { paymentHash: 'ab'.repeat(32) } },
+      { validUntil: 1 },
+      { railId: 'onchain' },
+      { amount: 2499, total: 2507 },
+    ]) {
+      const screenView = renderSendDetails(lightningPayment({ ...lnQuote(), ...change, send }), lnOperator)
+      expect(await screen.findByText(/quote expired or changed/i)).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Tap to Sign' })).toBeDisabled()
+      screenView.unmount()
+    }
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('denies a changed quote at signing even without a rerender', async () => {
+    const send = vi.fn()
+    const quote = { ...lnQuote(), send }
+    renderSendDetails(lightningPayment(quote), lnOperator)
+    await screen.findByTestId('satspath-details-evidence')
+    quote.fee += 1
+    quote.total += 1
+    click('Tap to Sign')
+    expect(send).not.toHaveBeenCalled()
+    expect(await screen.findByText(/quote expired or changed/i)).toBeInTheDocument()
+  })
+
+  it('keeps mainnet Arkade unavailable without downgrading to another method', () => {
+    renderStatefulSendForm({ ...arkOperator, network: 'bitcoin', ownAddress })
+    click('Pay with SatsPath')
+    pick('Arkade')
+    expect(screen.getByRole('alert')).toHaveTextContent(/test networks only/i)
+    expect(screen.getByRole('button', { name: 'Resolve & verify' })).toBeDisabled()
+    expect(prepareMock).not.toHaveBeenCalled()
+  })
+
+  it('imports the bound Ark address only and sends the exact sats once after approval', async () => {
+    prepareMock.mockResolvedValue(arkHandoff(future()))
+    const form = renderStatefulSendForm({ ...arkOperator, ownAddress, initialSendInfo: { invoice: lightning.invoice } })
+    click('Pay with SatsPath')
+    pick('Arkade')
+    input('Payment alias', 'alice@example.com')
+    input('Amount (sats)', '21000')
+    input('Operator public key', operatorPin)
+    click('Resolve & verify')
+    await screen.findByTestId('satspath-verified-review')
+    click('Use verified address')
+    await waitFor(() => expect(form.getSendInfo().satspath?.rail).toBe('ark'))
+    const imported = form.getSendInfo()
+    expect(imported.arkAddress).toBe(arkDestination)
+    expect(imported.address).toBeUndefined()
+    expect(imported.invoice).toBeUndefined()
+    expect(imported.pendingLnSend).toBeUndefined()
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled()
+    form.unmount()
+    const send = vi.fn(async () => 'ark-txid')
+    renderSendDetails(imported, { ...arkOperator, wallet: { getAddress: async () => ownAddress, send } })
+    expect(await screen.findByTestId('satspath-details-evidence')).toHaveTextContent(operatorPin)
+    expect(send).not.toHaveBeenCalled()
+    click('Tap to Sign')
+    await waitFor(() => expect(send).toHaveBeenCalledWith({ address: arkDestination, amount: 21000 }))
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(collaborativeExitMock).not.toHaveBeenCalled()
+  })
+
+  it('rejects a changed wallet operator after approval and before sending', async () => {
+    const send = vi.fn()
+    const pending = deferred<string>()
+    const view = renderSendDetails(arkPayment(), {
+      ...arkOperator,
+      wallet: { getAddress: () => pending.promise, send },
+    })
+    await screen.findByTestId('satspath-details-evidence')
+    click('Tap to Sign')
+    await act(async () => {
+      await flushMicrotasks()
+    })
+    view.rerenderContext({ operatorUrl: 'https://other.example' })
+    await act(async () => pending.resolve(ownAddress))
+    expect(send).not.toHaveBeenCalled()
+    expect(await screen.findByText(/operator changed/i)).toBeInTheDocument()
   })
 })

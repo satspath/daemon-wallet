@@ -8,7 +8,11 @@ import Text from './Text'
 import { prettyDate, prettyNumber } from '../lib/format'
 import {
   formatSatspathNetwork,
-  resolveSatspathOnchain,
+  resolveSatspath,
+  satspathOperatorOrigin,
+  satspathRailLabel,
+  satspathTarget,
+  type SatspathRail,
   SATSPATH_MAX_SATS,
   scheduleProofExpiry,
   translateSatspathError,
@@ -28,6 +32,8 @@ interface SatspathSheetProps {
   walletNetwork: string | undefined
   operatorUrl: string | undefined
   onchainAllowed: boolean
+  offchainAllowed?: boolean
+  operatorSigner?: string
   initialAmountSats?: number
   /** Test seam for injecting an adapter loader without touching production dynamic imports. */
   loadAdapter?: () => Promise<SatspathAdapterLike>
@@ -40,11 +46,15 @@ export default function SatspathSheet({
   walletNetwork,
   operatorUrl,
   onchainAllowed,
+  offchainAllowed = false,
+  operatorSigner,
   initialAmountSats,
   loadAdapter,
 }: SatspathSheetProps) {
   const { language, t } = useTranslation()
 
+  const [rail, setRail] = useState<SatspathRail>('onchain')
+  const [peerPin, setPeerPin] = useState('')
   const [mode, setMode] = useState<VerificationMode>('dnssec')
   const [alias, setAlias] = useState('')
   const [amountText, setAmountText] = useState('')
@@ -52,67 +62,74 @@ export default function SatspathSheet({
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [verified, setVerified] = useState<SatspathVerification | null>(null)
+  const reviewRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!verified) return
+    reviewRef.current?.focus({ preventScroll: true })
+    reviewRef.current?.scrollIntoView?.({ block: 'start' })
+  }, [verified])
 
   const requestIdRef = useRef(0)
   const wasOpenRef = useRef(false)
-  const contextRef = useRef({ network: walletNetwork, operatorUrl: operatorUrl ?? '' })
-
-  const satspathNetwork = walletToSatspathNetwork(walletNetwork)
-  const networkSupported = satspathNetwork !== null
   const normalizedOperatorUrl = operatorUrl ?? ''
+  const context = JSON.stringify([
+    walletNetwork,
+    normalizedOperatorUrl,
+    operatorSigner,
+    onchainAllowed,
+    offchainAllowed,
+  ])
+  const contextRef = useRef(context)
+  const lightning = rail === 'lightning'
+  const ark = rail === 'ark'
+  const signed = lightning || (rail === 'onchain' && mode === 'signed_profile')
+  const unavailable = !walletToSatspathNetwork(walletNetwork, rail)
+    ? ark && walletNetwork === 'bitcoin'
+      ? t('satspath.arkNetworks')
+      : t('satspath.errorUnsupportedNetwork')
+    : ark && !satspathOperatorOrigin(operatorUrl)
+      ? t('satspath.invalidOperatorOrigin')
+      : ark && !operatorSigner
+        ? t('satspath.invalidOperatorPin')
+        : rail === 'onchain'
+          ? !onchainAllowed
+            ? t('satspath.errorOnchainNotAllowed')
+            : ''
+          : !offchainAllowed
+            ? t('satspath.offchainNotAllowed')
+            : ''
 
   const invalidateInFlight = () => {
     requestIdRef.current += 1
     setLoading(false)
   }
 
-  // Reset state cleanly on close and prefill only valid whole-sat amounts on open.
   useEffect(() => {
     if (isOpen && !wasOpenRef.current) {
-      contextRef.current = { network: walletNetwork, operatorUrl: normalizedOperatorUrl }
-      const prefill =
-        typeof initialAmountSats === 'number' &&
-        Number.isSafeInteger(initialAmountSats) &&
-        initialAmountSats >= 1 &&
-        initialAmountSats <= SATSPATH_MAX_SATS
-          ? String(initialAmountSats)
-          : ''
-      setMode('dnssec')
+      setRail('onchain')
       setAlias('')
-      setAmountText(prefill)
-      setIdentityPin('')
-      setError('')
-      setVerified(null)
-      setLoading(false)
-    } else if (!isOpen && wasOpenRef.current) {
+      setAmountText(
+        initialAmountSats &&
+          Number.isSafeInteger(initialAmountSats) &&
+          initialAmountSats > 0 &&
+          initialAmountSats <= SATSPATH_MAX_SATS
+          ? String(initialAmountSats)
+          : '',
+      )
+    }
+    if (!isOpen || !wasOpenRef.current || contextRef.current !== context) {
       requestIdRef.current += 1
       setMode('dnssec')
-      setAlias('')
-      setAmountText('')
       setIdentityPin('')
+      setPeerPin('')
       setError('')
       setVerified(null)
       setLoading(false)
     }
+    contextRef.current = context
     wasOpenRef.current = isOpen
-  }, [isOpen, initialAmountSats, walletNetwork, normalizedOperatorUrl])
-
-  // Drop in-flight results and verified state when the active network or operator changes.
-  useEffect(() => {
-    if (!isOpen) return
-    const prev = contextRef.current
-    if (prev.network === walletNetwork && prev.operatorUrl === normalizedOperatorUrl) return
-    const networkChanged = prev.network !== walletNetwork
-    contextRef.current = { network: walletNetwork, operatorUrl: normalizedOperatorUrl }
-    requestIdRef.current += 1
-    setLoading(false)
-    setVerified((existing) => {
-      if (existing) {
-        setError(t(networkChanged ? 'satspath.errorNetworkMismatch' : 'satspath.errorProviderMismatch'))
-      }
-      return null
-    })
-  }, [isOpen, walletNetwork, normalizedOperatorUrl, t])
+  }, [isOpen, initialAmountSats, context])
 
   // Cancel any pending async update on unmount.
   useEffect(() => {
@@ -161,8 +178,8 @@ export default function SatspathSheet({
   }
 
   const handleResolve = async () => {
-    if (!networkSupported || !onchainAllowed) return
-    if (mode === 'signed_profile' && !identityPin.trim()) {
+    if (unavailable || loading) return
+    if (signed && !identityPin.trim()) {
       setVerified(null)
       setError(t('satspath.errorInvalidIdentityPin'))
       return
@@ -170,38 +187,30 @@ export default function SatspathSheet({
 
     const requestId = requestIdRef.current + 1
     requestIdRef.current = requestId
-    const expectedNetwork = walletNetwork
-    const expectedOperatorUrl = normalizedOperatorUrl
 
     setLoading(true)
     setVerified(null)
     setError('')
 
-    const result = await resolveSatspathOnchain(
+    const result = await resolveSatspath(
       {
         alias,
         amountSatsText: amountText,
-        identityPin: mode === 'signed_profile' ? identityPin : undefined,
-        walletNetwork: expectedNetwork,
-        operatorUrl: expectedOperatorUrl,
+        rail,
+        identityPin: signed ? identityPin : undefined,
+        receiverPin: lightning ? peerPin : undefined,
+        requestInvoice: lightning,
+        operatorPin: ark ? peerPin : undefined,
+        operatorSigner,
+        walletNetwork,
+        operatorUrl,
         onchainAllowed,
+        offchainAllowed,
       },
       loadAdapter,
     )
 
-    if (requestIdRef.current !== requestId) return
-    if (contextRef.current.network !== expectedNetwork || contextRef.current.operatorUrl !== expectedOperatorUrl) {
-      setLoading(false)
-      setError(
-        t(
-          contextRef.current.network !== expectedNetwork
-            ? 'satspath.errorNetworkMismatch'
-            : 'satspath.errorProviderMismatch',
-        ),
-      )
-      return
-    }
-
+    if (requestIdRef.current !== requestId || contextRef.current !== context) return
     setLoading(false)
     if (!result.ok) {
       setError(translateSatspathError(result.code, t))
@@ -213,13 +222,13 @@ export default function SatspathSheet({
   const handleUseVerified = () => {
     if (!verified) return
     const bindingFailure = validateSatspathBinding(verified, {
-      address: verified.address,
+      ...satspathTarget(verified),
+      operatorSigner,
+      onchainAllowed,
+      offchainAllowed,
       satoshis: verified.amountSats,
       network: walletNetwork,
       operatorUrl: normalizedOperatorUrl,
-      isAssetSend: false,
-      hasAppIntent: false,
-      hasNonOnchainTarget: false,
     })
     if (bindingFailure) {
       setVerified(null)
@@ -234,16 +243,19 @@ export default function SatspathSheet({
     source === 'signed_profile' ? t('satspath.sourceSignedProfile') : t('satspath.sourceDnssec')
 
   const resolveDisabled =
-    !networkSupported ||
-    !onchainAllowed ||
+    Boolean(unavailable) ||
     loading ||
     !alias.trim() ||
     !amountText.trim() ||
-    (mode === 'signed_profile' && !identityPin.trim())
+    (signed && !identityPin.trim()) ||
+    (rail !== 'onchain' && !peerPin.trim())
 
   return (
     <SheetModal ariaLabel={t('satspath.sheetTitle')} isOpen={isOpen} onClose={onClose}>
-      <FlexCol gap='1rem'>
+      <div
+        className='flex max-h-[calc(80dvh-4.25rem-env(safe-area-inset-bottom,0px))] flex-col gap-4 overflow-y-auto overscroll-contain px-1'
+        data-vaul-no-drag
+      >
         <FlexCol gap='0.25rem'>
           <h2 id='satspath-sheet-title' className='font-heading text-base font-medium text-foreground'>
             {t('satspath.sheetTitle')}
@@ -258,51 +270,79 @@ export default function SatspathSheet({
           </span>
         </div>
 
-        {!networkSupported ? (
+        <fieldset className='grid grid-cols-3 gap-1 rounded-lg border border-border p-1'>
+          <legend className='sr-only'>{t('satspath.railLabel')}</legend>
+          {(['onchain', 'lightning', 'ark'] as const).map((method) => (
+            <label key={method} className='cursor-pointer'>
+              <input
+                type='radio'
+                name='satspath-rail'
+                className='peer sr-only'
+                checked={rail === method}
+                onChange={() => {
+                  clearReviewAndInvalidate()
+                  setRail(method)
+                  setMode('dnssec')
+                  setIdentityPin('')
+                  setPeerPin('')
+                }}
+              />
+              <span className='block rounded-md py-3 text-center text-xs font-medium text-muted-foreground peer-checked:bg-primary peer-checked:text-primary-foreground peer-focus-visible:ring-2'>
+                {satspathRailLabel(method, t)}
+              </span>
+            </label>
+          ))}
+        </fieldset>
+
+        {unavailable ? (
           <div role='alert'>
-            <ErrorMessage error text={t('satspath.errorUnsupportedNetwork')} />
-          </div>
-        ) : !onchainAllowed ? (
-          <div role='alert'>
-            <ErrorMessage error text={t('satspath.errorOnchainNotAllowed')} />
+            <ErrorMessage error text={unavailable} />
           </div>
         ) : null}
-
-        <div
-          role='radiogroup'
-          aria-label={t('satspath.methodLabel')}
-          className='grid grid-cols-2 gap-2 rounded-lg border border-border p-1'
-        >
-          <button
-            type='button'
-            role='radio'
-            aria-checked={mode === 'dnssec'}
-            onClick={() => handleModeChange('dnssec')}
-            className={
-              mode === 'dnssec'
-                ? 'rounded-md bg-primary px-3 py-2 text-xs font-medium text-primary-foreground'
-                : 'rounded-md px-3 py-2 text-xs font-medium text-muted-foreground hover:text-foreground'
-            }
+        {rail === 'onchain' && (
+          <div
+            role='radiogroup'
+            aria-label={t('satspath.methodLabel')}
+            className='grid grid-cols-2 gap-2 rounded-lg border border-border p-1'
           >
-            {t('satspath.sourceDnssec')}
-          </button>
-          <button
-            type='button'
-            role='radio'
-            aria-checked={mode === 'signed_profile'}
-            onClick={() => handleModeChange('signed_profile')}
-            className={
-              mode === 'signed_profile'
-                ? 'rounded-md bg-primary px-3 py-2 text-xs font-medium text-primary-foreground'
-                : 'rounded-md px-3 py-2 text-xs font-medium text-muted-foreground hover:text-foreground'
-            }
-          >
-            {t('satspath.sourceSignedProfile')}
-          </button>
-        </div>
+            <button
+              type='button'
+              role='radio'
+              aria-checked={mode === 'dnssec'}
+              onClick={() => handleModeChange('dnssec')}
+              className={
+                mode === 'dnssec'
+                  ? 'rounded-md bg-primary px-3 py-2 text-xs font-medium text-primary-foreground'
+                  : 'rounded-md px-3 py-2 text-xs font-medium text-muted-foreground hover:text-foreground'
+              }
+            >
+              {t('satspath.sourceDnssec')}
+            </button>
+            <button
+              type='button'
+              role='radio'
+              aria-checked={mode === 'signed_profile'}
+              onClick={() => handleModeChange('signed_profile')}
+              className={
+                mode === 'signed_profile'
+                  ? 'rounded-md bg-primary px-3 py-2 text-xs font-medium text-primary-foreground'
+                  : 'rounded-md px-3 py-2 text-xs font-medium text-muted-foreground hover:text-foreground'
+              }
+            >
+              {t('satspath.sourceSignedProfile')}
+            </button>
+          </div>
+        )}
 
         <p id='satspath-method-desc' className='text-xs text-muted-foreground'>
-          {mode === 'dnssec' ? t('satspath.dnssecDescription') : t('satspath.signedProfileDescription')}
+          {lightning
+            ? t('satspath.lightningHint')
+            : ark
+              ? t('satspath.arkHint')
+              : mode === 'dnssec'
+                ? t('satspath.dnssecDescription')
+                : t('satspath.signedProfileDescription')}
+          {ark ? <span className='block break-all font-mono'>{satspathOperatorOrigin(operatorUrl)}</span> : null}
         </p>
 
         <InputContainer label={t('satspath.aliasLabel')}>
@@ -340,29 +380,51 @@ export default function SatspathSheet({
           />
         </InputContainer>
 
-        {mode === 'signed_profile' ? (
-          <FlexCol gap='0.25rem'>
-            <InputContainer label={t('satspath.identityPinLabel')}>
-              <input
-                id='satspath-identity-pin'
-                type='text'
-                autoComplete='off'
-                autoCorrect='off'
-                autoCapitalize='none'
-                spellCheck={false}
-                aria-label={t('satspath.identityPinLabel')}
-                aria-describedby='satspath-pin-hint'
-                placeholder='02…'
-                className='input font-mono text-xs'
-                value={identityPin}
-                onChange={(e) => handleIdentityPinChange(e.target.value)}
-                disabled={loading}
-              />
-            </InputContainer>
-            <p id='satspath-pin-hint' className='text-xs text-muted-foreground'>
-              {t('satspath.identityPinHint')}
-            </p>
-          </FlexCol>
+        {signed ? (
+          <InputContainer label={t('satspath.identityPinLabel')}>
+            <input
+              id='satspath-identity-pin'
+              type='text'
+              autoComplete='off'
+              autoCorrect='off'
+              autoCapitalize='none'
+              spellCheck={false}
+              aria-label={t('satspath.identityPinLabel')}
+              aria-describedby='satspath-pin-hint'
+              placeholder='02…'
+              className='input font-mono text-xs'
+              value={identityPin}
+              onChange={(e) => handleIdentityPinChange(e.target.value)}
+              disabled={loading}
+            />
+          </InputContainer>
+        ) : null}
+        {rail !== 'onchain' && (
+          <InputContainer label={lightning ? t('satspath.receiverPinLabel') : t('satspath.operatorPinLabel')}>
+            <input
+              id='satspath-peer-pin'
+              type='text'
+              autoComplete='off'
+              autoCorrect='off'
+              autoCapitalize='none'
+              spellCheck={false}
+              aria-label={lightning ? t('satspath.receiverPinLabel') : t('satspath.operatorPinLabel')}
+              aria-describedby='satspath-pin-hint'
+              placeholder='03…'
+              className='input font-mono text-xs'
+              value={peerPin}
+              onChange={(e) => {
+                clearReviewAndInvalidate()
+                setPeerPin(e.target.value)
+              }}
+              disabled={loading}
+            />
+          </InputContainer>
+        )}
+        {signed || ark ? (
+          <p id='satspath-pin-hint' className='text-xs text-muted-foreground'>
+            {t('satspath.identityPinHint')}
+          </p>
         ) : null}
 
         {error ? (
@@ -379,6 +441,8 @@ export default function SatspathSheet({
 
         {verified ? (
           <div
+            ref={reviewRef}
+            tabIndex={-1}
             role='status'
             aria-live='polite'
             data-testid='satspath-verified-review'
@@ -387,13 +451,19 @@ export default function SatspathSheet({
             <Text bold small>
               {t('satspath.reviewHeading')}
             </Text>
-            <dl className='flex flex-col gap-2 text-xs'>
+            <dl className='flex min-w-0 flex-col gap-2 text-xs'>
+              <div className='flex justify-between gap-2'>
+                <dt className='text-muted-foreground'>{t('satspath.railLabel')}</dt>
+                <dd>{satspathRailLabel(verified.rail, t)}</dd>
+              </div>
               <div className='flex flex-col gap-0.5'>
                 <dt className='text-muted-foreground'>{t('satspath.aliasLabel')}</dt>
                 <dd className='font-mono break-all text-foreground'>{verified.displayAlias}</dd>
               </div>
               <div className='flex flex-col gap-0.5'>
-                <dt className='text-muted-foreground'>{t('satspath.destinationLabel')}</dt>
+                <dt className='text-muted-foreground'>
+                  {lightning ? t('satspath.invoiceLabel') : t('satspath.destinationLabel')}
+                </dt>
                 <dd className='font-mono break-all text-foreground' data-testid='satspath-verified-address'>
                   {verified.address}
                 </dd>
@@ -418,6 +488,14 @@ export default function SatspathSheet({
                 </dt>
                 <dd className='font-mono break-all text-foreground'>{verified.proofSubject}</dd>
               </div>
+              {verified.receiverPin || verified.operatorPin ? (
+                <div>
+                  <dt className='text-muted-foreground'>
+                    {lightning ? t('satspath.receiverPinLabel') : t('satspath.operatorPinLabel')}
+                  </dt>
+                  <dd className='font-mono break-all'>{verified.receiverPin ?? verified.operatorPin}</dd>
+                </div>
+              ) : null}
               <div className='flex justify-between gap-2'>
                 <dt className='text-muted-foreground'>{t('satspath.expiryLabel')}</dt>
                 <dd className='font-mono text-foreground'>
@@ -431,10 +509,13 @@ export default function SatspathSheet({
 
         <FlexCol gap='0.5rem'>
           {verified ? (
-            <Button label={t('satspath.useVerifiedAddress')} onClick={handleUseVerified} />
+            <Button
+              label={lightning ? t('satspath.useInvoice') : t('satspath.useVerifiedAddress')}
+              onClick={handleUseVerified}
+            />
           ) : (
             <Button
-              label={t('satspath.resolveAction')}
+              label={lightning ? t('satspath.requestInvoice') : t('satspath.resolveAction')}
               onClick={handleResolve}
               disabled={resolveDisabled}
               loading={loading}
@@ -442,7 +523,7 @@ export default function SatspathSheet({
           )}
           <Button label={t('common.cancel')} secondary onClick={onClose} />
         </FlexCol>
-      </FlexCol>
+      </div>
     </SheetModal>
   )
 }

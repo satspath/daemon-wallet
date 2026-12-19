@@ -30,6 +30,7 @@ import {
   normalizeIdentityPin,
   parseStrictOnchainPaymentUri,
   parseWholeSats,
+  resolveSatspath,
   resolveSatspathOnchain,
   SATSPATH_MAX_SATS,
   scheduleProofExpiry,
@@ -39,6 +40,9 @@ import {
   type SatspathAdapterLike,
   type SatspathVerification,
 } from '../../lib/satspath'
+
+import lightning from '../fixtures/sdk-signed-lightning.json'
+import { arkHandoff, arkDestination, operatorPin, aspOrigin, lnHandoff, lnQuote } from '../fixtures/satspath'
 
 const NOW = 1_750_000_000
 const MAINNET_ADDR = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq'
@@ -79,6 +83,7 @@ const profileHandoff = (overrides: Record<string, unknown> = {}) => ({
 })
 
 const validBinding = (overrides: Partial<SatspathVerification> = {}): SatspathVerification => ({
+  rail: 'onchain',
   alias: 'alex@example.com',
   displayAlias: '₿alex@example.com',
   address: REGTEST_ADDR,
@@ -218,6 +223,7 @@ describe('verifySatspathHandoff', () => {
     expect(result).toEqual({
       ok: true,
       verification: {
+        rail: 'onchain',
         alias: 'alex@example.com',
         displayAlias: '₿alex@example.com',
         address: MAINNET_ADDR,
@@ -504,5 +510,159 @@ describe('scheduleProofExpiry', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('Verified SatsPath off-chain handoffs', () => {
+  const common = { nowSec: NOW, operatorUrl: aspOrigin, onchainAllowed: false, offchainAllowed: true }
+  const ln = {
+    ...common,
+    rail: 'lightning' as const,
+    walletNetwork: 'signet',
+    alias: lightning.signed.profile.alias,
+    amountSatsText: '2500',
+    requestInvoice: true,
+    identityPin: lightning.signed.profile.identity_pubkey,
+    receiverPin: lightning.receiver,
+  }
+  const ark = {
+    ...common,
+    rail: 'ark' as const,
+    walletNetwork: 'mutinynet',
+    alias: 'alice@example.com',
+    amountSatsText: '21000',
+    operatorSigner: operatorPin.slice(2),
+    operatorPin,
+  }
+
+  it('requires deliberate invoice consent and independent keys before loading the resolver', async () => {
+    const load = vi.fn()
+    for (const change of [
+      { requestInvoice: false },
+      { receiverPin: '' },
+      { identityPin: undefined },
+      { offchainAllowed: false },
+      { walletNetwork: 'mutinynet' },
+      { walletNetwork: 'testnet' },
+    ]) {
+      expect((await resolveSatspath({ ...ln, ...change }, load)).ok).toBe(false)
+    }
+    expect(load).not.toHaveBeenCalled()
+  })
+
+  it('requires an exact, nonexpired Signet invoice and restricts the quote to that payment', async () => {
+    const valid = lnHandoff(NOW + 300)
+    const prepare = vi.fn().mockResolvedValue(valid)
+    const load = async () => ({ prepare })
+    const result = await resolveSatspath(ln, load)
+    if (!result.ok) throw new Error(result.code)
+    expect(prepare).toHaveBeenCalledWith({
+      rail: 'lightning',
+      network: 'signet',
+      amountSats: 2500,
+      alias: ln.alias,
+      identityPin: ln.identityPin,
+      receiverPin: ln.receiverPin,
+      requestInvoice: true,
+    })
+    const quote = lnQuote()
+    const context = { ...common, network: 'signet', invoice: lightning.invoice, satoshis: 2500, pendingLnSend: quote }
+    const check = (change: Partial<typeof quote> & { validUntil?: number }) =>
+      validateSatspathBinding(result.verification, { ...context, pendingLnSend: { ...quote, ...change } }, NOW)
+    expect(check({})).toBeNull()
+    for (const change of [
+      { amount: 2499, total: 2507 },
+      { total: 2509 },
+      { fee: -1, total: 2499 },
+      { validUntil: NOW },
+      { railId: 'onchain' },
+      { meta: { paymentHash: 'ff'.repeat(32) } },
+    ]) {
+      expect(check(change)).toBe('invalid_quote')
+    }
+    expect(validateSatspathBinding(result.verification, { ...context, arkAddress: arkDestination }, NOW)).toBe(
+      'method_mismatch',
+    )
+    expect(validateSatspathBinding(result.verification, context, NOW + 300)).toBe('expired_proof')
+    for (const bad of [
+      { payment_uri: 'lightning:' + lightning.invoice },
+      { payment_uri: 'not-an-invoice' },
+      { proof: { ...valid.proof, expires_at: null } },
+      { proof: { ...valid.proof, expires_at: NOW + 59 } },
+      { rail: 'ark' },
+      { proof: { ...valid.proof, identity_pubkey: PIN_B } },
+    ]) {
+      prepare.mockResolvedValueOnce({ ...valid, ...bad })
+      expect((await resolveSatspath(ln, load)).ok).toBe(false)
+    }
+    prepare.mockResolvedValueOnce({ ...valid, amount_sats: 2501 })
+    expect((await resolveSatspath({ ...ln, amountSatsText: '2501' }, load)).ok).toBe(false)
+    prepare.mockResolvedValueOnce({ ...valid, network: 'bitcoin' })
+    expect((await resolveSatspath({ ...ln, walletNetwork: 'bitcoin' }, load)).ok).toBe(false)
+  })
+
+  it('refuses unsupported Ark networks, untrusted origins and signer mismatches before resolution', async () => {
+    const load = vi.fn()
+    for (const change of [
+      { walletNetwork: 'bitcoin' },
+      { walletNetwork: 'testnet4' },
+      { operatorSigner: PIN_A },
+      { operatorPin: '' },
+      { offchainAllowed: false },
+      ...['http://operator.example', aspOrigin + '/path', aspOrigin + '?bad=1', 'https://user@operator.example'].map(
+        (operatorUrl) => ({ operatorUrl }),
+      ),
+    ]) {
+      expect((await resolveSatspath({ ...ark, ...change }, load)).ok).toBe(false)
+    }
+    expect(load).not.toHaveBeenCalled()
+  })
+
+  it('checks the DNS name, exact Ark destination, eligible ASP and operator at every step', async () => {
+    const valid = arkHandoff(NOW + 180)
+    const prepare = vi.fn().mockResolvedValue(valid)
+    const load = async () => ({ prepare })
+    const result = await resolveSatspath(ark, load)
+    if (!result.ok) throw new Error(result.code)
+    expect(prepare).toHaveBeenCalledWith({
+      rail: 'ark',
+      network: 'mutinynet',
+      alias: ark.alias,
+      amountSats: 21000,
+      aspOrigin,
+      operatorPin,
+    })
+    const context = {
+      ...common,
+      network: 'mutinynet',
+      operatorSigner: operatorPin,
+      arkAddress: arkDestination,
+      satoshis: 21_000,
+    }
+    expect(validateSatspathBinding(result.verification, context, NOW)).toBeNull()
+    for (const change of [
+      { invoice: lightning.invoice },
+      { lnUrl: 'pay@example.com' },
+      { network: 'signet' },
+      { operatorSigner: PIN_A },
+      { offchainAllowed: false },
+      { arkAddress: 'tark1invalid' },
+      { satoshis: 20999 },
+    ]) {
+      expect(validateSatspathBinding(result.verification, { ...context, ...change }, NOW)).not.toBeNull()
+    }
+    for (const payment_uri of [
+      valid.payment_uri + '&amount=0.00021000',
+      valid.payment_uri + '&lightning=other',
+      valid.payment_uri.replace('?ark=', '?%61rk='),
+      valid.payment_uri.replace('21000', '21001'),
+      valid.payment_uri.replace(arkDestination, 'tark1bad'),
+    ]) {
+      prepare.mockResolvedValueOnce({ ...valid, payment_uri })
+      expect((await resolveSatspath(ark, load)).ok).toBe(false)
+    }
+    expect((await resolveSatspath({ ...ark, operatorPin: PIN_B, operatorSigner: PIN_B }, load)).ok).toBe(false)
+    prepare.mockResolvedValueOnce({ ...valid, proof: { ...valid.proof, dns_name: 'wrong.example.com' } })
+    expect((await resolveSatspath(ark, load)).ok).toBe(false)
   })
 })

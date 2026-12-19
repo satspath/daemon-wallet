@@ -80,7 +80,7 @@ export type SendInfo = {
   satoshis?: number
   /** Opt-in tick from the send form, bound to the destination it was ticked for. */
   saveAsContact?: { address: string; name: string }
-  /** Verified on-chain destination metadata imported via SatsPath. */
+  /** Verified payment destination and proof imported via SatsPath. */
   satspath?: SatspathVerification
   scan?: boolean
   total?: number

@@ -281,7 +281,10 @@ describe('negotiating a Lightning send', () => {
 
     await waitFor(() => expect(setSendInfo).toHaveBeenCalled())
     const update = setSendInfo.mock.calls.at(-1)![0] as (prev: SendInfo) => SendInfo
-    expect(update({} as SendInfo).pendingLnSend).toBe(quote)
+    expect(update({ invoice: INVOICE, satoshis: INVOICE_SATS }).pendingLnSend).toBe(quote)
+    // The form may have cleared or replaced the invoice while negotiation was pending.
+    expect(update({}).pendingLnSend).toBeUndefined()
+    expect(update({ invoice: INVOICE, satoshis: INVOICE_SATS + 1 }).pendingLnSend).toBeUndefined()
   })
 
   it('asks the router with the invoice, not the raw text and not a second amount', async () => {

@@ -1,6 +1,6 @@
 # Daemon Wallet
 
-Daemon Wallet (`satspath/daemon-wallet`) is a fork of the self-custodial Bitcoin/Arkade Progressive Web App [Arkade Wallet](https://github.com/arkade-os/wallet), extended with explicit **onchain-only** SatsPath alias resolution in **Send**.
+Daemon Wallet (`satspath/daemon-wallet`) is a fork of the self-custodial Bitcoin/Arkade Progressive Web App [Arkade Wallet](https://github.com/arkade-os/wallet), extended with SatsPath alias payments in **Send**.
 
 > **Status:** Development fork — no live deployment or production release is published from this repository yet.
 
@@ -8,17 +8,15 @@ For SatsPath architecture, trust model, and protocol details, see [docs/satspath
 
 ## SatsPath alias lookup (Send)
 
-Daemon Wallet adds an explicit, user-triggered **onchain-only** SatsPath alias lookup in the **Send** flow using either:
+Choose **Send → Pay with SatsPath** and select the payment method before entering an alias and amount.
 
-- **DNSSEC** verification, or
-- A **pinned signed profile**.
+- **On-chain Bitcoin** supports BIP-353 DNSSEC or a signed profile with an independent identity key.
+- **Lightning** requests a BOLT11 invoice after explicit approval. It requires independently obtained identity and receiver public keys.
+- **Arkade** uses BIP-353 DNSSEC, a trusted HTTPS operator and its independent public key. The SatsPath SDK currently supports this method on test networks only. Direct Arkade address payments are unaffected.
 
-### Limitations
+Review the verified destination, exact amount and wallet fees before signing. See the [network matrix and verification steps](./docs/satspath.md).
 
-- **Onchain-only:** Alias resolution is scoped to onchain Bitcoin sends; it does not resolve off-chain Arkade or Lightning recipients.
-- **Explicit lookup:** Lookups run when requested in Send rather than silently rewriting arbitrary addresses.
-- **Experimental / pre-release:** There is no hosted production deployment or published release image for Daemon Wallet at this time.
-- **External WASM SDK:** Cryptographic/protocol verification uses `@satspath/wasm`, vendored from `github.com/satspath/satspath-sdk` (see [Refreshing `@satspath/wasm`](#refreshing-satspathwasm)).
+The wallet bundles the pinned [SatsPath SDK](https://github.com/satspath/satspath-sdk) as `@satspath/wasm`. See [Refreshing the dependency](#refreshing-satspathwasm).
 
 ## Upstream Attribution & License
 

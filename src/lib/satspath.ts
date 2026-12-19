@@ -1,20 +1,33 @@
-import { isBtcAddress } from '@arkade-os/sdk'
+import { ArkAddress, isBtcAddress, type RouteQuote } from '@arkade-os/sdk'
 import { l1ScriptForAddress } from '@arkade-os/swap/protocol'
+import type { ArkNetwork, PrepareRequest, ProfileNetwork } from '@satspath/wasm/wallet'
+import { hex } from '@scure/base'
+import { decodeInvoice, invoiceMatchesNetwork, isInvoiceExpired } from './bolt11'
 import { initSatsPathWasm } from './satspathWasm'
+import { LIGHTNING_RAIL, quoteIsForThisInvoice } from './sendRouter'
 
 /** Bitcoin supply cap in satoshis; matches SatsPath wallet adapter MAX_SATS. */
 export const SATSPATH_MAX_SATS = 2_100_000_000_000_000
 
-export type SatspathNetwork = 'mainnet' | 'testnet' | 'signet' | 'regtest'
-export type SatspathWalletNetwork = 'bitcoin' | 'testnet' | 'signet' | 'regtest'
+export type SatspathRail = 'onchain' | 'lightning' | 'ark'
+export type SatspathNetwork = ProfileNetwork | ArkNetwork
+export type SatspathWalletNetwork = 'bitcoin' | ArkNetwork
 export type SatspathProofSource = 'dnssec' | 'signed_profile'
 
 export type SatspathErrorCode =
   | 'invalid_alias'
   | 'invalid_amount'
   | 'invalid_identity_pin'
+  | 'invalid_receiver_pin'
+  | 'invalid_operator_pin'
+  | 'invalid_operator_origin'
+  | 'invalid_invoice'
+  | 'invalid_quote'
+  | 'invalid_ark_address'
+  | 'invoice_consent_required'
   | 'unsupported_network'
   | 'onchain_not_allowed'
+  | 'offchain_not_allowed'
   | 'sdk_unavailable'
   | 'resolution_failed'
   | 'verification_failed'
@@ -27,15 +40,19 @@ export type SatspathErrorCode =
   | 'invalid_binding'
 
 export interface SatspathVerification {
+  readonly rail: SatspathRail
   readonly alias: string
   readonly displayAlias: string
+  /** Exact native destination: Bitcoin address, bare BOLT11, or Arkade address. */
   readonly address: string
   readonly amountSats: number
   readonly network: SatspathWalletNetwork
   readonly proofSource: SatspathProofSource
   /** Canonical DNS name for DNSSEC proofs, or compressed identity pubkey for signed profiles. */
   readonly proofSubject: string
-  /** Unix seconds expiry when present; null only for non-expiring signed profiles. */
+  readonly receiverPin?: string
+  readonly operatorPin?: string
+  /** Earliest expiry in Unix seconds; null only for non-expiring on-chain profiles. */
   readonly expiresAt: number | null
   readonly verifiedAt: number
   readonly operatorUrl: string
@@ -46,34 +63,30 @@ export type SatspathResolveResult =
   | { readonly ok: false; readonly code: SatspathErrorCode }
 
 export interface SatspathResolveInput {
+  readonly rail?: SatspathRail
   readonly alias: string
   readonly amountSatsText: string
   readonly identityPin?: string
+  readonly receiverPin?: string
+  readonly operatorPin?: string
+  readonly operatorSigner?: string
+  readonly requestInvoice?: boolean
   readonly walletNetwork: string | undefined
   readonly operatorUrl: string | undefined
   readonly onchainAllowed: boolean
+  readonly offchainAllowed?: boolean
   readonly nowSec?: number
 }
 
-export interface SatspathOnchainDnsRequest {
-  readonly rail: 'onchain'
-  readonly alias: string
-  readonly amountSats: number
-  readonly network: SatspathNetwork
-}
-
-export interface SatspathOnchainProfileRequest extends SatspathOnchainDnsRequest {
-  readonly identityPin: string
-}
-
 export interface SatspathAdapterLike {
-  prepare(request: SatspathOnchainProfileRequest): Promise<unknown>
-  prepare(request: SatspathOnchainDnsRequest): Promise<unknown>
+  prepare(request: PrepareRequest): Promise<unknown>
 }
 
 export type TranslateFn = (key: string, params?: Record<string, string | number>) => string
 
 const COMPRESSED_PUBKEY_RE = /^(02|03)[0-9a-f]{64}$/i
+const HEX_32_RE = /^[0-9a-f]{64}$/i
+const MIN_INVOICE_TTL = 60
 const WHOLE_SATS_RE = /^[0-9]+$/
 const BTC_DECIMAL_RE = /^([0-9]+)(?:\.([0-9]{1,8}))?$/
 const ALIAS_USER_RE = /^[a-z0-9._+-]{1,64}$/i
@@ -97,14 +110,20 @@ const isValidSatAmount = (value: unknown): value is number =>
 
 /**
  * Maps an active wallet network to the SatsPath adapter network name.
- * Fails closed for unsupported or unknown networks (including mutinynet and testnet4).
+ * Only Arkade supports mutinynet; its adapter does not support mainnet.
  */
-export const walletToSatspathNetwork = (network: string | undefined): SatspathNetwork | null => {
+export const walletToSatspathNetwork = (
+  network: string | undefined,
+  rail: SatspathRail = 'onchain',
+): SatspathNetwork | null => {
   switch (network) {
     case 'bitcoin':
-      return 'mainnet'
+      return rail === 'ark' ? null : 'mainnet'
+    case 'mutinynet':
+      return rail === 'ark' ? 'mutinynet' : null
     case 'testnet':
-      return 'testnet'
+      // This wallet has no Lightning solver discovery on testnet.
+      return rail === 'lightning' ? null : 'testnet'
     case 'signet':
       return 'signet'
     case 'regtest':
@@ -134,7 +153,13 @@ const canDecodeAddress = (address: string, network: 'bitcoin' | 'testnet' | 'reg
  * Rejects legacy encodings that are ambiguous between testnet and regtest.
  */
 export const isValidOnchainAddressForNetwork = (address: string, walletNetwork: SatspathWalletNetwork): boolean => {
-  if (!address || !ASCII_NO_WS_CTRL_RE.test(address) || address.includes('%')) return false
+  if (
+    !walletToSatspathNetwork(walletNetwork) ||
+    typeof address !== 'string' ||
+    !ASCII_NO_WS_CTRL_RE.test(address) ||
+    address.includes('%')
+  )
+    return false
   if (!isBtcAddress(address)) return false
   if (!canDecodeAddress(address, onchainDecodeNetwork(walletNetwork))) return false
   if (walletNetwork !== 'bitcoin' && canDecodeAddress(address, 'testnet') && canDecodeAddress(address, 'regtest')) {
@@ -259,6 +284,77 @@ export const parseStrictOnchainPaymentUri = (
   return address
 }
 
+// An Ark handoff is tied to the wallet's own ASP. Never pick a server or pin from the alias.
+export const satspathOperatorOrigin = (url: string | undefined): string | null => {
+  if (!url) return null
+  try {
+    const { origin, protocol } = new URL(url)
+    return protocol === 'https:' && (url === origin || url === origin + '/') ? origin : null
+  } catch {
+    return null
+  }
+}
+
+const matchesSigner = (pin: string, signer?: string): boolean => {
+  if (!signer || !COMPRESSED_PUBKEY_RE.test(pin)) return false
+  return (HEX_32_RE.test(signer) ? pin.slice(2) : pin).toLowerCase() === signer.toLowerCase()
+}
+
+export const matchesArkOperator = (address: string, pin: string): boolean => {
+  if (!address.startsWith('tark1')) return false
+  try {
+    const decoded = ArkAddress.decode(address)
+    return decoded.encode() === address && matchesSigner(pin, hex.encode(decoded.serverPubKey))
+  } catch {
+    return false
+  }
+}
+
+const parseArkUri = (uri: string, amount: number, pin: string): string | null => {
+  // The SDK emits exactly these two parameters, without an on-chain fallback.
+  const match = /^bitcoin:\?ark=(tark1[a-z0-9]+)&amount=([0-9.]+)$/.exec(uri)
+  if (!match || match[0] !== uri || parseExactBtcAmountSats(match[2]) !== amount) return null
+  return matchesArkOperator(match[1], pin) ? match[1] : null
+}
+
+// The signed-profile SDK verifies the payee against receiverPin. Check the exact
+// invoice the wallet will quote as well, without rounding fractional sats.
+const readLightningInvoice = (invoice: string, network: SatspathWalletNetwork, sats: number, now: number) => {
+  if (!/^ln[0-9a-z]+$/i.test(invoice) || !Number.isSafeInteger(sats * 1000)) return null
+  try {
+    const decoded = decodeInvoice(invoice)
+    if (
+      !invoiceMatchesNetwork(decoded, network) ||
+      isInvoiceExpired(decoded, now) ||
+      !Number.isSafeInteger(decoded.expiresAt) ||
+      decoded.milliSats !== sats * 1000 ||
+      !HEX_32_RE.test(decoded.paymentHash)
+    )
+      return null
+    return decoded
+  } catch {
+    return null
+  }
+}
+
+export const satspathTarget = (verified: SatspathVerification) => {
+  switch (verified.rail) {
+    case 'lightning':
+      return { invoice: verified.address }
+    case 'ark':
+      return { arkAddress: verified.address }
+    case 'onchain':
+      return { address: verified.address }
+  }
+}
+
+export const satspathRailLabel = (rail: SatspathRail, t: TranslateFn): string =>
+  rail === 'ark'
+    ? t('receive.methodArkade')
+    : rail === 'lightning'
+      ? t('receive.methodLightning')
+      : t('satspath.railOnchain')
+
 /**
  * Verifies every field of a SatsPath adapter handoff response fail-closed against
  * the requested alias, whole-sat amount, active network, verification method, and time.
@@ -266,6 +362,9 @@ export const parseStrictOnchainPaymentUri = (
 export const verifySatspathHandoff = (
   handoff: unknown,
   expected: {
+    readonly rail?: SatspathRail
+    readonly receiverPin?: string
+    readonly operatorPin?: string
     readonly canonicalAlias: string
     readonly amountSats: number
     readonly walletNetwork: SatspathWalletNetwork
@@ -291,7 +390,8 @@ export const verifySatspathHandoff = (
   if (!isValidSatAmount(rawAmount) || rawAmount !== expected.amountSats) {
     return { ok: false, code: 'amount_mismatch' }
   }
-  if (rawRail !== 'onchain') {
+  const rail = expected.rail ?? 'onchain'
+  if (rawRail !== rail) {
     return { ok: false, code: 'method_mismatch' }
   }
   if (rawNetwork !== expected.walletNetwork) {
@@ -352,14 +452,32 @@ export const verifySatspathHandoff = (
     expiresAt = rawExpiry
   }
 
-  const address = parseStrictOnchainPaymentUri(rawUri, expected.amountSats, expected.walletNetwork)
-  if (!address) {
-    return { ok: false, code: 'verification_failed' }
+  if (!walletToSatspathNetwork(expected.walletNetwork, rail)) return { ok: false, code: 'unsupported_network' }
+  let address: string | null
+  if (rail === 'lightning') {
+    if (proofSource !== 'signed_profile' || !expected.receiverPin || !COMPRESSED_PUBKEY_RE.test(expected.receiverPin))
+      return { ok: false, code: 'verification_failed' }
+    const invoice = readLightningInvoice(rawUri, expected.walletNetwork, expected.amountSats, nowSec)
+    if (!invoice || expiresAt === null) return { ok: false, code: 'invalid_invoice' }
+    expiresAt = Math.min(expiresAt, invoice.expiresAt)
+    if (expiresAt - nowSec < MIN_INVOICE_TTL) return { ok: false, code: 'expired_proof' }
+    address = rawUri
+  } else if (rail === 'ark') {
+    if (proofSource !== 'dnssec' || !expected.operatorPin || !satspathOperatorOrigin(expected.operatorUrl))
+      return { ok: false, code: 'verification_failed' }
+    address = parseArkUri(rawUri, expected.amountSats, expected.operatorPin)
+    if (!address) return { ok: false, code: 'invalid_ark_address' }
+  } else {
+    address = parseStrictOnchainPaymentUri(rawUri, expected.amountSats, expected.walletNetwork)
+    if (!address) return { ok: false, code: 'verification_failed' }
   }
 
   return {
     ok: true,
     verification: Object.freeze({
+      rail,
+      ...(rail === 'ark' && { operatorPin: expected.operatorPin }),
+      ...(rail === 'lightning' && { receiverPin: expected.receiverPin }),
       alias: expected.canonicalAlias,
       displayAlias: rawAlias.trim(),
       address,
@@ -385,6 +503,13 @@ export const validateSatspathBinding = (
     readonly satoshis?: number
     readonly network?: string
     readonly operatorUrl?: string
+    readonly invoice?: string
+    readonly arkAddress?: string
+    readonly lnUrl?: string
+    readonly pendingLnSend?: RouteQuote
+    readonly operatorSigner?: string
+    readonly onchainAllowed?: boolean
+    readonly offchainAllowed?: boolean
     readonly hasNonOnchainTarget?: boolean
     readonly isAssetSend?: boolean
     readonly hasAppIntent?: boolean
@@ -393,21 +518,18 @@ export const validateSatspathBinding = (
 ): SatspathErrorCode | null => {
   if (!isPlainObject(binding)) return 'invalid_binding'
 
-  if (context.hasNonOnchainTarget || context.isAssetSend || context.hasAppIntent) {
+  if (context.hasNonOnchainTarget || context.isAssetSend || context.hasAppIntent || context.lnUrl) {
     return 'method_mismatch'
   }
 
-  const satspathNet = walletToSatspathNetwork(binding.network)
+  const { rail } = binding
+  const satspathNet = walletToSatspathNetwork(binding.network, rail)
   if (!satspathNet) return 'unsupported_network'
 
   const expectedWalletNet = expectedSatspathResponseNetwork(satspathNet)
   if (context.network !== expectedWalletNet) return 'network_mismatch'
 
   if ((binding.operatorUrl ?? '') !== (context.operatorUrl ?? '')) return 'provider_mismatch'
-
-  if (!isValidOnchainAddressForNetwork(binding.address, expectedWalletNet) || context.address !== binding.address) {
-    return 'address_mismatch'
-  }
 
   if (!isValidSatAmount(binding.amountSats) || context.satoshis !== binding.amountSats) {
     return 'amount_mismatch'
@@ -420,6 +542,62 @@ export const validateSatspathBinding = (
     if (binding.expiresAt <= nowSec) return 'expired_proof'
   }
 
+  if (rail === 'onchain') {
+    if (context.onchainAllowed === false) return 'onchain_not_allowed'
+    if (context.arkAddress || context.invoice || context.pendingLnSend) return 'method_mismatch'
+    return isValidOnchainAddressForNetwork(binding.address, expectedWalletNet) && context.address === binding.address
+      ? null
+      : 'address_mismatch'
+  }
+  if (!context.offchainAllowed) return 'offchain_not_allowed'
+  if (context.address || binding.expiresAt === null) return 'method_mismatch'
+
+  if (rail === 'ark') {
+    if (
+      context.invoice ||
+      context.pendingLnSend ||
+      binding.proofSource !== 'dnssec' ||
+      !dnsNameMatchesAlias(binding.proofSubject, binding.alias)
+    )
+      return 'method_mismatch'
+    if (
+      !binding.operatorPin ||
+      !matchesSigner(binding.operatorPin, context.operatorSigner) ||
+      !satspathOperatorOrigin(context.operatorUrl)
+    )
+      return 'invalid_operator_pin'
+    return binding.address === context.arkAddress && matchesArkOperator(binding.address, binding.operatorPin)
+      ? null
+      : 'address_mismatch'
+  }
+  if (
+    rail !== 'lightning' ||
+    context.arkAddress ||
+    binding.proofSource !== 'signed_profile' ||
+    !binding.receiverPin ||
+    !COMPRESSED_PUBKEY_RE.test(binding.receiverPin) ||
+    !COMPRESSED_PUBKEY_RE.test(binding.proofSubject)
+  )
+    return 'method_mismatch'
+  if (binding.address !== context.invoice) return 'address_mismatch'
+  const invoice = readLightningInvoice(binding.address, binding.network, binding.amountSats, nowSec)
+  if (!invoice || binding.expiresAt > invoice.expiresAt) return 'invalid_invoice'
+
+  const quote = context.pendingLnSend
+  if (
+    quote &&
+    (quote.railId !== LIGHTNING_RAIL ||
+      typeof quote.send !== 'function' ||
+      quote.assets ||
+      quote.amount !== binding.amountSats ||
+      !Number.isSafeInteger(quote.fee) ||
+      quote.fee < 0 ||
+      !Number.isSafeInteger(quote.total) ||
+      quote.total !== quote.amount + quote.fee ||
+      !quoteIsForThisInvoice(quote, binding.address) ||
+      (quote.validUntil !== undefined && (!Number.isSafeInteger(quote.validUntil) || quote.validUntil <= nowSec)))
+  )
+    return 'invalid_quote'
   return null
 }
 
@@ -445,26 +623,53 @@ export const loadSatspathAdapter = async (): Promise<SatspathAdapterLike> => {
   return adapterPromise
 }
 
-/**
- * Resolves and verifies an on-chain SatsPath handoff without logging aliases,
- * profiles, identity keys, payment URIs, or raw SDK errors.
- */
-export const resolveSatspathOnchain = async (
+export const resolveSatspath = async (
   input: SatspathResolveInput,
   loadAdapter: () => Promise<SatspathAdapterLike> = loadSatspathAdapter,
 ): Promise<SatspathResolveResult> => {
-  const satspathNetwork = walletToSatspathNetwork(input.walletNetwork)
-  if (!satspathNetwork) return { ok: false, code: 'unsupported_network' }
-  if (!input.onchainAllowed) return { ok: false, code: 'onchain_not_allowed' }
+  const rail = input.rail ?? 'onchain'
+  const network = walletToSatspathNetwork(input.walletNetwork, rail)
+  if (!network) return { ok: false, code: 'unsupported_network' }
+  if (rail === 'onchain' && !input.onchainAllowed) return { ok: false, code: 'onchain_not_allowed' }
+  if (rail !== 'onchain' && !input.offchainAllowed) return { ok: false, code: 'offchain_not_allowed' }
 
   const canonicalAlias = canonicalizeSatspathAlias(input.alias)
   if (!canonicalAlias) return { ok: false, code: 'invalid_alias' }
-
   const amountSats = parseWholeSats(input.amountSatsText)
   if (amountSats === null) return { ok: false, code: 'invalid_amount' }
 
   const pin = normalizeIdentityPin(input.identityPin)
-  if (!pin.ok) return { ok: false, code: 'invalid_identity_pin' }
+  if (!pin.ok || (rail === 'lightning' && !pin.value)) return { ok: false, code: 'invalid_identity_pin' }
+
+  let request: PrepareRequest
+  if (rail === 'ark' && network !== 'mainnet') {
+    const aspOrigin = satspathOperatorOrigin(input.operatorUrl)
+    if (!aspOrigin) return { ok: false, code: 'invalid_operator_origin' }
+    const operatorPin = input.operatorPin?.trim().toLowerCase()
+    if (!operatorPin || !matchesSigner(operatorPin, input.operatorSigner))
+      return { ok: false, code: 'invalid_operator_pin' }
+    if (pin.value) return { ok: false, code: 'method_mismatch' }
+    request = { rail, network, alias: input.alias.trim(), amountSats, operatorPin, aspOrigin }
+  } else if (rail === 'lightning' && network !== 'mutinynet' && pin.value) {
+    if (input.requestInvoice !== true) return { ok: false, code: 'invoice_consent_required' }
+    const receiverPin = input.receiverPin?.trim().toLowerCase()
+    if (!receiverPin || !COMPRESSED_PUBKEY_RE.test(receiverPin)) return { ok: false, code: 'invalid_receiver_pin' }
+    request = {
+      rail,
+      network,
+      alias: canonicalAlias,
+      amountSats,
+      receiverPin,
+      identityPin: pin.value,
+      requestInvoice: true,
+    }
+  } else if (rail === 'onchain' && network !== 'mutinynet') {
+    request = pin.value
+      ? { rail, network, alias: canonicalAlias, amountSats, identityPin: pin.value }
+      : { rail, network, alias: input.alias.trim(), amountSats }
+  } else {
+    return { ok: false, code: 'method_mismatch' }
+  }
 
   let adapter: SatspathAdapterLike
   try {
@@ -472,42 +677,30 @@ export const resolveSatspathOnchain = async (
   } catch {
     return { ok: false, code: 'sdk_unavailable' }
   }
-
-  let handoff: unknown
   try {
-    if (pin.value !== undefined) {
-      handoff = await adapter.prepare({
-        rail: 'onchain',
-        alias: canonicalAlias,
+    const handoff = await adapter.prepare(request)
+    return verifySatspathHandoff(
+      handoff,
+      {
+        rail,
+        canonicalAlias,
         amountSats,
-        network: satspathNetwork,
+        walletNetwork: expectedSatspathResponseNetwork(network),
         identityPin: pin.value,
-      })
-    } else {
-      handoff = await adapter.prepare({
-        rail: 'onchain',
-        alias: input.alias.trim(),
-        amountSats,
-        network: satspathNetwork,
-      })
-    }
+        receiverPin: request.rail === 'lightning' ? request.receiverPin : undefined,
+        operatorPin: request.rail === 'ark' ? request.operatorPin : undefined,
+        operatorUrl: input.operatorUrl ?? '',
+      },
+      input.nowSec ?? Math.floor(Date.now() / 1000),
+    )
   } catch {
+    // Resolver failures can contain profiles and invoices. Never surface the raw exception.
     return { ok: false, code: 'resolution_failed' }
   }
-
-  const nowSec = input.nowSec ?? Math.floor(Date.now() / 1000)
-  return verifySatspathHandoff(
-    handoff,
-    {
-      canonicalAlias,
-      amountSats,
-      walletNetwork: expectedSatspathResponseNetwork(satspathNetwork),
-      identityPin: pin.value,
-      operatorUrl: input.operatorUrl ?? '',
-    },
-    nowSec,
-  )
 }
+
+export const resolveSatspathOnchain = (input: SatspathResolveInput, loadAdapter?: () => Promise<SatspathAdapterLike>) =>
+  resolveSatspath({ ...input, rail: 'onchain' }, loadAdapter)
 
 export const formatSatspathNetwork = (network: string | undefined): string =>
   network === 'bitcoin' ? 'mainnet (bitcoin)' : network || 'unknown'
@@ -553,6 +746,22 @@ export const scheduleProofExpiry = (expiresAtSec: number, onExpire: () => void):
 /** Translates a neutral SatsPath error code using literal keys for i18n integrity checks. */
 export const translateSatspathError = (code: SatspathErrorCode, t: TranslateFn): string => {
   switch (code) {
+    case 'invalid_receiver_pin':
+      return t('satspath.invalidReceiverPin')
+    case 'invalid_operator_pin':
+      return t('satspath.invalidOperatorPin')
+    case 'invalid_operator_origin':
+      return t('satspath.invalidOperatorOrigin')
+    case 'offchain_not_allowed':
+      return t('satspath.offchainNotAllowed')
+    case 'invoice_consent_required':
+      return t('satspath.invoiceConsentRequired')
+    case 'invalid_invoice':
+      return t('satspath.invalidInvoice')
+    case 'invalid_ark_address':
+      return t('satspath.invalidArkAddress')
+    case 'invalid_quote':
+      return t('satspath.invalidQuote')
     case 'invalid_alias':
       return t('satspath.errorInvalidAlias')
     case 'invalid_amount':
