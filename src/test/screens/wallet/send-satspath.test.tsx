@@ -674,6 +674,30 @@ describe('SendDetails SatsPath confirmation guards', () => {
     expect(lastSendError()).toBeUndefined()
   })
 
+  it.each([
+    { initial: 21_100, next: 22_000, canSign: true },
+    { initial: 22_000, next: 21_100, canSign: false },
+  ])(
+    'uses the spendable balance when it changes from $initial to $next during pricing',
+    async ({ initial, next, canSign }) => {
+      const pendingQuote = deferred<{ amount: number; fee: number; total: number }>()
+      const quote = vi.fn(() => pendingQuote.promise)
+      const { rerenderContext } = renderSendDetails(
+        { address: REGTEST_ADDR, recipient: REGTEST_ADDR, satoshis: 21_000, satspath: validVerification() },
+        { availableBalance: initial, optionsFor: () => [{ railId: 'onchain', quote }] },
+      )
+
+      await waitFor(() => expect(quote).toHaveBeenCalledOnce())
+      rerenderContext({ availableBalance: next })
+      await act(async () => {
+        pendingQuote.resolve({ amount: 21_000, fee: 500, total: 21_500 })
+      })
+
+      if (canSign) expect(screen.getByRole('button', { name: 'Tap to Sign' })).toBeEnabled()
+      else expect(screen.getByRole('button', { name: 'Insufficient funds' })).toBeDisabled()
+    },
+  )
+
   it('checks spendable availableBalance rather than total balance when pricing falls back', async () => {
     renderSendDetails(
       {

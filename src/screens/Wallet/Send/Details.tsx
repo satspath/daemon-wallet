@@ -145,7 +145,7 @@ export default function SendDetails() {
 
   const offerToSign = (total: number) => {
     // SatsPath exact-amount sends must fit within spendable availableBalance, not total balance.
-    const spendable = satspath ? availableBalance : balance
+    const spendable = satspath ? liveContextRef.current.availableBalance : balance
     if (spendable < total) {
       setButtonLabel(t('send.insufficientFunds'))
       setError(t('send.insufficientFundsDetail', { balance: prettyNumber(spendable) }))
