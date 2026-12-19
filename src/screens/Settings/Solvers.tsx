@@ -21,9 +21,9 @@ import { BUNDLED_CARDS, marketLegId } from '@/lib/swapMarkets'
 import FlexRow from '@/components/FlexRow'
 import FlexCol from '@/components/FlexCol'
 import ErrorMessage from '@/components/Error'
-import Shadow from '@/components/Shadow'
 import Modal from '@/components/Modal'
 import Table, { type TableData } from '@/components/Table'
+import '../sections.css'
 import { consoleError } from '@/lib/logs'
 import { prettyLongText, prettyNumber } from '@/lib/format'
 import { prettyAssetAmount } from '@/lib/assets'
@@ -99,13 +99,20 @@ function Button({
   onClick,
   text,
   buttonRef,
+  danger,
 }: {
   onClick?: () => void
   text: string
   buttonRef?: RefObject<HTMLButtonElement>
+  danger?: boolean
 }) {
   return (
-    <button type='button' className='pill-base' onClick={onClick} ref={buttonRef}>
+    <button
+      type='button'
+      className={`sp-btn-compact${danger ? ' sp-btn-compact--danger' : ''}`}
+      onClick={onClick}
+      ref={buttonRef}
+    >
       {text}
     </button>
   )
@@ -201,11 +208,13 @@ function Editor({
 
   const cssStyle = {
     width: '100%',
-    padding: '8px',
-    fontSize: '14px',
-    borderRadius: '4px',
-    fontFamily: 'monospace',
-    border: '1px solid #ccc',
+    padding: '0.75rem',
+    fontSize: '0.8125rem',
+    borderRadius: '0.625rem',
+    fontFamily: 'var(--font-family-mono)',
+    border: '1px solid var(--sp-rule-strong)',
+    background: 'var(--sp-surface)',
+    color: 'var(--fg)',
   }
 
   return (
@@ -229,7 +238,7 @@ function Editor({
           <DrawerDescription>{t('solvers.editorHint')}</DrawerDescription>
         </DrawerHeader>
         <div className='min-h-0 overflow-y-auto px-4 pb-[max(1rem,env(safe-area-inset-bottom))]'>
-          <FlexCol>
+          <FlexCol className='settings-page sp-settings' gap='1rem'>
             <ErrorMessage error={Boolean(error)} text={error} />
             <textarea
               rows={12}
@@ -309,7 +318,7 @@ function CardDetails({ input, network }: { input: LocalCardInput; network: Netwo
     [t('solvers.fieldVersion'), card.version === undefined ? undefined : String(card.version)],
   ]
   return (
-    <div className='flex flex-col gap-5'>
+    <div className='sp-settings flex flex-col gap-5'>
       <Table data={solverRows} variant='receipt' />
       {remoteCard !== null ? (
         <SegmentedControl
@@ -363,12 +372,8 @@ function CardInfo({
         <div className='min-h-0 overflow-y-auto overscroll-contain px-4 pb-4'>
           {open ? <CardDetails input={input} network={network} /> : null}
         </div>
-        <div className='shrink-0 border-t border-[var(--neutral-100)] px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]'>
-          <button
-            type='button'
-            className='pill-base flex w-full items-center justify-center'
-            onClick={() => onOpenChange(false)}
-          >
+        <div className='shrink-0 border-t border-[var(--sp-rule)] px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]'>
+          <button type='button' className='sp-btn-compact sp-btn-compact--block' onClick={() => onOpenChange(false)}>
             {t('common.close')}
           </button>
         </div>
@@ -391,25 +396,27 @@ function ReadOnlyCardLine({ input, badge, pausable }: { input: LocalCardInput; b
   const [showInfo, setShowInfo] = useState(false)
 
   return (
-    <Shadow>
+    <div className='sp-ledger-card'>
       <CardInfo input={input} open={showInfo} onOpenChange={setShowInfo} />
-      <FlexCol padding='8px' gap='8px'>
+      <FlexCol gap='0.625rem'>
         <FlexRow between>
-          <FlexCol gap='4px'>
+          <FlexCol gap='0.25rem'>
             <Text wrap>{input.label ?? card.name}</Text>
             <TextSecondary>{pairs}</TextSecondary>
-            {card.discovery_pubkey ? <TextSecondary>{prettyLongText(card.discovery_pubkey)}</TextSecondary> : null}
+            {card.discovery_pubkey ? (
+              <span className='sp-mono-data text-xs text-[var(--sp-muted)]'>
+                {prettyLongText(card.discovery_pubkey)}
+              </span>
+            ) : null}
           </FlexCol>
           {pausable ? <CardAvailability input={input} /> : null}
         </FlexRow>
-        <FlexRow end minWidth='10rem'>
+        <FlexRow end minWidth='10rem' gap='0.5rem'>
           <Button onClick={() => setShowInfo(true)} text={t('solvers.viewInfo')} />
-          <Text small color='neutral-500'>
-            {badge}
-          </Text>
+          <span className='sp-status-tag'>{badge}</span>
         </FlexRow>
       </FlexCol>
-    </Shadow>
+    </div>
   )
 }
 
@@ -457,43 +464,45 @@ function CardLine({
   }
 
   return (
-    <Shadow testId='stored-solver-card'>
-      <Modal open={confirmRemove} onOpenChange={setConfirmRemove}>
+    <div className='sp-ledger-card' data-testid='stored-solver-card'>
+      <Modal ariaLabel={t('solvers.confirmRemove')} open={confirmRemove} onOpenChange={setConfirmRemove}>
         {error ? (
           <ErrorMessage error={Boolean(error)} text={error} />
         ) : (
-          <div role='dialog' aria-modal='true'>
-            <FlexCol gap='1.5rem'>
-              <FlexCol centered gap='0.5rem'>
-                <Text big bold>
-                  {t('solvers.confirmRemove')}
-                </Text>
-                <Text centered wrap color='neutral-500'>
-                  {t('solvers.removeWarning', { label: input.label ?? '' })}
-                </Text>
-              </FlexCol>
-              <FlexRow centered gap='1rem'>
-                <Button onClick={() => setConfirmRemove(false)} text={t('common.cancel')} />
-                <Button onClick={handleRemove} text={t('solvers.remove')} />
-              </FlexRow>
+          <FlexCol gap='1.5rem'>
+            <FlexCol centered gap='0.5rem'>
+              <Text big bold>
+                {t('solvers.confirmRemove')}
+              </Text>
+              <Text centered wrap color='neutral-500'>
+                {t('solvers.removeWarning', { label: input.label ?? '' })}
+              </Text>
             </FlexCol>
-          </div>
+            <FlexRow centered gap='0.75rem'>
+              <Button onClick={() => setConfirmRemove(false)} text={t('common.cancel')} />
+              <Button onClick={handleRemove} text={t('solvers.remove')} danger />
+            </FlexRow>
+          </FlexCol>
         )}
       </Modal>
       <CardInfo input={input} open={showInfo} onOpenChange={setShowInfo} />
-      <FlexCol padding='8px' gap='8px'>
+      <FlexCol gap='0.625rem'>
         <FlexRow between>
-          <FlexCol gap='4px'>
+          <FlexCol gap='0.25rem'>
             <Text wrap>{input.label}</Text>
             <TextSecondary>{pairs}</TextSecondary>
-            {card.discovery_pubkey ? <TextSecondary>{prettyLongText(card.discovery_pubkey)}</TextSecondary> : null}
+            {card.discovery_pubkey ? (
+              <span className='sp-mono-data text-xs text-[var(--sp-muted)]'>
+                {prettyLongText(card.discovery_pubkey)}
+              </span>
+            ) : null}
           </FlexCol>
           <CardAvailability input={input} />
         </FlexRow>
-        <FlexRow end>
+        <FlexRow end gap='0.5rem'>
           <Button onClick={handleShowInfo} text={t('solvers.viewInfo')} />
           <Button onClick={handleEdit} text={t('solvers.edit')} />
-          <Button onClick={handleConfirmRemove} text={t('solvers.remove')} />
+          <Button onClick={handleConfirmRemove} text={t('solvers.remove')} danger />
         </FlexRow>
         {showEditor ? (
           <Editor
@@ -505,7 +514,7 @@ function CardLine({
           />
         ) : null}
       </FlexCol>
-    </Shadow>
+    </div>
   )
 }
 
@@ -579,7 +588,7 @@ export default function Solvers() {
       <Header text={t('settings.solvers')} back />
       <Content>
         <Padded>
-          <FlexCol>
+          <FlexCol className='settings-page sp-settings' gap='1rem'>
             <FlexRow between>
               <Text wrap>{title}</Text>
               <Button
@@ -603,7 +612,7 @@ export default function Solvers() {
               <Editor toClose={() => setShowEditor(false)} onChange={handleChange} fallbackFocus={addButtonRef} />
             ) : null}
             {view === 'cards' && bundledCards.length + listedCards.length > 0 ? (
-              <FlexCol>
+              <FlexCol className='settings-page sp-settings' gap='1rem'>
                 {bundledCards.map((input) => (
                   <ReadOnlyCardLine key={cardIdentity(input)} input={input} badge={t('solvers.builtIn')} pausable />
                 ))}
@@ -618,7 +627,7 @@ export default function Solvers() {
               </FlexCol>
             ) : null}
             {view === 'cards' && localCards && localCards.length > 0 ? (
-              <FlexCol>
+              <FlexCol className='settings-page sp-settings' gap='1rem'>
                 {localCards.map((input) => (
                   <CardLine
                     key={cardIdentity(input)}

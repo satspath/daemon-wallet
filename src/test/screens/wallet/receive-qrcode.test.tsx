@@ -57,8 +57,14 @@ vi.mock('../../../components/SheetModal', () => ({
   default: ({ isOpen, children }: { isOpen: boolean; children?: React.ReactNode }) =>
     isOpen ? <div data-testid='sheet-modal'>{children}</div> : null,
 }))
-vi.mock('../../../icons/CheckMark', () => ({ default: () => <span>MARKER-COPIED</span> }))
-vi.mock('../../../icons/Copy', () => ({ default: () => <span>MARKER-IDLE</span> }))
+vi.mock('lucide-react', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('lucide-react')>()
+  return {
+    ...actual,
+    Check: () => <span aria-hidden='true'>MARKER-COPIED</span>,
+    Copy: () => <span aria-hidden='true'>MARKER-IDLE</span>,
+  }
+})
 // Drive the claim scanner by hand instead of a camera.
 declare global {
   // eslint-disable-next-line no-var
@@ -719,7 +725,10 @@ describe('Receive QR Code screen — copy feedback', () => {
 
     await clickQr()
 
-    await waitFor(() => expect(screen.getByTestId('bip21-address-copy')).toHaveTextContent('MARKER-IDLE'), {
+    const copyButton = screen.getByTestId('bip21-address-copy')
+    expect(copyButton).toHaveTextContent('MARKER-COPIED')
+
+    await waitFor(() => expect(copyButton).toHaveTextContent('MARKER-IDLE'), {
       timeout: 3000,
     })
   })

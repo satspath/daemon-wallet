@@ -67,16 +67,12 @@ import { TokenOnChainLogo } from '../../../components/ChainLogo'
 import TokenLogo, { tokenLogoTickerForTicker } from '../../../components/TokenLogo'
 import AssetAvatar from '../../../components/AssetAvatar'
 import SmallLogo from '../../../components/SmallLogo'
-import BoltOutlineIcon from '../../../icons/BoltOutline'
-import CheckMarkIcon from '../../../icons/CheckMark'
-import CopyIcon from '../../../icons/Copy'
-import ScanIcon from '../../../icons/Scan'
-import ChevronDownIcon from '../../../icons/ChevronDown'
 import { decodeCashInput } from '../../../lib/arkadeCash'
 import Scanner from '../../../components/Scanner'
 import { CashContext } from '../../../providers/cash'
 import ButtonsOnBottom from '@/components/ButtonsOnBottom'
-import { Share } from 'lucide-react'
+import { Check, ChevronDown, Copy, ScanLine, Share, X, Zap } from 'lucide-react'
+import '../../sections.css'
 
 const railLogo = (rail: LnurlTokenRail, ring: string) => (
   <TokenOnChainLogo ticker={rail.unit.code} chainId={rail.asset?.chainId ?? ''} ring={ring} />
@@ -95,32 +91,18 @@ const AButton = (p: {
     data-testid={p.testId}
     onClick={p.onClick}
     disabled={p.disabled}
-    className='flex size-8 shrink-0 items-center justify-center text-neutral-500 disabled:opacity-40 [&_svg]:size-5'
+    className='sp-btn-icon sp-btn-icon--muted disabled:opacity-40 [&_svg]:size-4'
   >
     {p.icon}
   </button>
 )
 
 const CopyButton = (p: { label: string; testId: string; done: boolean; onClick: () => void; disabled?: boolean }) => (
-  <AButton {...p} icon={p.done ? <CheckMarkIcon /> : <CopyIcon />} />
+  <AButton {...p} icon={p.done ? <Check size={16} strokeWidth={1.9} /> : <Copy size={16} strokeWidth={1.75} />} />
 )
 
 const ShareButton = (p: { label: string; testId: string; onClick: () => void; disabled?: boolean }) => (
-  <AButton {...p} icon={<Share size={16} />} />
-)
-
-const CloseIcon = () => (
-  <svg
-    width='20'
-    height='20'
-    viewBox='0 0 20 20'
-    fill='none'
-    stroke='currentColor'
-    strokeWidth='1.75'
-    aria-hidden='true'
-  >
-    <path strokeLinecap='round' d='M5 5l10 10M15 5 5 15' />
-  </svg>
+  <AButton {...p} icon={<Share size={15} strokeWidth={1.75} />} />
 )
 
 export default function ReceiveQRCode() {
@@ -626,25 +608,29 @@ export default function ReceiveQRCode() {
   })()
   const formatInfo: Record<Exclude<ReceiveMethod, 'token'>, Omit<FormatRow, 'id'>> = {
     full: {
-      icon: <ScanIcon />,
+      icon: <ScanLine size={18} strokeWidth={1.65} aria-hidden='true' />,
       title: t('receive.anyWallet'),
       subtitle: t('receive.anyWalletSub'),
     },
     lnaddress: {
-      icon: <BoltOutlineIcon />,
+      icon: <Zap size={18} strokeWidth={1.65} aria-hidden='true' />,
       title: t('receive.unifiedAddress'),
       subtitle: t('receive.lnAddressSub'),
     },
     lightning: satoshis
       ? {
-          icon: <BoltOutlineIcon />,
+          icon: <Zap size={18} strokeWidth={1.65} aria-hidden='true' />,
           title: t('receive.lightningInvoice'),
           subtitle:
             invoiceMinutes > 0
               ? t('receive.invoiceExpires', { amount: amountHeadline, minutes: invoiceMinutes })
               : t('receive.invoiceFor', { amount: amountHeadline }),
         }
-      : { icon: <BoltOutlineIcon />, title: t('receive.methodLightning'), subtitle: t('receive.hintLnAddress') },
+      : {
+          icon: <Zap size={18} strokeWidth={1.65} aria-hidden='true' />,
+          title: t('receive.methodLightning'),
+          subtitle: t('receive.hintLnAddress'),
+        },
     ark: {
       icon: (
         <span className='flex [&>svg]:size-5'>
@@ -741,23 +727,25 @@ export default function ReceiveQRCode() {
     <>
       {current.icon}
       <span className='truncate'>{current.title}</span>
-      {assetRows.length > 1 ? <ChevronDownIcon /> : null}
+      {assetRows.length > 1 ? (
+        <ChevronDown size={15} strokeWidth={1.75} className='shrink-0' aria-hidden='true' />
+      ) : null}
     </>
   )
-  const pillClass = 'flex min-w-0 items-center gap-2 rounded-full bg-neutral-50 py-1.5 pr-4 pl-1.5 font-semibold'
+  const pillClass = 'sp-receive-asset'
   const showingQr = addressesCurrent && !hasError && !noPaymentMethods && Boolean(bip21Uri)
 
   return (
     <>
-      <div className='grid min-h-16 grid-cols-[1fr_auto_1fr] items-center gap-2 px-4'>
+      <div className='sp-receive-topbar'>
         <button
           type='button'
           onClick={() => navigate(Pages.Wallet)}
           aria-label={t('common.back')}
           data-testid='header-back-btn'
-          className='flex size-10 items-center justify-center rounded-full bg-neutral-50'
+          className='sp-receive-close'
         >
-          <CloseIcon />
+          <X size={18} strokeWidth={1.75} aria-hidden='true' />
         </button>
         {assetRows.length > 1 ? (
           <button
@@ -799,21 +787,15 @@ export default function ReceiveQRCode() {
                   </TextSecondary>
                 ) : null}
                 <div
-                  className='receive-invoice-stage w-full grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-hidden rounded-3xl border border-neutral-100 max-w-85 aspect-square'
+                  className='sp-receive-qr-stage receive-invoice-stage w-full max-w-85 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-hidden aspect-square'
                   data-generating={generating}
                 >
                   <div
                     className='receive-invoice-loading flex flex-col items-center justify-center gap-2 p-4 text-center'
                     aria-hidden={!generating}
                   >
-                    <div className='receive-invoice-pixels mb-3 grid-cols-4 gap-1.25' aria-hidden='true'>
-                      {Array.from({ length: 16 }, (_, index) => (
-                        <span
-                          key={index}
-                          className='size-3 rounded-xs bg-[var(--brand-primary)]'
-                          style={{ animationDelay: `${index * 75}ms` }}
-                        />
-                      ))}
+                    <div className='sp-receive-loader' aria-hidden='true'>
+                      <span className='sp-receive-loader__bar' />
                     </div>
                     <div role='status' aria-live='polite'>
                       <Text medium wrap>
@@ -860,7 +842,6 @@ export default function ReceiveQRCode() {
                         border: 'none',
                         display: 'block',
                         cursor: generating ? 'default' : 'pointer',
-                        background: 'none',
                         WebkitTapHighlightColor: 'transparent',
                         touchAction: 'manipulation',
                       }}
@@ -882,15 +863,17 @@ export default function ReceiveQRCode() {
                   )}
                 </div>
                 <div
-                  className='flex min-h-10 w-full max-w-85 flex-col items-center gap-1'
+                  className='flex min-h-10 w-full max-w-85 flex-col items-center gap-2'
                   aria-hidden={generating}
                   style={{ visibility: generating ? 'hidden' : 'visible' }}
                 >
                   {target && copyValue && !generating ? (
-                    <div className='flex max-w-full items-center gap-1'>
+                    <div className='sp-receive-address-bar'>
                       <span
                         className={
-                          target.kind === 'lnaddress' ? 'truncate text-lg font-semibold' : 'truncate font-mono text-sm'
+                          target.kind === 'lnaddress'
+                            ? 'truncate font-mono text-sm font-medium tracking-[-0.01em] text-foreground'
+                            : 'truncate font-mono text-xs text-foreground'
                         }
                       >
                         {target.kind === 'lnaddress' ? copyValue : prettyLongText(copyValue, 12)}
@@ -952,11 +935,11 @@ export default function ReceiveQRCode() {
 
       {/* Amount bottom sheet */}
       <SheetModal isOpen={showAmountSheet} onClose={closeAmountEntry}>
-        <FlexCol gap='1rem' padding='0.5rem 0'>
-          <Text big bold>
-            {amountForTokens ? t('receive.setAmountFirst') : t('receive.addAmount')}
-          </Text>
-          {amountForTokens ? <TextSecondary>{t('receive.setAmountFirstSub')}</TextSecondary> : null}
+        <div className='sp-sheet'>
+          <div className='sp-sheet-header'>
+            <h2 className='sp-sheet-title'>{amountForTokens ? t('receive.setAmountFirst') : t('receive.addAmount')}</h2>
+            {amountForTokens ? <p className='sp-sheet-subtitle'>{t('receive.setAmountFirstSub')}</p> : null}
+          </div>
           <InputAmount
             label={t('receive.amount')}
             asset={assetOption}
@@ -973,7 +956,7 @@ export default function ReceiveQRCode() {
           />
           <Button label={t('receive.setAmount')} onClick={() => handleAmountConfirm()} disabled={!amountTextValue} />
           {hasAmount ? <Button label={t('receive.clearAmount')} onClick={handleAmountClear} secondary /> : null}
-        </FlexCol>
+        </div>
       </SheetModal>
     </>
   )

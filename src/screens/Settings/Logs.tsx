@@ -4,7 +4,6 @@ import Content from '../../components/Content'
 import { useEffect, useState } from 'react'
 import { localizedAgo, prettyLongText } from '../../lib/format'
 import { clearLogs, getLogs, LogLine } from '../../lib/logs'
-import FlexCol from '../../components/FlexCol'
 import FlexRow from '../../components/FlexRow'
 import Button from '../../components/Button'
 import ButtonsOnBottom from '../../components/ButtonsOnBottom'
@@ -12,6 +11,7 @@ import { EmptyLogsList } from '../../components/Empty'
 import Focusable from '../../components/Focusable'
 import { useCopyToClipboard } from '../../hooks/useCopyToClipboard'
 import { useTranslation } from '../../providers/language'
+import '../sections.css'
 
 function LogsTable({ logs }: { logs: LogLine[] }) {
   const [focused, setFocused] = useState(false)
@@ -55,8 +55,8 @@ function LogsTable({ logs }: { logs: LogLine[] }) {
 
   return (
     <Focusable id='outer' inactive={focused} onEnter={focusOnFirstRow} ariaLabel={ariaLabel()}>
-      <div style={{ margin: '1rem' }} className='scroll-fade'>
-        <FlexCol gap='0.5rem'>
+      <div style={{ margin: '1rem' }} className='scroll-fade sp-settings'>
+        <div className='sp-ledger-group'>
           {[...logs].reverse().map(({ time, msg, level }) => (
             <Focusable
               inactive={!focused}
@@ -66,15 +66,23 @@ function LogsTable({ logs }: { logs: LogLine[] }) {
               key={key({ time, msg, level })}
               ariaLabel={ariaLabel({ time, msg, level })}
             >
-              <FlexRow between>
-                <Text color={color(level)}>{localizedAgo(time, t)}</Text>
-                <Text color='neutral-500' copy={msg}>
+              <div className='sp-log-row'>
+                <FlexRow gap='0.5rem'>
+                  <span
+                    className={`sp-log-dot${level === 'warn' ? ' sp-log-dot--warn' : level === 'error' ? ' sp-log-dot--error' : ''}`}
+                    aria-hidden='true'
+                  />
+                  <Text color={color(level)} smaller>
+                    {localizedAgo(time, t)}
+                  </Text>
+                </FlexRow>
+                <Text color='neutral-500' smaller copy={msg}>
                   {prettyLongText(msg.replace('...', ''), numChars(localizedAgo(time, t)))}
                 </Text>
-              </FlexRow>
+              </div>
             </Focusable>
           ))}
-        </FlexCol>
+        </div>
       </div>
     </Focusable>
   )

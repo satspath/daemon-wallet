@@ -1,10 +1,10 @@
 import type { ButtonHTMLAttributes, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
+import { Check as CheckIcon, ChevronRight, SlidersHorizontal } from 'lucide-react'
 import FlexCol from '../../../components/FlexCol'
 import SheetModal from '../../../components/SheetModal'
-import Text, { TextSecondary } from '../../../components/Text'
-import CheckMarkIcon from '../../../icons/CheckMark'
-import ChevronDownIcon from '../../../icons/ChevronDown'
+import { TextSecondary } from '../../../components/Text'
 import { useTranslation } from '../../../providers/language'
+import '../../sections.css'
 
 export interface FormatRow {
   id: string
@@ -15,7 +15,7 @@ export interface FormatRow {
   compact?: boolean
 }
 
-const CARD = 'w-full rounded-3xl bg-neutral-50 px-4'
+const CARD = 'sp-format-card'
 
 export default function ReceiveFormats(p: {
   open: boolean
@@ -33,42 +33,38 @@ export default function ReceiveFormats(p: {
   const tabStop = p.formats.some((f) => f.id === p.active) ? p.active : p.formats[0]?.id
   return (
     <SheetModal ariaLabel={title} isOpen={p.open} onClose={p.onClose}>
-      <div className='hide-scrollbar -mx-1 max-h-[70dvh] overflow-y-auto px-1'>
-        <FlexCol gap='1.25rem' padding='0.5rem 0'>
-          <FlexCol gap='0.25rem'>
-            <Text big bold>
-              {title}
-            </Text>
-            {p.title ? null : <TextSecondary>{t('receive.otherFormatsHint')}</TextSecondary>}
-          </FlexCol>
-          {/* Arrows move focus only, as in a menu: a pick closes the sheet. */}
-          <div role='radiogroup' aria-label={title} onKeyDown={moveRadioFocus} className={CARD}>
-            {p.formats.map((f) => (
-              <Row
-                key={f.id}
-                row={f}
-                role='radio'
-                aria-checked={f.id === p.active}
-                tabIndex={f.id === tabStop ? 0 : -1}
-                onClick={() => p.onPick(f.id)}
-                trailing={<Check on={f.id === p.active} />}
-              />
-            ))}
-          </div>
-          {p.tokens?.length ? (
-            <FlexCol gap='0.75rem'>
-              <FlexCol gap='0.25rem'>
-                <Text bold>{t('receive.methodStablecoins')}</Text>
-                <TextSecondary>{t('receive.stablecoinsSub')}</TextSecondary>
-              </FlexCol>
-              <div className={CARD}>
-                {p.tokens.map((r) => (
-                  <Row key={r.id} row={r} onClick={() => p.onPickToken?.(r.id)} trailing={<Chevron />} />
-                ))}
-              </div>
+      <div className='hide-scrollbar sp-sheet'>
+        <div className='sp-sheet-header'>
+          <h2 className='sp-sheet-title'>{title}</h2>
+          {p.title ? null : <p className='sp-sheet-subtitle'>{t('receive.otherFormatsHint')}</p>}
+        </div>
+        {/* Arrows move focus only, as in a menu: a pick closes the sheet. */}
+        <div role='radiogroup' aria-label={title} onKeyDown={moveRadioFocus} className={CARD}>
+          {p.formats.map((f) => (
+            <Row
+              key={f.id}
+              row={f}
+              role='radio'
+              aria-checked={f.id === p.active}
+              tabIndex={f.id === tabStop ? 0 : -1}
+              onClick={() => p.onPick(f.id)}
+              trailing={<Check on={f.id === p.active} />}
+            />
+          ))}
+        </div>
+        {p.tokens?.length ? (
+          <FlexCol gap='0.625rem'>
+            <FlexCol gap='0.1875rem'>
+              <p className='sp-eyebrow'>{t('receive.methodStablecoins')}</p>
+              <TextSecondary>{t('receive.stablecoinsSub')}</TextSecondary>
             </FlexCol>
-          ) : null}
-        </FlexCol>
+            <div className={CARD}>
+              {p.tokens.map((r) => (
+                <Row key={r.id} row={r} onClick={() => p.onPickToken?.(r.id)} trailing={<Chevron />} />
+              ))}
+            </div>
+          </FlexCol>
+        ) : null}
       </div>
     </SheetModal>
   )
@@ -78,7 +74,7 @@ export function FormatsCard({ onClick }: { onClick: () => void }) {
   const { t } = useTranslation()
   const row = {
     id: 'formats',
-    icon: <LinesIcon />,
+    icon: <SlidersHorizontal size={17} strokeWidth={1.65} aria-hidden='true' />,
     title: t('receive.otherFormats'),
     subtitle: t('receive.otherFormatsSub'),
     compact: true,
@@ -96,23 +92,19 @@ function Row({
   ...button
 }: { row: FormatRow; trailing: ReactNode } & ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
-    <button
-      type='button'
-      {...button}
-      className='flex w-full cursor-pointer items-center gap-3 border-b border-neutral-100 py-3.5 text-left last:border-b-0 focus-visible:outline-2 focus-visible:outline-[var(--brand-focus)]'
-    >
-      <span className='flex size-10 shrink-0 items-center justify-center rounded-full bg-background' aria-hidden='true'>
+    <button type='button' {...button} className='sp-format-row'>
+      <span className='sp-format-row__icon' aria-hidden='true'>
         {row.icon}
       </span>
-      <span className='flex min-w-0 flex-1 flex-col'>
-        <span className='flex items-center gap-2 font-semibold'>
+      <span className='flex min-w-0 flex-1 flex-col gap-0.5'>
+        <span className='flex flex-wrap items-center gap-2 font-sans text-sm font-medium tracking-[-0.01em] text-foreground'>
           {row.title}
-          {row.badge ? (
-            <span className='rounded-full bg-background px-2 py-0.5 text-xs font-medium'>{row.badge}</span>
-          ) : null}
+          {row.badge ? <span className='sp-format-badge'>{row.badge}</span> : null}
         </span>
         {row.subtitle ? (
-          <span className={`text-sm text-neutral-500 ${row.compact ? 'truncate' : ''}`}>{row.subtitle}</span>
+          <span className={`font-sans text-xs text-[var(--sp-muted)] ${row.compact ? 'truncate' : ''}`}>
+            {row.subtitle}
+          </span>
         ) : null}
       </span>
       {trailing}
@@ -121,31 +113,13 @@ function Row({
 }
 
 const Check = ({ on }: { on: boolean }) => (
-  <span
-    className={`flex size-6 shrink-0 items-center justify-center rounded-full border-2 [&_svg]:size-3.5 ${on ? 'border-[var(--brand-primary)] bg-[var(--brand-primary)] text-[var(--brand-primary-fg)]' : 'border-neutral-300'}`}
-  >
-    {on ? <CheckMarkIcon small /> : null}
+  <span className={`sp-radio-check${on ? ' sp-radio-check--on' : ''}`}>
+    {on ? <CheckIcon size={12} strokeWidth={2.5} aria-hidden='true' /> : null}
   </span>
 )
 
 const Chevron = () => (
-  <span className='shrink-0 -rotate-90' aria-hidden='true'>
-    <ChevronDownIcon />
-  </span>
-)
-
-const LinesIcon = () => (
-  <svg
-    width='20'
-    height='20'
-    viewBox='0 0 20 20'
-    fill='none'
-    stroke='currentColor'
-    strokeWidth='1.5'
-    strokeLinecap='round'
-  >
-    <path d='M4 6h12M4 10h12M4 14h7' />
-  </svg>
+  <ChevronRight size={16} strokeWidth={1.75} className='shrink-0 text-[var(--sp-muted)]' aria-hidden='true' />
 )
 
 const STEPS: Record<string, number> = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }

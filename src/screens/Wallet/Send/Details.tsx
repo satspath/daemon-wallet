@@ -1,5 +1,7 @@
 import { useContext, useEffect, useRef, useState } from 'react'
+import { ShieldCheck } from 'lucide-react'
 import Button from '../../../components/Button'
+import '../../sections.css'
 import { NavigationContext, Pages } from '../../../providers/navigation'
 import { FlowContext } from '../../../providers/flow'
 import Padded from '../../../components/Padded'
@@ -571,7 +573,7 @@ export default function SendDetails() {
           />
         ) : (
           <Padded>
-            <FlexCol>
+            <FlexCol className='sp-receipt-screen'>
               <div role='status'>
                 <ErrorMessage
                   error={Boolean(operatorError || satspathError || error || notice)}
@@ -579,51 +581,61 @@ export default function SendDetails() {
                 />
               </div>
               {satspath && !satspathError ? (
-                <div
-                  data-testid='satspath-details-evidence'
-                  className='flex flex-col gap-1.5 rounded-lg border border-border p-3 text-xs'
-                >
-                  <span className='font-medium text-foreground'>{t('satspath.verifiedBannerTitle')}</span>
-                  <div className='flex justify-between gap-2'>
-                    <span className='text-muted-foreground'>{t('satspath.railLabel')}</span>
-                    <span>{satspathRailLabel(satspath.rail, t)}</span>
+                <div data-testid='satspath-details-evidence' className='sp-dossier'>
+                  <div className='sp-dossier__head'>
+                    <span className='sp-dossier__title'>
+                      <ShieldCheck
+                        size={15}
+                        strokeWidth={1.75}
+                        className='text-[var(--sp-signal-text)]'
+                        aria-hidden='true'
+                      />
+                      {t('satspath.verifiedBannerTitle')}
+                    </span>
+                    <span className='sp-signal-dot' aria-hidden='true' />
                   </div>
-                  {satspath.receiverPin || satspath.operatorPin ? (
-                    <div className='flex flex-col gap-0.5'>
-                      <span className='text-muted-foreground'>
-                        {satspath.rail === 'ark' ? t('satspath.operatorPinLabel') : t('satspath.receiverPinLabel')}
-                      </span>
-                      <span className='font-mono break-all text-foreground'>
-                        {satspath.receiverPin ?? satspath.operatorPin}
-                      </span>
+                  <dl className='sp-dossier__grid'>
+                    <div className='sp-dossier__row'>
+                      <dt className='sp-dossier__key'>{t('satspath.railLabel')}</dt>
+                      <dd className='sp-dossier__val'>{satspathRailLabel(satspath.rail, t)}</dd>
                     </div>
-                  ) : null}
-                  <div className='flex justify-between gap-2'>
-                    <span className='text-muted-foreground'>{t('satspath.aliasLabel')}</span>
-                    <span className='font-mono break-all text-foreground'>{satspath.displayAlias}</span>
-                  </div>
-                  <div className='flex justify-between gap-2'>
-                    <span className='text-muted-foreground'>{t('satspath.sourceLabel')}</span>
-                    <span className='text-foreground'>
-                      {satspath.proofSource === 'signed_profile'
-                        ? t('satspath.sourceSignedProfile')
-                        : t('satspath.sourceDnssec')}
-                    </span>
-                  </div>
-                  <div className='flex flex-col gap-0.5'>
-                    <span className='text-muted-foreground'>
-                      {satspath.proofSource === 'signed_profile'
-                        ? t('satspath.identityPinLabel')
-                        : t('satspath.dnsNameLabel')}
-                    </span>
-                    <span className='font-mono break-all text-foreground'>{satspath.proofSubject}</span>
-                  </div>
-                  <div className='flex justify-between gap-2'>
-                    <span className='text-muted-foreground'>{t('satspath.expiryLabel')}</span>
-                    <span className='font-mono text-foreground'>
-                      {satspath.expiresAt === null ? t('satspath.noExpiry') : prettyDate(satspath.expiresAt, language)}
-                    </span>
-                  </div>
+                    {satspath.receiverPin || satspath.operatorPin ? (
+                      <div className='sp-dossier__row sp-dossier__row--stack'>
+                        <dt className='sp-dossier__key'>
+                          {satspath.rail === 'ark' ? t('satspath.operatorPinLabel') : t('satspath.receiverPinLabel')}
+                        </dt>
+                        <dd className='sp-dossier__val'>{satspath.receiverPin ?? satspath.operatorPin}</dd>
+                      </div>
+                    ) : null}
+                    <div className='sp-dossier__row sp-dossier__row--stack'>
+                      <dt className='sp-dossier__key'>{t('satspath.aliasLabel')}</dt>
+                      <dd className='sp-dossier__val'>{satspath.displayAlias}</dd>
+                    </div>
+                    <div className='sp-dossier__row'>
+                      <dt className='sp-dossier__key'>{t('satspath.sourceLabel')}</dt>
+                      <dd className='sp-dossier__val'>
+                        {satspath.proofSource === 'signed_profile'
+                          ? t('satspath.sourceSignedProfile')
+                          : t('satspath.sourceDnssec')}
+                      </dd>
+                    </div>
+                    <div className='sp-dossier__row sp-dossier__row--stack'>
+                      <dt className='sp-dossier__key'>
+                        {satspath.proofSource === 'signed_profile'
+                          ? t('satspath.identityPinLabel')
+                          : t('satspath.dnsNameLabel')}
+                      </dt>
+                      <dd className='sp-dossier__val'>{satspath.proofSubject}</dd>
+                    </div>
+                    <div className='sp-dossier__row'>
+                      <dt className='sp-dossier__key'>{t('satspath.expiryLabel')}</dt>
+                      <dd className='sp-dossier__val'>
+                        {satspath.expiresAt === null
+                          ? t('satspath.noExpiry')
+                          : prettyDate(satspath.expiresAt, language)}
+                      </dd>
+                    </div>
+                  </dl>
                 </div>
               ) : null}
               {details && amountDisplay ? (

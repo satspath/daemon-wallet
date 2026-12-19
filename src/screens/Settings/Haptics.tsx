@@ -6,6 +6,7 @@ import Content from '../../components/Content'
 import { ConfigContext } from '../../providers/config'
 import { BackupContext } from '@/providers/backup'
 import { useTranslation } from '../../providers/language'
+import '../sections.css'
 
 export default function Haptics() {
   const { backupAndUpdateConfig } = useContext(BackupContext)
@@ -21,7 +22,7 @@ export default function Haptics() {
       <Header text={t('settings.hapticFeedback')} back />
       <Content>
         <Padded>
-          <div className='settings-page'>
+          <div className='settings-page sp-settings'>
             <section className='settings-section'>
               <p className='settings-section-label'>{t('settings.feedback')}</p>
               <Toggle

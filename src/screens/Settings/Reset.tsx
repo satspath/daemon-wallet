@@ -1,4 +1,5 @@
 import { useContext, useState } from 'react'
+import { AlertTriangle } from 'lucide-react'
 import Button from '../../components/Button'
 import ButtonsOnBottom from '../../components/ButtonsOnBottom'
 import { WalletContext } from '../../providers/wallet'
@@ -9,10 +10,10 @@ import Header from './Header'
 import Text, { TextSecondary } from '../../components/Text'
 import Checkbox from '../../components/Checkbox'
 import { consoleError } from '../../lib/logs'
-import Wallet from '../../icons/Wallet'
 import CenterScreen from '../../components/CenterScreen'
 import FlexCol from '../../components/FlexCol'
 import { useTranslation } from '../../providers/language'
+import '../sections.css'
 
 export default function Reset() {
   const { resetWallet } = useContext(WalletContext)
@@ -47,7 +48,9 @@ export default function Reset() {
         <Padded>
           <ErrorMessage error={Boolean(error)} text={error} />
           <CenterScreen>
-            <Wallet />
+            <span className='sp-icon-frame sp-icon-frame--danger' aria-hidden='true'>
+              <AlertTriangle size={24} strokeWidth={1.6} />
+            </span>
             <Text>{t('settings.didYouBackup')}</Text>
             <TextSecondary>{t('settings.cannotUndo')}</TextSecondary>
           </CenterScreen>

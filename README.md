@@ -18,6 +18,13 @@ Review the verified destination, exact amount and wallet fees before signing. Se
 
 The wallet bundles the pinned [SatsPath SDK](https://github.com/satspath/satspath-sdk) as `@satspath/wasm`. See [Refreshing the dependency](#refreshing-satspathwasm).
 
+## SatsPath alias claim and local public keys
+
+Open **SatsPath** on the dashboard to manage an alias or save public keys. Neither tab displays identifying aliases or keys on the home screen.
+
+- **Claim** sends a same-origin `POST /api/aliases/claim` request with `{ "name": "<label>", "domain": "<window.location.hostname>" }`, `credentials: 'same-origin'`, and `redirect: 'error'`. Host authentication and leases come from an external deployment of the [SatsPath alias-claim SDK](https://github.com/satspath/satspath-sdk/tree/main/sdk/alias-claim). On `localhost`, IP addresses, or non-HTTPS hosts, the panel previews `@daemon.satspath.com` and blocks submission. Claiming does not publish payment routes or move funds, and the alias appears as registered only after a 2xx JSON response echoes the exact alias with `status: "registered"`.
+- **Keys** works independently, including in local preview, for storing a SatsPath identity key plus optional Lightning receiver and Arkade operator keys. Entries must be 33-byte compressed secp256k1 public keys (`02`/`03`, 66 hex characters) validated with `@noble/curves/secp256k1.js`. Never enter private keys, `nsec` values, or recovery phrases. Keys stay in `localStorage` scoped to the current wallet and network, clear on wallet reset, are never sent to `/api/aliases/claim`, and are not autofilled or automatically trusted for payments.
+
 ## Upstream Attribution & License
 
 Daemon Wallet is derived from [Arkade Wallet](https://github.com/arkade-os/wallet) and remains licensed under the [MIT License](./LICENSE) (`Copyright (c) 2025 Ark Labs`).

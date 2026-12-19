@@ -1,11 +1,9 @@
-import React, { useContext } from 'react'
+import { useContext } from 'react'
+import { ArrowLeft } from 'lucide-react'
 import { NavigationContext } from '../providers/navigation'
-import BackIcon from '../icons/Back'
-import Shadow from './Shadow'
-import Text from './Text'
-import FlexRow from './FlexRow'
 import { hapticLight } from '../lib/haptics'
 import { useTranslation } from '../providers/language'
+import { cn } from '@/lib/utils'
 
 interface HeaderProps {
   auxAriaLabel?: string
@@ -22,6 +20,7 @@ export default function Header({ auxAriaLabel, auxFunc, auxText, back, text, aux
   const { goBack } = useContext(NavigationContext)
 
   const testId = 'header-title-' + text.toLowerCase().replace(/\s/g, '-')
+  const hasAux = Boolean(auxText || auxIcon)
 
   const handleBack = back
     ? () => {
@@ -31,28 +30,19 @@ export default function Header({ auxAriaLabel, auxFunc, auxText, back, text, aux
       }
     : undefined
 
-  const SideButton = (text: string) => (
-    <Shadow>
-      <Text color='neutral-800' centered tiny wrap>
-        {text}
-      </Text>
-    </Shadow>
-  )
-
-  const style: React.CSSProperties = {
-    display: 'flex',
-    justifyContent: 'flex-end',
-    minWidth: '4rem',
-    paddingRight: '1rem',
-  }
-
   return (
     <div className='header'>
-      <FlexRow between>
-        <div style={{ minWidth: '4rem', marginLeft: '0.5rem' }}>
+      <div className='sp-header__inner'>
+        <div className='sp-header__left'>
           {handleBack ? (
-            <button type='button' onClick={handleBack} aria-label={t('common.back')} data-testid='header-back-btn'>
-              <BackIcon />
+            <button
+              type='button'
+              className='sp-header__back'
+              onClick={handleBack}
+              aria-label={t('common.back')}
+              data-testid='header-back-btn'
+            >
+              <ArrowLeft size={19} strokeWidth={1.75} aria-hidden='true' />
             </button>
           ) : (
             '\u00A0'
@@ -61,18 +51,29 @@ export default function Header({ auxAriaLabel, auxFunc, auxText, back, text, aux
         <p className='title' data-testid={testId}>
           {text}
         </p>
-        <button type='button' style={style} onClick={auxFunc} aria-label={auxAriaLabel} data-testid='header-aux-btn'>
-          {auxText || auxIcon ? (
-            auxText ? (
-              SideButton(auxText)
+        <div className='sp-header__right'>
+          <button
+            type='button'
+            className={cn('sp-header__aux', !hasAux && 'sp-header__aux--empty')}
+            onClick={auxFunc}
+            aria-label={auxAriaLabel}
+            aria-hidden={!hasAux ? true : undefined}
+            tabIndex={!hasAux ? -1 : undefined}
+            disabled={!hasAux && !auxFunc}
+            data-testid='header-aux-btn'
+          >
+            {hasAux ? (
+              auxText ? (
+                <span className='sp-header__aux-label'>{auxText}</span>
+              ) : (
+                <span className='sp-header__aux-icon'>{auxIcon}</span>
+              )
             ) : (
-              <div style={{ padding: '0.5rem' }}>{auxIcon}</div>
-            )
-          ) : (
-            '\u00A0'
-          )}
-        </button>
-      </FlexRow>
+              '\u00A0'
+            )}
+          </button>
+        </div>
+      </div>
     </div>
   )
 }

@@ -1,5 +1,4 @@
 import Text from './Text'
-import FlexRow from './FlexRow'
 import FlexCol from './FlexCol'
 import { prettyLongText } from '../lib/format'
 import { useState } from 'react'
@@ -45,7 +44,7 @@ export default function Table({ data, variant = 'default' }: { data: TableData; 
 
   return (
     <Focusable id='outer' inactive={focused} onEnter={focusOnFirstRow} ariaLabel={ariaLabel()}>
-      <FlexCol className={isReceipt ? 'table table--receipt' : undefined} gap={isReceipt ? '0' : '0.5rem'}>
+      <FlexCol className={isReceipt ? 'table table--receipt' : 'table sp-table-default'} gap='0'>
         {data.map(([title, value, icon, onClick, extra]) =>
           value == '' || value === undefined || value === null ? null : (
             <Focusable
@@ -75,25 +74,23 @@ export default function Table({ data, variant = 'default' }: { data: TableData; 
                   </div>
                 </div>
               ) : (
-                <FlexRow between>
-                  <FlexRow color='neutral-500'>
+                <div className='sp-table-default__row'>
+                  <div className='sp-table-default__key'>
                     {icon}
-                    <Text small thin>
-                      {title}
-                    </Text>
-                  </FlexRow>
-                  <FlexRow end gap='0.25rem'>
+                    <span>{title}</span>
+                  </div>
+                  <div className='sp-table-default__value'>
                     {extra}
                     {onClick ? (
-                      <span className='tappable' onClick={onClick} style={{ color: 'var(--neutral-500)' }}>
+                      <span className='tappable' onClick={onClick} style={{ color: 'var(--sp-muted)' }}>
                         <ExternalLinkIcon small />
                       </span>
                     ) : null}
-                    <Text color='dark' copy={value} small bold testId={title}>
+                    <Text color='fg' copy={value} small bold testId={title}>
                       {prettyLongText(value, onClick ? 8 : undefined)}
                     </Text>
-                  </FlexRow>
-                </FlexRow>
+                  </div>
+                </div>
               )}
             </Focusable>
           ),

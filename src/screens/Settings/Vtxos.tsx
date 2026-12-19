@@ -1,4 +1,5 @@
 import { ReactNode, useContext, useEffect, useState } from 'react'
+import { ExternalLink, Loader2 } from 'lucide-react'
 import Button from '../../components/Button'
 import ButtonsOnBottom from '../../components/ButtonsOnBottom'
 import Padded from '../../components/Padded'
@@ -14,7 +15,6 @@ import { ConfigContext } from '../../providers/config'
 import { extractError } from '../../lib/error'
 import ErrorMessage from '../../components/Error'
 import Info from '../../components/Info'
-import LoadingIcon from '../../icons/Loading'
 import { OperatorContext } from '../../providers/operator'
 import Reminder from '../../components/Reminder'
 import { operatorErrorText, getInputsToSettle, settleVtxos } from '../../lib/operator'
@@ -35,8 +35,8 @@ import * as Sentry from '@sentry/react'
 import Grid from '../../components/Grid'
 import { prettyAssetAmount } from '../../lib/assets'
 import { getAssetURL, getOffchainTxURL, getTxIdURL } from '../../lib/explorers'
-import ExternalLinkIcon from '../../icons/ExternalLink'
 import { useTranslation } from '../../providers/language'
+import '../sections.css'
 
 export default function Vtxos() {
   const { operatorInfo, calcBestMarketHour } = useContext(OperatorContext)
@@ -181,55 +181,26 @@ export default function Vtxos() {
     }
   }
 
-  const Box = ({ children }: { children: ReactNode }) => {
-    const style: React.CSSProperties = {
-      backgroundColor: 'var(--neutral-100)',
-      border: '1px solid var(--neutral-200)',
-      borderRadius: '0.25rem',
-      padding: '10px',
-      width: '100%',
-    }
-    return (
-      <div style={style}>
-        <FlexRow between>{children}</FlexRow>
-      </div>
-    )
-  }
+  const Box = ({ children }: { children: ReactNode }) => (
+    <div className='sp-ledger-card'>
+      <FlexRow between>{children}</FlexRow>
+    </div>
+  )
 
   const Tags = {
-    settled: (
-      <Text color='green' smaller>
-        {t('vtxos.settled')}
-      </Text>
-    ),
-    subdust: (
-      <Text color='orange' smaller>
-        {t('vtxos.subdust')}
-      </Text>
-    ),
-    recoverable: (
-      <Text color='orange' smaller>
-        {t('vtxos.swept')}
-      </Text>
-    ),
-    unconfirmed: (
-      <Text color='orange' smaller>
-        {t('vtxos.unconfirmed')}
-      </Text>
-    ),
-    expiring: (
-      <Text color='red' smaller>
-        {t('vtxos.expiringSoon')}
-      </Text>
-    ),
+    settled: <span className='sp-status-tag sp-status-tag--green'>{t('vtxos.settled')}</span>,
+    subdust: <span className='sp-status-tag sp-status-tag--warn'>{t('vtxos.subdust')}</span>,
+    recoverable: <span className='sp-status-tag sp-status-tag--warn'>{t('vtxos.swept')}</span>,
+    unconfirmed: <span className='sp-status-tag sp-status-tag--warn'>{t('vtxos.unconfirmed')}</span>,
+    expiring: <span className='sp-status-tag sp-status-tag--danger'>{t('vtxos.expiringSoon')}</span>,
   }
 
   const ExplorerLinkIcon = ({ url }: { url: string }) => (
     <span
       onClick={() => window.open(url, '_blank', 'noreferrer')}
-      style={{ cursor: 'pointer', color: 'var(--neutral-500)' }}
+      style={{ cursor: 'pointer', color: 'var(--sp-muted)', display: 'inline-flex' }}
     >
-      <ExternalLinkIcon small />
+      <ExternalLink size={13} strokeWidth={1.75} aria-hidden='true' />
     </span>
   )
 
@@ -248,36 +219,25 @@ export default function Vtxos() {
     tags: React.ReactNode
     txid: string
   }) => {
-    const style: React.CSSProperties = {
-      backgroundColor: 'var(--neutral-100)',
-      border: '1px solid var(--neutral-200)',
-      borderRadius: '0.25rem',
-      padding: '10px',
-      width: '100%',
-    }
     const txUrl = onchain ? getTxIdURL(txid, wallet) : getOffchainTxURL(txid, wallet)
     return (
-      <div style={style}>
+      <div className='sp-ledger-card'>
         <FlexCol gap='0.5rem'>
           <Grid>
-            <FlexRow gap='0.25rem'>
-              <Text>{amount}</Text>
+            <FlexRow gap='0.375rem'>
+              <span className='sp-mono-data text-sm font-medium text-foreground'>{amount}</span>
               {txUrl ? <ExplorerLinkIcon url={txUrl} /> : null}
             </FlexRow>
             <div>{tags}</div>
-            <div>
-              <Text right>{expiry}</Text>
-            </div>
+            <div className='text-right font-mono text-xs text-[var(--sp-muted)]'>{expiry}</div>
           </Grid>
           {assets && assets.length > 0 ? (
-            <FlexCol gap='0.5rem'>
+            <FlexCol gap='0.375rem' className='border-t border-[var(--sp-rule)] pt-2'>
               {assets?.map((a) => {
                 const url = getAssetURL(a.assetId, wallet)
                 return (
-                  <FlexRow key={a.assetId} gap='0.25rem'>
-                    <Text color='neutral-500' smaller>
-                      {a.text}
-                    </Text>
+                  <FlexRow key={a.assetId} gap='0.375rem'>
+                    <span className='sp-mono-data text-xs text-[var(--sp-muted)]'>{a.text}</span>
                     {url ? <ExplorerLinkIcon url={url} /> : null}
                   </FlexRow>
                 )
@@ -350,33 +310,33 @@ export default function Vtxos() {
       />
       <Content>
         <Padded>
-          <FlexCol className='scroll-fade'>
+          <FlexCol className='scroll-fade settings-page sp-settings' gap='1.25rem'>
             <ErrorMessage error={Boolean(error)} text={error} />
             {rollingover ? (
-              <Info color='brand-red-text' icon={<LoadingIcon small />} title={t('vtxos.renewing')}>
+              <Info
+                color='brand-red-text'
+                icon={<Loader2 size={16} strokeWidth={1.75} className='animate-spin motion-reduce:animate-none' />}
+                title={t('vtxos.renewing')}
+              >
                 <Text wrap>{t('loading.renewing')}</Text>
               </Info>
             ) : null}
             {listableVtxos.length + allUtxos.length === 0 ? (
               <EmptyCoinsList />
             ) : showList ? (
-              <FlexCol gap='2rem'>
+              <FlexCol gap='1.5rem'>
                 {success ? <WarningBox green text={t('vtxos.coinsRenewed')} /> : null}
                 {listableVtxos.length > 0 ? (
-                  <FlexCol gap='0.5rem'>
-                    <Text capitalize color='neutral-500' smaller>
-                      {t('vtxos.coinsWithAmount')}
-                    </Text>
+                  <FlexCol gap='0.625rem'>
+                    <p className='sp-eyebrow'>{t('vtxos.coinsWithAmount')}</p>
                     {listableVtxos.map((v: ExtendedVirtualCoin) => (
                       <VtxoLine key={v.txid} vtxo={v} />
                     ))}
                   </FlexCol>
                 ) : null}
                 {!hideUtxos && allUtxos.length > 0 ? (
-                  <FlexCol gap='0.5rem'>
-                    <Text capitalize color='neutral-500' smaller>
-                      {t('vtxos.boardingUtxos')}
-                    </Text>
+                  <FlexCol gap='0.625rem'>
+                    <p className='sp-eyebrow'>{t('vtxos.boardingUtxos')}</p>
                     {allUtxos.map((u: ExtendedCoin) => (
                       <UtxoLine key={u.txid} utxo={u} />
                     ))}
@@ -385,17 +345,19 @@ export default function Vtxos() {
               </FlexCol>
             ) : (
               <>
-                <FlexCol gap='0.5rem' margin='0 0 1rem 0'>
-                  <Text capitalize color='neutral-500' smaller>
-                    {t('vtxos.nextRenewal')}
-                  </Text>
+                <FlexCol gap='0.625rem'>
+                  <p className='sp-eyebrow'>{t('vtxos.nextRenewal')}</p>
                   <Box>
-                    <Text>{prettyDate(wallet.nextRollover, language)}</Text>
-                    <Text>{localizedAgo(wallet.nextRollover, t)}</Text>
+                    <span className='font-sans text-sm font-medium text-foreground'>
+                      {prettyDate(wallet.nextRollover, language)}
+                    </span>
+                    <span className='sp-mono-data text-xs text-[var(--sp-muted)]'>
+                      {localizedAgo(wallet.nextRollover, t)}
+                    </span>
                   </Box>
                   {success ? <WarningBox green text={t('vtxos.coinsRenewed')} /> : null}
                 </FlexCol>
-                <FlexCol gap='0.5rem' margin='2rem 0 0 0'>
+                <FlexCol gap='0.5rem' className='border-t border-[var(--sp-rule)] pt-4'>
                   <TextSecondary>
                     {t('vtxos.firstExpiration', { time: localizedAgo(wallet.nextRollover, t) })}
                   </TextSecondary>

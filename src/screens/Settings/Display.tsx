@@ -1,14 +1,15 @@
 import { useContext } from 'react'
+import { ChevronRight } from 'lucide-react'
 import { ConfigContext } from '../../providers/config'
 import Content from '../../components/Content'
 import Padded from '../../components/Padded'
 import Header from './Header'
 import FlexCol from '../../components/FlexCol'
-import ArrowIcon from '../../icons/Arrow'
 import { SettingsOptions, Themes } from '../../lib/types'
 import { OptionsContext } from '../../providers/options'
 import { hapticSubtle } from '../../lib/haptics'
 import { getSettingsOptionLabel, useLanguage, useTranslation } from '../../providers/language'
+import '../sections.css'
 
 export default function Display() {
   const { config, systemTheme } = useContext(ConfigContext)
@@ -29,7 +30,7 @@ export default function Display() {
       <span className='settings-row__side'>
         <span>{value}</span>
         <span className='settings-row__chevron' aria-hidden='true'>
-          <ArrowIcon />
+          <ChevronRight size={16} strokeWidth={1.75} />
         </span>
       </span>
     </button>
@@ -40,7 +41,7 @@ export default function Display() {
       <Header text={t('settings.display')} back />
       <Content>
         <Padded>
-          <FlexCol gap='1rem' className='settings-page'>
+          <FlexCol gap='1rem' className='settings-page sp-settings'>
             <section className='settings-section'>
               <p className='settings-section-label'>{t('settings.preferences')}</p>
               <div className='settings-row-group'>

@@ -8,6 +8,7 @@ import { BackupContext } from '@/providers/backup'
 import Header from './Header'
 import { consoleError } from '@/lib/logs'
 import { useTranslation } from '../../providers/language'
+import '../sections.css'
 
 export default function Theme() {
   const { backupConfig } = useContext(BackupContext)
@@ -57,7 +58,7 @@ export default function Theme() {
       <Header text={t('settings.theme')} back />
       <Content>
         <Padded>
-          <div className='settings-page'>
+          <div className='settings-page sp-settings'>
             <section className='settings-section'>
               <p className='settings-section-label'>{t('settings.appearance')}</p>
               <div

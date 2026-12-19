@@ -12,6 +12,7 @@ import ErrorMessage from '../../components/Error'
 import BrandMark from '../../components/BrandMark'
 import { ConfigContext } from '@/providers/config'
 import { useTranslation } from '../../providers/language'
+import '../sections.css'
 
 export default function About() {
   const { operatorInfo } = useContext(OperatorContext)
@@ -42,17 +43,18 @@ export default function About() {
       <Header text={t('settings.about')} back />
       <Content>
         <Padded>
-          <FlexCol gap='1.25rem'>
-            <div className='flex items-center gap-3.5 rounded-2xl border border-neutral-100 bg-bg p-4'>
-              <BrandMark size={40} variant='auto' alt='Daemon Wallet' />
-              <div className='min-w-0'>
-                <p className='font-sans text-base font-medium leading-tight tracking-[-0.01em] text-fg'>
-                  Daemon Wallet
-                </p>
-                <p className='mt-0.5 font-mono text-[11px] tracking-[0.1em] uppercase text-neutral-500'>SatsPath</p>
-                <p className='mt-1 text-xs leading-snug text-neutral-600 dark:text-neutral-400'>
-                  Built on the Arkade protocol.
-                </p>
+          <FlexCol gap='1.5rem' className='settings-page sp-settings'>
+            <div className='sp-colophon'>
+              <BrandMark size={44} variant='auto' alt='Daemon Wallet' />
+              <div className='min-w-0 flex-1'>
+                <div className='flex items-center gap-2'>
+                  <p className='font-sans text-lg font-semibold leading-tight tracking-[-0.02em] text-fg'>
+                    Daemon Wallet
+                  </p>
+                  <span className='sp-signal-dot' aria-hidden='true' />
+                </div>
+                <p className='sp-eyebrow mt-1'>SatsPath</p>
+                <p className='mt-1.5 text-xs leading-snug text-[var(--sp-muted)]'>Built on the Arkade protocol.</p>
               </div>
             </div>
             <ErrorMessage

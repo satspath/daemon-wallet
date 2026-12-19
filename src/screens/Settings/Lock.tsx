@@ -1,4 +1,5 @@
 import { useContext, useEffect, useState } from 'react'
+import { Lock as LockGlyph } from 'lucide-react'
 import Button from '../../components/Button'
 import ButtonsOnBottom from '../../components/ButtonsOnBottom'
 import { WalletContext } from '../../providers/wallet'
@@ -11,11 +12,11 @@ import Header from './Header'
 import Text, { TextSecondary } from '../../components/Text'
 import CenterScreen from '../../components/CenterScreen'
 import { consoleError } from '../../lib/logs'
-import LockIcon from '../../icons/Lock'
 import { noUserDefinedPassword } from '../../lib/privateKey'
 import { OptionsContext } from '../../providers/options'
 import { SettingsOptions } from '../../lib/types'
 import { useTranslation } from '../../providers/language'
+import '../sections.css'
 
 export default function Lock() {
   const { setOption } = useContext(OptionsContext)
@@ -50,7 +51,9 @@ export default function Lock() {
         <Padded>
           <ErrorMessage error={Boolean(error)} text={error} />
           <CenterScreen>
-            <LockIcon big />
+            <span className='sp-icon-frame' aria-hidden='true'>
+              <LockGlyph size={24} strokeWidth={1.6} />
+            </span>
             <Text centered>{noPassword ? t('settings.noPasswordDefined') : t('settings.lockYourWallet')}</Text>
             <TextSecondary centered>
               {noPassword ? t('settings.setPasswordToLock') : t('settings.lockExplanation')}

@@ -1,0 +1,1626 @@
+/*
+ * SatsPath "En registro" scoped surface stylesheet.
+ * Applies exclusively to Wallet home/dashboard, Unlock, Init screens, and SignalField.
+ * Color system: Tinta #050506, Smoked glass #17191C, Engraved silver #A7A9A7,
+ * Marfil #EEEAE2, Señal #FF273F (point/path/active only), #A9162A (text on ivory).
+ */
+
+/* -------------------------------------------------------------------------- */
+/* Scoped surface tokens                                                      */
+/* -------------------------------------------------------------------------- */
+
+.dw-home-content,
+.dw-init-surface,
+.dw-init-sub-surface,
+.dw-unlock-shell {
+  --dw-ink: #050506;
+  --dw-smoke: #17191c;
+  --dw-silver: #a7a9a7;
+  --dw-ivory: #eeeae2;
+  --dw-signal: #ff273f;
+  --dw-signal-text: #a9162a;
+
+  /* Light mode (Marfil ground) */
+  --dw-plate-bg: #050506;
+  --dw-plate-rim: rgb(5 5 6 / 0.16);
+  --dw-plate-inner-rim: rgb(238 234 226 / 0.09);
+  --dw-plate-shadow: 0 1px 0 rgb(255 255 255 / 0.5), 0 14px 30px -20px rgb(5 5 6 / 0.55);
+
+  --dw-strip-bg: #f6f3ec;
+  --dw-strip-hover: #ece7dc;
+  --dw-strip-fg: #050506;
+  --dw-strip-icon: #050506;
+  --dw-strip-rule: rgb(5 5 6 / 0.13);
+  --dw-strip-active-bar: #a9162a;
+
+  --dw-surface: #f7f4ee;
+  --dw-surface-hover: #efebe1;
+  --dw-rule: rgb(5 5 6 / 0.12);
+  --dw-rule-strong: rgb(5 5 6 / 0.22);
+  --dw-muted: #585b58;
+  --dw-action-text: #a9162a;
+  --dw-focus: #a9162a;
+}
+
+html.palette-dark .dw-home-content,
+html.palette-dark .dw-init-surface,
+html.palette-dark .dw-init-sub-surface,
+html.palette-dark .dw-unlock-shell {
+  /* Dark mode (Tinta ground with elevated smoked glass plates) */
+  --dw-plate-bg: #0d0f12;
+  --dw-plate-rim: rgb(238 234 226 / 0.16);
+  --dw-plate-inner-rim: rgb(238 234 226 / 0.07);
+  --dw-plate-shadow: 0 18px 40px -24px rgb(0 0 0 / 0.85);
+
+  --dw-strip-bg: #17191c;
+  --dw-strip-hover: #1f2226;
+  --dw-strip-fg: #eeeae2;
+  --dw-strip-icon: #eeeae2;
+  --dw-strip-rule: rgb(238 234 226 / 0.12);
+  --dw-strip-active-bar: #ff273f;
+
+  --dw-surface: #111316;
+  --dw-surface-hover: #17191c;
+  --dw-rule: rgb(238 234 226 / 0.11);
+  --dw-rule-strong: rgb(238 234 226 / 0.2);
+  --dw-muted: #a7a9a7;
+  --dw-action-text: #eeeae2;
+  --dw-focus: #ff273f;
+}
+
+/* -------------------------------------------------------------------------- */
+/* SignalField — parametric optical engraving                                 */
+/* -------------------------------------------------------------------------- */
+
+.sf-root {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+  user-select: none;
+  overflow: hidden;
+}
+
+.sf-root--hero {
+  right: 0;
+  left: 0;
+}
+
+.sf-signal-halo {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: sf-signal-breathe 3.8s ease-in-out infinite;
+}
+
+.sf-signal-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: sf-ring-pulse 3.8s ease-in-out infinite;
+}
+
+@keyframes sf-signal-breathe {
+  0%,
+  100% {
+    opacity: 0.72;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.1);
+  }
+}
+
+@keyframes sf-ring-pulse {
+  0%,
+  100% {
+    opacity: 0.34;
+    transform: scale(0.94);
+  }
+  50% {
+    opacity: 0.68;
+    transform: scale(1.16);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sf-signal-halo,
+  .sf-signal-ring {
+    animation: none;
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Mobile compact header                                                      */
+/* -------------------------------------------------------------------------- */
+
+.home-header.dw-home-header {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  margin-inline: -1rem;
+  background-color: var(--bg);
+  border-bottom: 1px solid transparent;
+  transition: border-color 180ms ease;
+}
+
+.home-header.dw-home-header::after {
+  display: none;
+}
+
+.wallet-home-content--scrolled .home-header.dw-home-header {
+  border-bottom-color: var(--dw-rule);
+}
+
+.dw-home-header__bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  height: 3.75rem;
+  padding-inline: 0.875rem;
+  background-color: inherit;
+}
+
+.dw-home-header__brand {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  flex-shrink: 1;
+}
+
+.dw-home-header__mark {
+  display: flex;
+  width: 44px;
+  height: 44px;
+  margin-left: -6px;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.dw-home-header__wordmark {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+  transition: opacity 160ms ease;
+}
+
+.dw-home-header__name {
+  font-family: var(--font-family-sans);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.025em;
+  color: var(--fg);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dw-home-header__sub {
+  font-family: var(--font-family-mono);
+  font-size: 0.625rem;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--dw-muted);
+  white-space: nowrap;
+}
+
+.dw-home-header__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.125rem;
+  flex-shrink: 0;
+}
+
+.dw-home-header__icon-btn {
+  display: inline-flex;
+  width: 44px;
+  height: 44px;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--fg);
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.dw-home-header__icon-btn:active {
+  transform: scale(0.95);
+}
+
+.dw-home-header__icon-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.dw-home-header__icon-btn:focus-visible {
+  outline: 2px solid var(--dw-focus);
+  outline-offset: -2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .dw-home-header__icon-btn:not(:disabled):hover {
+    background: var(--dw-surface-hover);
+  }
+}
+
+.dw-home-header__sticky-balance {
+  position: absolute;
+  inset-block: 0;
+  left: 3.5rem;
+  right: 0.875rem;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  pointer-events: none;
+}
+
+.dw-home-header__sticky-inner {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 0.25rem;
+  max-width: 100%;
+  min-width: 0;
+  font-family: var(--font-family-sans);
+  font-size: clamp(0.8125rem, 3.8vw, 1rem);
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.025em;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--fg);
+}
+
+.dw-home-header__sticky-amount {
+  min-width: 0;
+}
+
+.dw-home-header__sticky-amount .privacy-amount__value {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.dw-home-header__sticky-unit {
+  flex-shrink: 0;
+  font-family: var(--font-family-mono);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  color: var(--dw-muted);
+  letter-spacing: 0.04em;
+}
+
+@media (min-width: 64rem) {
+  .home-header.dw-home-header {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-header.dw-home-header,
+  .dw-home-header__wordmark,
+  .dw-home-header__icon-btn {
+    transition: none;
+  }
+
+  .dw-home-header__icon-btn:active {
+    transform: none;
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Home page shell & 6-column optical grid                                    */
+/* -------------------------------------------------------------------------- */
+
+.wallet-home-content.dw-home-content > .content-shell {
+  height: auto;
+  min-height: 100%;
+  padding-top: 0;
+}
+
+.wallet-home-content.dw-home-content > .content-shell > div.dw-home-padded {
+  width: 100%;
+  max-width: 60rem;
+  min-height: auto;
+  margin-inline: auto;
+  padding: 0 1rem calc(3.5rem + env(safe-area-inset-bottom, 0px)) !important;
+}
+
+.dw-home-stack.home-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  width: 100%;
+  padding-top: 0.5rem;
+}
+
+.dw-hero-zone {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  width: 100%;
+}
+
+/* Unified chassis locking the dark ink plate and contrasting action strip */
+.dw-hero-chassis {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 16px;
+  border: 1px solid var(--dw-plate-rim);
+  background: var(--dw-plate-bg);
+  box-shadow: var(--dw-plate-shadow);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Portfolio Hero Plate                                                       */
+/* -------------------------------------------------------------------------- */
+
+.dw-hero-plate {
+  position: relative;
+  width: 100%;
+  min-height: 11.75rem;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  background: var(--dw-plate-bg);
+  box-shadow: inset 0 1px 0 var(--dw-plate-inner-rim);
+  color: var(--dw-ivory);
+}
+
+.dw-hero-plate__art {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* Readability scrim: deep plate ink on left, completely open across right */
+.dw-hero-plate__scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    var(--dw-plate-bg) 0%,
+    color-mix(in srgb, var(--dw-plate-bg) 93%, transparent) 28%,
+    color-mix(in srgb, var(--dw-plate-bg) 52%, transparent) 54%,
+    transparent 76%
+  );
+}
+
+.dw-hero-plate__content {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  width: 100%;
+  padding: 1.5rem 1.25rem;
+  gap: 0.625rem;
+}
+
+.dw-hero-plate__meta {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 1.75rem;
+}
+
+.dw-hero-plate__eyebrow {
+  font-family: var(--font-family-mono);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--dw-silver);
+}
+
+.dw-hero-plate__privacy-btn {
+  display: inline-flex;
+  width: 28px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  border: 1px solid rgb(238 234 226 / 0.18);
+  border-radius: 7px;
+  background: rgb(23 25 28 / 0.72);
+  color: var(--dw-ivory);
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    border-color 150ms ease,
+    background-color 150ms ease,
+    color 150ms ease,
+    transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+/* Expanded invisible 44px touch target without cluttering visual grid */
+.dw-hero-plate__privacy-btn::after {
+  content: '';
+  position: absolute;
+  inset: -8px;
+}
+
+.dw-hero-plate__privacy-btn:active {
+  transform: scale(0.94);
+}
+
+.dw-hero-plate__privacy-btn:focus-visible {
+  outline: 2px solid var(--dw-signal);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .dw-hero-plate__privacy-btn:hover {
+    border-color: rgb(238 234 226 / 0.42);
+    background: rgb(238 234 226 / 0.1);
+  }
+}
+
+.dw-hero-plate__sync {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-family: var(--font-family-mono);
+  font-size: 0.6875rem;
+  letter-spacing: 0.06em;
+  color: var(--dw-silver);
+}
+
+.dw-hero-plate__sync-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--dw-signal);
+  animation: dw-dot-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes dw-dot-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.dw-hero-balance {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  max-width: 100%;
+  gap: 0.375rem;
+  transform-origin: left top;
+}
+
+.dw-hero-balance__primary {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.375rem 0.5rem;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.dw-hero-balance__amount {
+  min-width: 0;
+  max-width: 100%;
+  font-family: var(--font-family-sans);
+  font-size: clamp(2rem, 8.8vw, 3.625rem);
+  font-weight: 600;
+  line-height: 1.02;
+  letter-spacing: -0.04em;
+  color: var(--dw-ivory);
+  font-variant-numeric: tabular-nums;
+}
+
+.dw-hero-balance__amount--md {
+  font-size: clamp(1.625rem, 6.8vw, 2.875rem);
+}
+
+.dw-hero-balance__amount--lg {
+  font-size: clamp(1.375rem, 5.2vw, 2.25rem);
+}
+
+.dw-hero-balance__amount--xl {
+  font-size: clamp(1.1875rem, 4.4vw, 1.875rem);
+}
+
+.dw-hero-balance__amount .privacy-amount__value,
+.dw-hero-balance__secondary .privacy-amount__value {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.dw-hero-balance__unit {
+  font-family: var(--font-family-mono);
+  font-size: clamp(0.875rem, 2.4vw, 1.1875rem);
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  color: var(--dw-silver);
+}
+
+.dw-hero-balance__secondary {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  max-width: 100%;
+  min-width: 0;
+  gap: 0.3rem;
+  font-family: var(--font-family-mono);
+  font-size: 0.8125rem;
+  font-weight: 400;
+  line-height: 1.25;
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
+  color: var(--dw-silver);
+}
+
+.dw-hero-balance__skeleton-wrap {
+  display: inline-flex;
+  align-items: center;
+  min-height: clamp(2rem, 7vw, 3rem);
+}
+
+.dw-hero-balance__skeleton {
+  display: inline-block;
+  width: 10.5rem;
+  height: clamp(1.875rem, 7vw, 3rem);
+  border-radius: 8px;
+  background: rgb(238 234 226 / 0.1);
+}
+
+@media (min-width: 40rem) {
+  .dw-hero-plate {
+    min-height: 14.25rem;
+  }
+
+  .dw-hero-plate__content {
+    padding: 2.25rem 2.25rem 2rem;
+    gap: 0.75rem;
+  }
+
+  .dw-hero-plate__scrim {
+    background: linear-gradient(
+      90deg,
+      var(--dw-plate-bg) 0%,
+      color-mix(in srgb, var(--dw-plate-bg) 96%, transparent) 30%,
+      color-mix(in srgb, var(--dw-plate-bg) 56%, transparent) 48%,
+      transparent 70%
+    );
+  }
+}
+
+@media (min-width: 64rem) {
+  .dw-hero-plate {
+    min-height: 15.75rem;
+  }
+
+  .dw-hero-plate__content {
+    padding: 2.5rem 2.5rem 2.25rem;
+  }
+
+  .dw-hero-balance__secondary {
+    font-size: 0.875rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dw-hero-plate__privacy-btn,
+  .dw-hero-plate__sync-dot {
+    animation: none;
+    transition: none;
+  }
+
+  .dw-hero-plate__privacy-btn:active {
+    transform: none;
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Integrated contrasting action strip                                        */
+/* -------------------------------------------------------------------------- */
+
+.dw-action-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  width: 100%;
+  background: var(--dw-strip-bg);
+  border-top: 1px solid var(--dw-strip-rule);
+}
+
+.dw-action-strip__btn {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  min-width: 0;
+  min-height: 4.25rem;
+  padding: 0.625rem 0.25rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--dw-strip-fg);
+  font-family: var(--font-family-sans);
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.dw-action-strip__btn + .dw-action-strip__btn {
+  border-left: 1px solid var(--dw-strip-rule);
+}
+
+.dw-action-strip__btn::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  background: var(--dw-strip-active-bar);
+  transform: scaleX(0);
+  transform-origin: center;
+  transition: transform 180ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.dw-action-strip__btn:active:not(:disabled) {
+  background: var(--dw-strip-hover);
+  transform: scale(0.985);
+}
+
+.dw-action-strip__btn:active:not(:disabled)::after {
+  transform: scaleX(1);
+}
+
+.dw-action-strip__btn:disabled,
+.dw-action-strip__btn--disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.dw-action-strip__btn:focus-visible {
+  outline: 2px solid var(--dw-focus);
+  outline-offset: -2px;
+  z-index: 1;
+}
+
+.dw-action-strip__icon {
+  display: inline-flex;
+  width: 1.25rem;
+  height: 1.25rem;
+  align-items: center;
+  justify-content: center;
+  color: var(--dw-strip-icon);
+  flex-shrink: 0;
+}
+
+.dw-action-strip__label {
+  font-family: var(--font-family-sans);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  color: var(--dw-strip-fg);
+  max-width: 100%;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .dw-action-strip__btn:not(:disabled):hover {
+    background: var(--dw-strip-hover);
+  }
+
+  .dw-action-strip__btn:not(:disabled):hover::after {
+    transform: scaleX(1);
+  }
+}
+
+@media (min-width: 40rem) {
+  .dw-action-strip__btn {
+    flex-direction: row;
+    gap: 0.625rem;
+    min-height: 3.75rem;
+    padding: 0.5rem 0.75rem;
+  }
+
+  .dw-action-strip__label {
+    font-size: 0.875rem;
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    text-align: left;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dw-action-strip__btn,
+  .dw-action-strip__btn::after {
+    transition: none;
+  }
+
+  .dw-action-strip__btn:active:not(:disabled) {
+    transform: none;
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Two-column optical dashboard grid                                          */
+/* DOM follows mobile reading order: Alias -> Assets -> Activity -> Extras    */
+/* Desktop 6-column split: [Assets, Extras] (cols 1-3) | [Alias, Activity]    */
+/* -------------------------------------------------------------------------- */
+
+.dw-dashboard-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 1.75rem;
+  width: 100%;
+}
+
+.dw-slot {
+  min-width: 0;
+}
+
+@media (min-width: 64rem) {
+  .wallet-home-content.dw-home-content > .content-shell > div.dw-home-padded {
+    padding: 1.5rem 1.25rem 4rem !important;
+  }
+
+  .dw-home-stack.home-stack {
+    gap: 1.75rem;
+    padding-top: 0;
+  }
+
+  .dw-dashboard-grid {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-auto-rows: min-content;
+    column-gap: 2rem;
+    row-gap: 2rem;
+    align-items: start;
+  }
+
+  .dw-slot--assets {
+    grid-column: 1 / span 3;
+    grid-row: 1;
+  }
+
+  .dw-slot--extras {
+    grid-column: 1 / span 3;
+    grid-row: 2;
+  }
+
+  .dw-slot--alias {
+    grid-column: 4 / span 3;
+    grid-row: 1;
+  }
+
+  .dw-slot--activity {
+    grid-column: 4 / span 3;
+    grid-row: 2;
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Titled ruled dashboard sections & ledger surfaces                          */
+/* -------------------------------------------------------------------------- */
+
+.dw-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  width: 100%;
+  min-width: 0;
+}
+
+.dw-section__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--dw-rule-strong);
+}
+
+.dw-section__title {
+  margin: 0;
+  font-family: var(--font-family-mono);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--dw-muted);
+}
+
+.dw-section__count {
+  font-family: var(--font-family-mono);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+  color: var(--dw-muted);
+}
+
+.dw-section__action {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.25rem 0;
+  margin: -0.25rem 0;
+  min-height: 1.75rem;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--dw-action-text);
+  font-family: var(--font-family-mono);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    color 140ms ease,
+    transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.dw-section__action:focus-visible {
+  outline: 2px solid var(--dw-focus);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  html.palette-dark .dw-section__action:hover {
+    color: var(--dw-signal);
+  }
+
+  html:not(.palette-dark) .dw-section__action:hover {
+    color: var(--dw-ink);
+  }
+}
+
+/* Flat hairline-ruled ledger container shared by Assets, Activity, and Extras */
+.dw-ledger {
+  width: 100%;
+  overflow: hidden;
+  border-radius: 12px;
+  border: 1px solid var(--dw-rule);
+  background: var(--dw-surface);
+}
+
+.dw-ledger--activity {
+  padding-inline: 1rem;
+}
+
+.dw-ledger--empty {
+  padding: 1.75rem 1.25rem;
+}
+
+.dw-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  min-height: 7.5rem;
+  text-align: center;
+}
+
+.dw-empty-state__icon {
+  display: inline-flex;
+  width: 2.375rem;
+  height: 2.375rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  border: 1px solid var(--dw-rule-strong);
+  background: var(--bg);
+  color: var(--dw-muted);
+}
+
+.dw-empty-state__copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  max-width: 16rem;
+}
+
+.dw-empty-state__title {
+  margin: 0;
+  font-family: var(--font-family-sans);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+  color: var(--fg);
+}
+
+.dw-empty-state__description {
+  margin: 0;
+  font-family: var(--font-family-sans);
+  font-size: 0.8125rem;
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--dw-muted);
+}
+
+/* Refine AssetCard rows cleanly inside our scoped ledger */
+.dw-home-content .dw-ledger .asset-card {
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  min-height: 4.25rem;
+  padding: 0.875rem 1rem;
+  transition: background-color 140ms ease;
+}
+
+.dw-home-content .dw-ledger .asset-card + .asset-card {
+  border-top: 1px solid var(--dw-rule);
+}
+
+.dw-home-content .dw-ledger .asset-card__name {
+  font-family: var(--font-family-sans);
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  color: var(--fg);
+}
+
+.dw-home-content .dw-ledger .asset-card__balance {
+  font-family: var(--font-family-mono);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--dw-muted);
+}
+
+.dw-home-content .dw-ledger .asset-card__value {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 52%;
+  font-family: var(--font-family-mono);
+  font-size: 0.875rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg);
+}
+
+.dw-home-content .dw-ledger .asset-card__balance .privacy-amount__value,
+.dw-home-content .dw-ledger .asset-card__value .privacy-amount__value {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.dw-home-content .dw-ledger .asset-card--interactive:active {
+  transform: none;
+  background: var(--dw-surface-hover);
+}
+
+.dw-home-content .dw-ledger .asset-card--interactive:focus-visible {
+  outline: 2px solid var(--dw-focus);
+  outline-offset: -2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .dw-home-content .dw-ledger .asset-card--interactive:hover {
+    background: var(--dw-surface-hover);
+    box-shadow: none;
+  }
+}
+
+/* Refine static activity list rows cleanly inside ledger */
+.dw-home-content .dw-ledger--activity .activity-list--compact {
+  margin-top: 0;
+}
+
+.dw-home-content .dw-ledger--activity .activity-row--static {
+  min-height: 4.25rem;
+  padding: 0.75rem 0;
+}
+
+.dw-home-content .dw-ledger--activity .activity-row__kind {
+  font-family: var(--font-family-sans);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+.dw-home-content .dw-ledger--activity .activity-row__meta {
+  font-family: var(--font-family-mono);
+  font-size: 0.71875rem;
+  color: var(--dw-muted);
+}
+
+.dw-home-content .dw-ledger--activity .activity-row__amount {
+  font-family: var(--font-family-mono);
+  font-size: 0.84375rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg);
+}
+
+.dw-home-content .dw-ledger--activity .activity-row__amount--secondary {
+  font-size: 0.71875rem;
+  color: var(--dw-muted);
+}
+
+/* Upsell row card */
+.dw-upsell-row {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.875rem;
+  min-height: 4.75rem;
+  padding: 0.9375rem 1rem;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color 140ms ease,
+    transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.dw-upsell-row:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.dw-upsell-row:active:not(:disabled) {
+  background: var(--dw-surface-hover);
+}
+
+.dw-upsell-row:focus-visible {
+  outline: 2px solid var(--dw-focus);
+  outline-offset: -2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .dw-upsell-row:not(:disabled):hover {
+    background: var(--dw-surface-hover);
+  }
+}
+
+.dw-upsell-row__main {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  min-width: 0;
+}
+
+.dw-upsell-row__icon {
+  display: inline-flex;
+  width: 2.25rem;
+  height: 2.25rem;
+  min-width: 2.25rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  border: 1px solid var(--dw-rule-strong);
+  background: var(--bg);
+  color: var(--fg);
+}
+
+.dw-upsell-row__copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-width: 0;
+}
+
+.dw-upsell-row__title {
+  font-family: var(--font-family-sans);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+  color: var(--fg);
+}
+
+.dw-upsell-row__description {
+  font-family: var(--font-family-sans);
+  font-size: 0.8125rem;
+  font-weight: 400;
+  line-height: 1.35;
+  color: var(--dw-muted);
+}
+
+.dw-upsell-row__chevron {
+  flex-shrink: 0;
+  color: var(--dw-muted);
+  display: inline-flex;
+  align-items: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dw-section__action,
+  .dw-upsell-row,
+  .dw-home-content .dw-ledger .asset-card {
+    transition: none;
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Init (Onboarding) — coherent engraved poster surface                       */
+/* -------------------------------------------------------------------------- */
+
+.dw-init-surface {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  width: 100%;
+}
+
+.dw-init-surface > .dw-init-content {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+}
+
+.dw-init-content > .content-shell {
+  display: flex;
+  flex-direction: column;
+  padding-top: 0;
+  height: auto;
+  min-height: 100%;
+}
+
+.dw-init-content > .content-shell > div {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  height: auto !important;
+  min-height: 0;
+}
+
+.dw-init-layout {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  padding: 1rem 0 1.25rem;
+}
+
+.dw-init-plate {
+  position: relative;
+  width: 100%;
+  height: clamp(6.5rem, 22dvh, 14rem);
+  overflow: hidden;
+  border-radius: 14px;
+  border: 1px solid var(--dw-plate-rim);
+  background: var(--dw-plate-bg);
+  box-shadow:
+    var(--dw-plate-shadow),
+    inset 0 1px 0 var(--dw-plate-inner-rim);
+  flex-shrink: 0;
+}
+
+.dw-init-plate__scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--dw-plate-bg) 32%, transparent) 0%,
+    transparent 38%,
+    color-mix(in srgb, var(--dw-plate-bg) 28%, transparent) 100%
+  );
+}
+
+.dw-init-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  justify-content: flex-end;
+  gap: 1.25rem;
+  width: 100%;
+}
+
+.dw-init-brand-row {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+}
+
+.dw-init-logo-target {
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.dw-init-brand-rule {
+  width: 1px;
+  height: 14px;
+  background: var(--dw-rule-strong);
+  flex-shrink: 0;
+}
+
+.dw-init-brand-sub {
+  margin: 0;
+  font-family: var(--font-family-mono);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--dw-muted);
+}
+
+.dw-init-heading {
+  margin: 0;
+  font-family: var(--font-family-sans);
+  font-size: clamp(1.75rem, 6vw, 2.375rem);
+  font-weight: 600;
+  line-height: 1.06;
+  letter-spacing: -0.035em;
+  color: var(--fg);
+  cursor: default;
+}
+
+.dw-init-bullets {
+  width: 100%;
+  border-top: 1px solid var(--dw-rule);
+  border-bottom: 1px solid var(--dw-rule);
+}
+
+.dw-init-bullet {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  padding: 0.75rem 0;
+}
+
+.dw-init-bullet + .dw-init-bullet {
+  border-top: 1px solid var(--dw-rule);
+}
+
+.dw-init-bullet__icon {
+  display: inline-flex;
+  width: 2rem;
+  height: 2rem;
+  min-width: 2rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  border: 1px solid var(--dw-rule-strong);
+  background: var(--dw-surface);
+  color: var(--fg);
+}
+
+.dw-init-bullet__text {
+  margin: 0;
+  font-family: var(--font-family-sans);
+  font-size: 0.9375rem;
+  font-weight: 400;
+  line-height: 1.38;
+  letter-spacing: -0.01em;
+  color: var(--neutral-800);
+}
+
+.dw-init-footer {
+  flex: 0 0 auto;
+  border-top: 1px solid var(--dw-rule);
+  background: var(--bg);
+}
+
+.dw-init-error {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem 0;
+}
+
+.dw-init-footer .buttons-on-bottom {
+  padding-top: 0.875rem;
+}
+
+.dw-init-passkey-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 0.5rem;
+  margin-top: 0.125rem;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font-family: var(--font-family-mono);
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--dw-action-text);
+  cursor: pointer;
+  text-decoration: none;
+  touch-action: manipulation;
+}
+
+.dw-init-passkey-link:focus-visible {
+  outline: 2px solid var(--dw-focus);
+  outline-offset: 2px;
+}
+
+/* Shared compact engraved plate for Init sub-screens (Restore, Password, Success) */
+.dw-init-sub-surface {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  width: 100%;
+}
+
+.dw-init-sub-surface > .content {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+}
+
+.dw-init-sub-surface > .content > .content-shell {
+  padding-top: 1.25rem;
+}
+
+.dw-init-sub-surface > .buttons-on-bottom {
+  flex: 0 0 auto;
+  border-top: 1px solid var(--dw-rule);
+}
+
+.dw-sub-plate-wrap {
+  padding: 1rem 1rem 0;
+  flex: 0 0 auto;
+}
+
+.dw-sub-plate {
+  position: relative;
+  width: 100%;
+  height: 4.5rem;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  padding: 0 1.125rem;
+  border-radius: 12px;
+  border: 1px solid var(--dw-plate-rim);
+  background: var(--dw-plate-bg);
+  box-shadow:
+    var(--dw-plate-shadow),
+    inset 0 1px 0 var(--dw-plate-inner-rim);
+}
+
+.dw-sub-plate__scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    var(--dw-plate-bg) 0%,
+    color-mix(in srgb, var(--dw-plate-bg) 82%, transparent) 30%,
+    transparent 65%
+  );
+}
+
+.dw-sub-plate__brand {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+}
+
+.dw-sub-plate__label {
+  font-family: var(--font-family-mono);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--dw-silver);
+}
+
+.dw-init-connect-bg {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0.18;
+  z-index: 0;
+}
+
+.dw-init-restore-notes {
+  width: 100%;
+  padding-top: 0.875rem;
+  border-top: 1px solid var(--dw-rule);
+}
+
+.dw-init-biometric-emblem {
+  display: inline-flex;
+  width: 3.5rem;
+  height: 3.5rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 14px;
+  border: 1px solid var(--dw-rule-strong);
+  background: var(--dw-surface);
+  color: var(--fg);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Unlock screen — engraved ink header plate paired with NeedsPassword        */
+/* -------------------------------------------------------------------------- */
+
+.dw-unlock-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  width: 100%;
+}
+
+.dw-unlock-shell > .header {
+  flex: 0 0 auto;
+}
+
+.dw-unlock-shell > .content {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.dw-unlock-shell > .content > .content-shell {
+  padding-top: 1.5rem;
+}
+
+.dw-unlock-shell > .buttons-on-bottom {
+  flex: 0 0 auto;
+  border-top: 1px solid var(--dw-rule);
+}
+
+.dw-unlock-plate-wrap {
+  padding: 1rem 1rem 0;
+  flex: 0 0 auto;
+}
+
+.dw-unlock-plate {
+  position: relative;
+  width: 100%;
+  min-height: 6.75rem;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  padding: 1.25rem 1.25rem;
+  border-radius: 14px;
+  border: 1px solid var(--dw-plate-rim);
+  background: var(--dw-plate-bg);
+  box-shadow:
+    var(--dw-plate-shadow),
+    inset 0 1px 0 var(--dw-plate-inner-rim);
+  color: var(--dw-ivory);
+}
+
+.dw-unlock-plate__scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    var(--dw-plate-bg) 0%,
+    color-mix(in srgb, var(--dw-plate-bg) 92%, transparent) 34%,
+    color-mix(in srgb, var(--dw-plate-bg) 36%, transparent) 58%,
+    transparent 78%
+  );
+}
+
+.dw-unlock-plate__lockup {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.dw-unlock-plate__copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1875rem;
+}
+
+.dw-unlock-plate__name {
+  font-family: var(--font-family-sans);
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.025em;
+  color: var(--dw-ivory);
+}
+
+.dw-unlock-plate__sub {
+  font-family: var(--font-family-mono);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--dw-silver);
+}
+
+@media (min-width: 40rem) {
+  .dw-unlock-plate {
+    min-height: 8rem;
+    padding: 1.5rem 1.75rem;
+  }
+}
+
+@media (max-height: 40rem) {
+  .dw-unlock-plate-wrap {
+    padding: 0.625rem 1rem 0;
+  }
+
+  .dw-unlock-plate {
+    min-height: 4.5rem;
+    padding: 0.75rem 1rem;
+  }
+
+  .dw-unlock-shell > .content > .content-shell {
+    padding-top: 0.875rem;
+  }
+}
+
+@media (max-height: 32rem) {
+  .dw-unlock-plate-wrap {
+    display: none;
+  }
+
+  .dw-unlock-shell > .content > .content-shell {
+    padding-top: 0.75rem;
+  }
+}

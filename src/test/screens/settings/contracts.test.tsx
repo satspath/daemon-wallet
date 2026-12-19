@@ -11,8 +11,14 @@ import type { Contract } from '@arkade-os/sdk'
 
 vi.mock('../../../lib/clipboard', () => ({ copyToClipboard: vi.fn() }))
 // The icons are bare <svg>s; stub them so the marker state is queryable.
-vi.mock('../../../icons/CheckMark', () => ({ default: () => <span>MARKER-COPIED</span> }))
-vi.mock('../../../icons/Copy', () => ({ default: () => <span>MARKER-IDLE</span> }))
+vi.mock('lucide-react', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('lucide-react')>()
+  return {
+    ...actual,
+    Check: () => <span aria-hidden='true'>MARKER-COPIED</span>,
+    Copy: () => <span aria-hidden='true'>MARKER-IDLE</span>,
+  }
+})
 
 // jsdom has no layout, so the real virtualizer would measure a 0px viewport and
 // render no rows. Mock it to render every item so we can assert on content.

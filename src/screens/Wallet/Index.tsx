@@ -1,4 +1,5 @@
 import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import AliasPanel from '../../components/AliasPanel'
 import DismissibleBanner from '../../components/DismissibleBanner'
 import ErrorMessage from '../../components/Error'
 import { WalletContext } from '../../providers/wallet'
@@ -6,7 +7,6 @@ import { OperatorContext } from '../../providers/operator'
 import { operatorErrorText } from '../../lib/operator'
 import { ConfigContext } from '../../providers/config'
 import HomeIcon from '../../icons/Home'
-import Padded from '../../components/Padded'
 import Content from '../../components/Content'
 import FlexCol from '../../components/FlexCol'
 import { NavigationContext } from '../../providers/navigation'
@@ -26,6 +26,7 @@ import { usePortfolioBalanceDisplay } from '../../hooks/usePortfolioBalanceDispl
 import { useReducedMotion } from '../../hooks/useReducedMotion'
 import { BackupContext } from '@/providers/backup'
 import { useTranslation } from '../../providers/language'
+import './home-en-registro.css'
 
 export default function Wallet() {
   const { revalidatingOperator, operatorRevalidationFailed } = useContext(WalletContext)
@@ -34,7 +35,7 @@ export default function Wallet() {
   const { config } = useContext(ConfigContext)
   const { backupAndUpdateConfig } = useContext(BackupContext)
   const { isInitialLoad } = useContext(NavigationContext)
-  const { nudge, nudgeCheckComplete } = useContext(NudgeContext)
+  const { nudge, nudgeVisible, nudgeCheckComplete } = useContext(NudgeContext)
   const { t } = useTranslation()
 
   const [homeScrolled, setHomeScrolled] = useState(false)
@@ -60,7 +61,7 @@ export default function Wallet() {
   const dismissed = (config?.dismissedBanners ?? []).includes('pwa-install')
   const showPwaBanner = pwaCanInstall() && (isIOS() || isAndroid()) && !pwaInstalled && !dismissed
   const pwaBannerVisible = Boolean(nudgeCheckComplete && showPwaBanner)
-  const hasHomeNotices = Boolean(nudge || pwaBannerVisible)
+  const hasHomeNotices = Boolean(nudgeVisible || pwaBannerVisible)
 
   const pwaDescription = isIOS() ? t('wallet.installIosDescription') : t('wallet.installAndroidDescription')
 
@@ -75,9 +76,16 @@ export default function Wallet() {
     if (!scrollEl) return
 
     let frame = 0
+    const desktopMq = window.matchMedia('(min-width: 64rem)')
     const updateScrolled = () => {
       frame = 0
       setHomeScrolled(scrollEl.scrollTop > 2)
+
+      // Desktop keeps the engraved hero balance permanently expanded beneath the masthead
+      if (desktopMq.matches) {
+        setBalanceCollapseProgress(0)
+        return
+      }
 
       const balanceEl = balanceRef.current
       if (!balanceEl) {
@@ -86,7 +94,7 @@ export default function Wallet() {
       }
 
       const balanceRect = balanceEl.getBoundingClientRect()
-      const headerBottom = document.querySelector('.home-header')?.getBoundingClientRect().bottom ?? 56
+      const headerBottom = document.querySelector('.home-header')?.getBoundingClientRect().bottom ?? 60
       const collapseStart = headerBottom + 12
       const collapseEnd = headerBottom - 28
       const progress = prefersReducedMotion
@@ -102,15 +110,23 @@ export default function Wallet() {
 
     updateScrolled()
     scrollEl.addEventListener('scroll', handleScroll, { passive: true })
+    window.addEventListener('resize', handleScroll, { passive: true })
     return () => {
       if (frame) window.cancelAnimationFrame(frame)
       scrollEl.removeEventListener('scroll', handleScroll)
+      window.removeEventListener('resize', handleScroll)
     }
   }, [prefersReducedMotion])
 
   return (
-    <Content className={homeScrolled ? 'wallet-home-content wallet-home-content--scrolled' : 'wallet-home-content'}>
-      <Padded>
+    <Content
+      className={
+        homeScrolled
+          ? 'wallet-home-content dw-home-content wallet-home-content--scrolled'
+          : 'wallet-home-content dw-home-content'
+      }
+    >
+      <div className='dw-home-padded'>
         {announcement}
         <HomeHeader
           ref={logoRef}
@@ -120,9 +136,12 @@ export default function Wallet() {
           logoVisible={!bootAnimActive}
           maskedBalance={maskedPortfolioBalance}
         />
-        <WalletStaggerContainer animate={shouldStagger} className='home-stack' hold={bootAnimActive}>
-          <WalletStaggerChild animate={shouldStagger} className='home-stack__hero'>
-            <PortfolioHero ref={balanceRef} collapseProgress={balanceCollapseProgress} />
+        <WalletStaggerContainer animate={shouldStagger} className='home-stack dw-home-stack' hold={bootAnimActive}>
+          <WalletStaggerChild animate={shouldStagger} className='dw-hero-zone'>
+            <div className='dw-hero-chassis'>
+              <PortfolioHero ref={balanceRef} collapseProgress={balanceCollapseProgress} />
+              <HomeQuickActions operatorUnavailable={operatorInfo.unreachable || Boolean(revalidatingOperator)} />
+            </div>
             <div role='status'>
               <ErrorMessage
                 error={operatorInfo.unreachable || Boolean(operatorRevalidationFailed)}
@@ -134,46 +153,54 @@ export default function Wallet() {
               />
             </div>
           </WalletStaggerChild>
-          <WalletStaggerChild animate={shouldStagger} className='home-stack__actions'>
-            <HomeQuickActions operatorUnavailable={operatorInfo.unreachable || Boolean(revalidatingOperator)} />
-          </WalletStaggerChild>
+
           {hasHomeNotices ? (
             <WalletStaggerChild animate={shouldStagger}>
               <FlexCol gap='0.75rem'>
-                {nudge}
-                <DismissibleBanner
-                  id='pwa-install'
-                  icon={<HomeIcon />}
-                  title={t('wallet.addArkadeToHome')}
-                  description={pwaDescription}
-                  action={
-                    canPromptInstall()
-                      ? {
-                          label: t('wallet.install'),
-                          onClick: async () => {
-                            const outcome = await promptPwaInstall().catch(() => null)
-                            if (outcome) dismissPwaBanner()
-                          },
-                        }
-                      : undefined
-                  }
-                  onDismiss={dismissPwaBanner}
-                  visible={pwaBannerVisible}
-                />
+                {nudgeVisible ? nudge : null}
+                {pwaBannerVisible ? (
+                  <DismissibleBanner
+                    id='pwa-install'
+                    icon={<HomeIcon />}
+                    title={t('wallet.addArkadeToHome')}
+                    description={pwaDescription}
+                    action={
+                      canPromptInstall()
+                        ? {
+                            label: t('wallet.install'),
+                            onClick: async () => {
+                              const outcome = await promptPwaInstall().catch(() => null)
+                              if (outcome) dismissPwaBanner()
+                            },
+                          }
+                        : undefined
+                    }
+                    onDismiss={dismissPwaBanner}
+                    visible={pwaBannerVisible}
+                  />
+                ) : null}
               </FlexCol>
             </WalletStaggerChild>
           ) : null}
-          <WalletStaggerChild animate={shouldStagger} className='home-stack__section'>
-            <AssetsSection />
-          </WalletStaggerChild>
-          <WalletStaggerChild animate={shouldStagger} className='home-stack__section'>
-            <UpsellsSection />
-          </WalletStaggerChild>
-          <WalletStaggerChild animate={shouldStagger} className='home-stack__section'>
-            <RecentActivitySection />
+
+          <WalletStaggerChild animate={shouldStagger}>
+            <div className='dw-dashboard-grid'>
+              <div className='dw-slot dw-slot--alias'>
+                <AliasPanel />
+              </div>
+              <div className='dw-slot dw-slot--assets'>
+                <AssetsSection />
+              </div>
+              <div className='dw-slot dw-slot--activity'>
+                <RecentActivitySection />
+              </div>
+              <div className='dw-slot dw-slot--extras'>
+                <UpsellsSection />
+              </div>
+            </div>
           </WalletStaggerChild>
         </WalletStaggerContainer>
-      </Padded>
+      </div>
     </Content>
   )
 }

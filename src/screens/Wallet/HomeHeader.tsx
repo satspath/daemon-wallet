@@ -1,14 +1,7 @@
-import { forwardRef, useContext } from 'react'
+import { forwardRef } from 'react'
 import LogoIcon from '../../icons/Logo'
-import SettingsIcon from '../../icons/Settings'
-import HistoryIcon from '../../icons/History'
-import { NavigationContext, Pages } from '../../providers/navigation'
-import { WalletContext } from '../../providers/wallet'
-import { OptionsContext } from '../../providers/options'
-import { SettingsOptions } from '../../lib/types'
-import { hapticLight } from '../../lib/haptics'
 import { PrivacyAmount, maskedFiat } from '../../components/PrivacyAmount'
-import { useTranslation } from '../../providers/language'
+import './home-en-registro.css'
 
 interface HomeHeaderProps {
   balance?: string
@@ -19,93 +12,59 @@ interface HomeHeaderProps {
 }
 
 /**
- * Mobile home header. Desktop navigation lives in the persistent wallet shell.
+ * Compact mobile home header. Navigation lives in the mobile dock and desktop top masthead.
  */
 const HomeHeader = forwardRef<HTMLDivElement, HomeHeaderProps>(function HomeHeader(
   { balance, balanceProgress = 0, balanceUnit, logoVisible = true, maskedBalance = maskedFiat() },
   ref,
 ) {
-  const { navigate } = useContext(NavigationContext)
-  const { booting, dataReady } = useContext(WalletContext)
-  const homeBusy = Boolean(booting) && !dataReady
-  const { setOption } = useContext(OptionsContext)
-  const { t } = useTranslation()
   const clampedBalanceProgress = Math.max(0, Math.min(1, balanceProgress))
-
-  const handleActivity = () => {
-    if (homeBusy) return
-    hapticLight()
-    navigate(Pages.Activity)
-  }
-
-  const handleSettings = () => {
-    if (homeBusy) return
-    hapticLight()
-    setOption(SettingsOptions.Menu)
-    navigate(Pages.Settings)
-  }
-
-  const actionClassName =
-    'inline-flex size-11 cursor-pointer touch-manipulation items-center justify-center rounded-lg border-none bg-transparent text-neutral-700 transition-transform duration-150 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-500'
+  const wordmarkOpacity = Math.max(0, 1 - clampedBalanceProgress * 2.2)
 
   return (
-    <div className='home-header sticky top-0 z-50 -mx-4'>
-      <div className='relative flex h-18 w-full items-center justify-between px-5'>
-        <div
-          ref={ref}
-          className='home-header__mobile-brand flex size-11 items-center justify-center'
-          style={{ visibility: logoVisible ? 'visible' : 'hidden' }}
-        >
-          <LogoIcon small />
-        </div>
-        <div className='home-header__mobile-actions flex items-center gap-1'>
-          <button
-            type='button'
-            onClick={handleActivity}
-            aria-label={t('wallet.viewRecentActivity')}
-            data-testid='top-right-activity'
-            disabled={homeBusy}
-            className={actionClassName}
-            style={{ WebkitTapHighlightColor: 'transparent' }}
+    <header className='home-header dw-home-header'>
+      <div className='dw-home-header__bar'>
+        <div className='dw-home-header__brand'>
+          <div
+            ref={ref}
+            className='home-header__mobile-brand dw-home-header__mark'
+            style={{ visibility: logoVisible ? 'visible' : 'hidden' }}
           >
-            <HistoryIcon size={22} strokeWidth={1.8} />
-          </button>
-          <button
-            type='button'
-            onClick={handleSettings}
-            aria-label={t('wallet.openSettings')}
-            data-testid='top-right-settings'
-            disabled={homeBusy}
-            className={actionClassName}
-            style={{ WebkitTapHighlightColor: 'transparent' }}
+            <LogoIcon small />
+          </div>
+          <div
+            className='dw-home-header__wordmark'
+            style={{ opacity: wordmarkOpacity }}
+            aria-hidden={clampedBalanceProgress > 0.4}
           >
-            <SettingsIcon size={20} />
-          </button>
+            <span className='dw-home-header__name'>Daemon Wallet</span>
+            <span className='dw-home-header__sub'>SatsPath</span>
+          </div>
         </div>
         {balance ? (
           <div
-            className='absolute inset-y-0 left-1/2 flex -translate-x-1/2 items-center justify-center text-center'
+            className='dw-home-header__sticky-balance'
             aria-hidden={clampedBalanceProgress < 0.5}
             data-testid='sticky-balance'
           >
             <div
-              className='flex max-w-[12rem] items-baseline gap-1'
+              className='dw-home-header__sticky-inner'
               style={{
                 opacity: clampedBalanceProgress,
-                transform: `translate3d(0, ${10 * (1 - clampedBalanceProgress)}px, 0) scale(${0.94 + 0.06 * clampedBalanceProgress})`,
-                transformOrigin: 'center center',
+                transform: `translate3d(0, ${8 * (1 - clampedBalanceProgress)}px, 0) scale(${0.95 + 0.05 * clampedBalanceProgress})`,
+                transformOrigin: 'right center',
                 willChange: clampedBalanceProgress > 0 && clampedBalanceProgress < 1 ? 'transform, opacity' : 'auto',
               }}
             >
-              <PrivacyAmount className='truncate text-heading-sm' masked={maskedBalance}>
+              <PrivacyAmount className='dw-home-header__sticky-amount' masked={maskedBalance}>
                 {balance}
               </PrivacyAmount>
-              {balanceUnit ? <span className='text-sm text-neutral-500'>{balanceUnit}</span> : null}
+              {balanceUnit ? <span className='dw-home-header__sticky-unit'>{balanceUnit}</span> : null}
             </div>
           </div>
         ) : null}
       </div>
-    </div>
+    </header>
   )
 })
 

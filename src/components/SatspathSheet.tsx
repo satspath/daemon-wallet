@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
+import { ShieldCheck } from 'lucide-react'
 import Button from './Button'
 import ErrorMessage from './Error'
 import FlexCol from './FlexCol'
 import InputContainer from './InputContainer'
 import SheetModal from './SheetModal'
-import Text from './Text'
+import '../screens/sections.css'
 import { prettyDate, prettyNumber } from '../lib/format'
 import {
   formatSatspathNetwork,
@@ -250,25 +251,25 @@ export default function SatspathSheet({
 
   return (
     <SheetModal ariaLabel={t('satspath.sheetTitle')} isOpen={isOpen} onClose={onClose}>
-      <div
-        className='flex max-h-[calc(80dvh-4.25rem-env(safe-area-inset-bottom,0px))] flex-col gap-4 overflow-y-auto overscroll-contain px-1'
-        data-vaul-no-drag
-      >
-        <FlexCol gap='0.25rem'>
-          <h2 id='satspath-sheet-title' className='font-heading text-base font-medium text-foreground'>
-            {t('satspath.sheetTitle')}
-          </h2>
-          <p className='text-sm text-muted-foreground'>{t('satspath.privacyHint')}</p>
-        </FlexCol>
+      <div className='sp-sheet' data-vaul-no-drag>
+        <div className='sp-sheet-header'>
+          <div className='sp-sheet-title-row'>
+            <span className='sp-signal-dot' aria-hidden='true' />
+            <h2 id='satspath-sheet-title' className='sp-sheet-title'>
+              {t('satspath.sheetTitle')}
+            </h2>
+          </div>
+          <p className='sp-sheet-subtitle'>{t('satspath.privacyHint')}</p>
+        </div>
 
-        <div className='flex items-center justify-between gap-2 rounded-lg border border-border px-3 py-2'>
-          <span className='text-xs text-muted-foreground'>{t('satspath.networkLabel')}</span>
-          <span className='font-mono text-xs text-foreground' data-testid='satspath-network'>
+        <div className='sp-network-strip'>
+          <span className='sp-eyebrow'>{t('satspath.networkLabel')}</span>
+          <span className='sp-mono-data text-xs font-medium text-foreground' data-testid='satspath-network'>
             {formatSatspathNetwork(walletNetwork)}
           </span>
         </div>
 
-        <fieldset className='grid grid-cols-3 gap-1 rounded-lg border border-border p-1'>
+        <fieldset className='sp-seg sp-seg--3'>
           <legend className='sr-only'>{t('satspath.railLabel')}</legend>
           {(['onchain', 'lightning', 'ark'] as const).map((method) => (
             <label key={method} className='cursor-pointer'>
@@ -285,7 +286,10 @@ export default function SatspathSheet({
                   setPeerPin('')
                 }}
               />
-              <span className='block rounded-md py-3 text-center text-xs font-medium text-muted-foreground peer-checked:bg-primary peer-checked:text-primary-foreground peer-focus-visible:ring-2'>
+              <span
+                data-active={rail === method}
+                className='sp-seg__btn peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--brand-focus)]'
+              >
                 {satspathRailLabel(method, t)}
               </span>
             </label>
@@ -298,21 +302,13 @@ export default function SatspathSheet({
           </div>
         ) : null}
         {rail === 'onchain' && (
-          <div
-            role='radiogroup'
-            aria-label={t('satspath.methodLabel')}
-            className='grid grid-cols-2 gap-2 rounded-lg border border-border p-1'
-          >
+          <div role='radiogroup' aria-label={t('satspath.methodLabel')} className='sp-seg sp-seg--2'>
             <button
               type='button'
               role='radio'
               aria-checked={mode === 'dnssec'}
               onClick={() => handleModeChange('dnssec')}
-              className={
-                mode === 'dnssec'
-                  ? 'rounded-md bg-primary px-3 py-2 text-xs font-medium text-primary-foreground'
-                  : 'rounded-md px-3 py-2 text-xs font-medium text-muted-foreground hover:text-foreground'
-              }
+              className='sp-seg__btn'
             >
               {t('satspath.sourceDnssec')}
             </button>
@@ -321,18 +317,14 @@ export default function SatspathSheet({
               role='radio'
               aria-checked={mode === 'signed_profile'}
               onClick={() => handleModeChange('signed_profile')}
-              className={
-                mode === 'signed_profile'
-                  ? 'rounded-md bg-primary px-3 py-2 text-xs font-medium text-primary-foreground'
-                  : 'rounded-md px-3 py-2 text-xs font-medium text-muted-foreground hover:text-foreground'
-              }
+              className='sp-seg__btn'
             >
               {t('satspath.sourceSignedProfile')}
             </button>
           </div>
         )}
 
-        <p id='satspath-method-desc' className='text-xs text-muted-foreground'>
+        <p id='satspath-method-desc' className='text-xs leading-relaxed text-[var(--sp-muted)]'>
           {lightning
             ? t('satspath.lightningHint')
             : ark
@@ -340,7 +332,11 @@ export default function SatspathSheet({
               : mode === 'dnssec'
                 ? t('satspath.dnssecDescription')
                 : t('satspath.signedProfileDescription')}
-          {ark ? <span className='block break-all font-mono'>{satspathOperatorOrigin(operatorUrl)}</span> : null}
+          {ark ? (
+            <span className='mt-1 block break-all font-mono text-foreground'>
+              {satspathOperatorOrigin(operatorUrl)}
+            </span>
+          ) : null}
         </p>
 
         <InputContainer label={t('satspath.aliasLabel')}>
@@ -371,7 +367,7 @@ export default function SatspathSheet({
             spellCheck={false}
             aria-label={t('satspath.amountLabel')}
             placeholder='21000'
-            className='input font-mono'
+            className='input font-mono tabular-nums'
             value={amountText}
             onChange={(e) => handleAmountChange(e.target.value)}
             disabled={loading}
@@ -420,7 +416,7 @@ export default function SatspathSheet({
           </InputContainer>
         )}
         {signed || ark ? (
-          <p id='satspath-pin-hint' className='text-xs text-muted-foreground'>
+          <p id='satspath-pin-hint' className='text-xs leading-relaxed text-[var(--sp-muted)]'>
             {t('satspath.identityPinHint')}
           </p>
         ) : null}
@@ -432,8 +428,13 @@ export default function SatspathSheet({
         ) : null}
 
         {loading ? (
-          <div role='status' aria-live='polite' className='text-xs text-muted-foreground'>
-            {t('satspath.resolving')}
+          <div
+            role='status'
+            aria-live='polite'
+            className='flex items-center gap-2 font-mono text-xs uppercase tracking-[0.06em] text-[var(--sp-muted)]'
+          >
+            <span className='sp-signal-dot' aria-hidden='true' />
+            <span>{t('satspath.resolving')}</span>
           </div>
         ) : null}
 
@@ -444,64 +445,68 @@ export default function SatspathSheet({
             role='status'
             aria-live='polite'
             data-testid='satspath-verified-review'
-            className='flex flex-col gap-2 rounded-lg border border-border p-3'
+            className='sp-dossier focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)]'
           >
-            <Text bold small>
-              {t('satspath.reviewHeading')}
-            </Text>
-            <dl className='flex min-w-0 flex-col gap-1 text-xs'>
-              <div className='flex justify-between gap-2'>
-                <dt className='text-muted-foreground'>{t('satspath.railLabel')}</dt>
-                <dd>{satspathRailLabel(verified.rail, t)}</dd>
+            <div className='sp-dossier__head'>
+              <span className='sp-dossier__title'>
+                <ShieldCheck size={16} strokeWidth={1.75} className='text-[var(--sp-signal-text)]' aria-hidden='true' />
+                {t('satspath.reviewHeading')}
+              </span>
+              <span className='sp-signal-dot' aria-hidden='true' />
+            </div>
+            <dl className='sp-dossier__grid'>
+              <div className='sp-dossier__row'>
+                <dt className='sp-dossier__key'>{t('satspath.railLabel')}</dt>
+                <dd className='sp-dossier__val'>{satspathRailLabel(verified.rail, t)}</dd>
               </div>
-              <div className='flex flex-col gap-0.5'>
-                <dt className='text-muted-foreground'>{t('satspath.aliasLabel')}</dt>
-                <dd className='font-mono break-all text-foreground'>{verified.displayAlias}</dd>
+              <div className='sp-dossier__row sp-dossier__row--stack'>
+                <dt className='sp-dossier__key'>{t('satspath.aliasLabel')}</dt>
+                <dd className='sp-dossier__val'>{verified.displayAlias}</dd>
               </div>
-              <div className='flex flex-col gap-0.5'>
-                <dt className='text-muted-foreground'>
+              <div className='sp-dossier__row sp-dossier__row--stack'>
+                <dt className='sp-dossier__key'>
                   {lightning ? t('satspath.invoiceLabel') : t('satspath.destinationLabel')}
                 </dt>
-                <dd className='font-mono break-all text-foreground' data-testid='satspath-verified-address'>
+                <dd className='sp-dossier__val' data-testid='satspath-verified-address'>
                   {verified.address}
                 </dd>
               </div>
-              <div className='flex justify-between gap-2'>
-                <dt className='text-muted-foreground'>{t('satspath.amountLabel')}</dt>
-                <dd className='font-mono text-foreground'>{prettyNumber(verified.amountSats, 0)} sats</dd>
+              <div className='sp-dossier__row'>
+                <dt className='sp-dossier__key'>{t('satspath.amountLabel')}</dt>
+                <dd className='sp-dossier__val'>{prettyNumber(verified.amountSats, 0)} sats</dd>
               </div>
-              <div className='flex justify-between gap-2'>
-                <dt className='text-muted-foreground'>{t('satspath.networkLabel')}</dt>
-                <dd className='font-mono text-foreground'>{formatSatspathNetwork(verified.network)}</dd>
+              <div className='sp-dossier__row'>
+                <dt className='sp-dossier__key'>{t('satspath.networkLabel')}</dt>
+                <dd className='sp-dossier__val'>{formatSatspathNetwork(verified.network)}</dd>
               </div>
-              <div className='flex justify-between gap-2'>
-                <dt className='text-muted-foreground'>{t('satspath.sourceLabel')}</dt>
-                <dd className='text-foreground'>{proofSourceLabel(verified.proofSource)}</dd>
+              <div className='sp-dossier__row'>
+                <dt className='sp-dossier__key'>{t('satspath.sourceLabel')}</dt>
+                <dd className='sp-dossier__val'>{proofSourceLabel(verified.proofSource)}</dd>
               </div>
-              <div className='flex flex-col gap-0.5'>
-                <dt className='text-muted-foreground'>
+              <div className='sp-dossier__row sp-dossier__row--stack'>
+                <dt className='sp-dossier__key'>
                   {verified.proofSource === 'signed_profile'
                     ? t('satspath.identityPinLabel')
                     : t('satspath.dnsNameLabel')}
                 </dt>
-                <dd className='font-mono break-all text-foreground'>{verified.proofSubject}</dd>
+                <dd className='sp-dossier__val'>{verified.proofSubject}</dd>
               </div>
               {verified.receiverPin || verified.operatorPin ? (
-                <div>
-                  <dt className='text-muted-foreground'>
+                <div className='sp-dossier__row sp-dossier__row--stack'>
+                  <dt className='sp-dossier__key'>
                     {lightning ? t('satspath.receiverPinLabel') : t('satspath.operatorPinLabel')}
                   </dt>
-                  <dd className='font-mono break-all'>{verified.receiverPin ?? verified.operatorPin}</dd>
+                  <dd className='sp-dossier__val'>{verified.receiverPin ?? verified.operatorPin}</dd>
                 </div>
               ) : null}
-              <div className='flex justify-between gap-2'>
-                <dt className='text-muted-foreground'>{t('satspath.expiryLabel')}</dt>
-                <dd className='font-mono text-foreground'>
+              <div className='sp-dossier__row'>
+                <dt className='sp-dossier__key'>{t('satspath.expiryLabel')}</dt>
+                <dd className='sp-dossier__val'>
                   {verified.expiresAt === null ? t('satspath.noExpiry') : prettyDate(verified.expiresAt, language)}
                 </dd>
               </div>
             </dl>
-            <p className='text-xs text-muted-foreground'>{t('satspath.handoffNotice')}</p>
+            <p className='sp-dossier__note'>{t('satspath.handoffNotice')}</p>
           </div>
         ) : null}
 

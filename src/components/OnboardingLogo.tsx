@@ -6,7 +6,7 @@ import { sleep as delay } from '../lib/sleep'
 import BrandMark from './BrandMark'
 
 const LARGE_SIZE = 96
-const SMALL_SIZE = 28
+const SMALL_SIZE = 32
 
 interface OnboardingLogoProps {
   targetRef: RefObject<HTMLDivElement | null>

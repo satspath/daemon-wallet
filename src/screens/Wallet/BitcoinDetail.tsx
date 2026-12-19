@@ -1,5 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import { Liveline, type HoverPoint, type LivelinePoint } from 'liveline'
+import { ArrowDownLeft, ArrowLeftRight, ArrowUp, ArrowUpRight, ScanLine } from 'lucide-react'
 import { ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import AssetAvatar from '../../components/AssetAvatar'
 import AssetBackingSection from './AssetBackingSection'
@@ -12,11 +13,8 @@ import SwapComingSoonSheet from '../../components/SwapComingSoonSheet'
 import TokenLogo, { accountTickerForAssetTicker, tokenLogoTickerForTicker } from '../../components/TokenLogo'
 import TransactionsList, { matchesAssetFilter, shouldHideDevAssetTx } from '../../components/TransactionsList'
 import { usePortfolioFiat, type PortfolioRow } from '../../hooks/usePortfolioFiat'
-import ReceiveIcon from '../../icons/Receive'
-import ScanIcon from '../../icons/Scan'
-import SendIcon from '../../icons/Send'
-import SwapIcon from '../../icons/Swap'
 import { EASE_OUT_QUINT_TUPLE, walletLoadInChild, walletLoadInContainer } from '../../lib/animations'
+import '../sections.css'
 import {
   prettyBitcoinAmount,
   prettyBitcoinHide,
@@ -262,7 +260,7 @@ export default function BitcoinDetail({ assetId = 'btc' }: { assetId?: string })
         <Header text='' back />
         <Content>
           <Padded>
-            <div className='asset-detail-page'>{t('accounts.accountUnavailable')}</div>
+            <div className='sp-detail asset-detail-page'>{t('accounts.accountUnavailable')}</div>
           </Padded>
         </Content>
       </>
@@ -275,7 +273,7 @@ export default function BitcoinDetail({ assetId = 'btc' }: { assetId?: string })
       <Content>
         <Padded>
           <motion.div
-            className='asset-detail-page'
+            className='sp-detail asset-detail-page'
             variants={prefersReduced ? undefined : walletLoadInContainer}
             initial={prefersReduced ? false : 'initial'}
             animate='animate'
@@ -319,20 +317,24 @@ export default function BitcoinDetail({ assetId = 'btc' }: { assetId?: string })
 
             <motion.div className='asset-detail-actions' variants={prefersReduced ? undefined : walletLoadInChild}>
               <AssetAction
-                icon={<ReceiveIcon />}
+                icon={<ArrowDownLeft size={18} strokeWidth={1.65} aria-hidden='true' />}
                 label={t('wallet.receive')}
                 onClick={handleReceive}
                 disabled={!isBitcoin && !sourceAssetId}
               />
               <AssetAction
-                icon={<SendIcon />}
+                icon={<ArrowUpRight size={18} strokeWidth={1.65} aria-hidden='true' />}
                 label={t('wallet.send')}
                 onClick={handleSend}
                 disabled={rawBalance === BigInt(0) || (!isBitcoin && !sendAccount && !sourceAssetId)}
               />
-              <AssetAction icon={<SwapIcon />} label={t('wallet.swap')} onClick={handleSwap} />
               <AssetAction
-                icon={<ScanIcon />}
+                icon={<ArrowLeftRight size={18} strokeWidth={1.65} aria-hidden='true' />}
+                label={t('wallet.swap')}
+                onClick={handleSwap}
+              />
+              <AssetAction
+                icon={<ScanLine size={18} strokeWidth={1.65} aria-hidden='true' />}
                 label={t('wallet.scan')}
                 onClick={handleScan}
                 disabled={!isBitcoin && !sourceAssetId}
@@ -530,7 +532,7 @@ function DeltaBadge({ value }: { value: number }) {
         animate={prefersReduced ? undefined : { rotate: arrowRotation, scale: 1 }}
         transition={{ duration: 0.26, ease: [0.86, 0, 0.07, 1] }}
       >
-        ↑
+        <ArrowUp size={12} strokeWidth={2} aria-hidden='true' />
       </motion.span>
       <span>
         {isUp ? '+' : ''}

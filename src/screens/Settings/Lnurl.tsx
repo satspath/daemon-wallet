@@ -6,7 +6,7 @@ import Select from '../../components/Select'
 import Content from '../../components/Content'
 import FlexCol from '../../components/FlexCol'
 import Table, { type TableData } from '../../components/Table'
-import Text, { TextSecondary } from '../../components/Text'
+import { TextSecondary } from '../../components/Text'
 import Button from '../../components/Button'
 import SheetModal from '../../components/SheetModal'
 import { ConfigContext } from '../../providers/config'
@@ -28,6 +28,7 @@ import { NameForm } from '../Wallet/Receive/LnurlRail'
 import type { AddressListEntry } from '@arkade-os/lnurl-client'
 import type { NameOptions } from '@arkade-os/lnurl-client/arkade'
 import { getDisplayAddresses } from '../../lib/operator'
+import '../sections.css'
 
 // Kept in announcementsSeen: the explainer is a one-time notice, shown before the first opt-in only.
 export const TOKEN_EXPLAINER = 'token rails explainer'
@@ -170,7 +171,7 @@ export default function Lnurl() {
       <Header text={t('settings.lightningAddress')} back />
       <Content>
         <Padded>
-          <FlexCol gap='1.25rem' className='settings-page'>
+          <FlexCol gap='1.5rem' className='settings-page sp-settings'>
             <section className='settings-section'>
               <p className='settings-section-label'>{t('settings.lnurlYours')}</p>
               {rail.status === 'ready' ? (
@@ -252,23 +253,24 @@ export default function Lnurl() {
         isOpen={claiming ? sheetChoices.length > 0 && rail.status !== 'failed' : false}
         onClose={() => setClaiming(false)}
       >
-        <FlexCol gap='1rem' padding='0.5rem 0'>
-          <Text big bold>
-            {t('receive.claimName')}
-          </Text>
+        <div className='sp-sheet'>
+          <div className='sp-sheet-header'>
+            <p className='sp-eyebrow'>{t('settings.lightningAddress')}</p>
+            <h2 className='sp-sheet-title'>{t('receive.claimName')}</h2>
+          </div>
           <NameForm choices={sheetChoices} busy={rail.busy} onName={name} />
           <ErrorMessage error={Boolean(rail.error)} text={rail.error} />
-        </FlexCol>
+        </div>
       </SheetModal>
 
       <SheetModal isOpen={explaining} onClose={() => setExplaining(false)}>
-        <FlexCol gap='1rem' padding='0.5rem 0'>
-          <Text big bold>
-            {t('settings.tokenExplainerTitle')}
-          </Text>
-          <TextSecondary>{t('settings.tokenExplainer', { provider: providers })}</TextSecondary>
+        <div className='sp-sheet'>
+          <div className='sp-sheet-header'>
+            <h2 className='sp-sheet-title'>{t('settings.tokenExplainerTitle')}</h2>
+            <p className='sp-sheet-subtitle'>{t('settings.tokenExplainer', { provider: providers })}</p>
+          </div>
           <Button label={t('settings.tokenExplainerConfirm')} onClick={acceptTokens} />
-        </FlexCol>
+        </div>
       </SheetModal>
     </>
   )

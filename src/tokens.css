@@ -156,8 +156,8 @@
   /* Typography families — Geist for headings & actions (sentence case),
    * Geist Mono for data, amounts, addresses, and aliases. */
   --font-family-sans:
-    'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen', 'Ubuntu', 'Cantarell', 'Fira Sans',
-    'Droid Sans', 'Helvetica Neue', sans-serif;
+    'Geist', 'Geist Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen', 'Ubuntu', 'Cantarell',
+    'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
   --font-family-heading: var(--font-family-sans);
   --font-family-mono: 'Geist Mono', monospace;
 

@@ -23,7 +23,7 @@ import { motion } from 'framer-motion'
 import { onboardStaggerContainer, EASE_OUT_QUINT_TUPLE } from '../../lib/animations'
 import { useReducedMotion } from '../../hooks/useReducedMotion'
 import OnboardingLogo from '../../components/OnboardingLogo'
-import PixelSunrise from '../../components/PixelSunrise'
+import SignalField from '../../components/SignalField'
 import SmallLogo from '../../components/SmallLogo'
 import BoltOutlineIcon from '../../icons/BoltOutline'
 import GlobeOutlineIcon from '../../icons/GlobeOutline'
@@ -32,28 +32,15 @@ import { WalletContext } from '../../providers/wallet'
 import { DevModeContext } from '../../providers/devMode'
 import Toggle from '../../components/Toggle'
 import { useTranslation } from '../../providers/language'
+import '../Wallet/home-en-registro.css'
 
 function BulletPoint({ icon, text }: { icon: ReactElement; text: string }) {
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.5rem 0' }}>
-      <div
-        style={{
-          width: 40,
-          height: 40,
-          borderRadius: '50%',
-          background: 'var(--bullet-icon-bg)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          flexShrink: 0,
-          color: 'var(--logo-color)',
-        }}
-      >
+    <div className='dw-init-bullet'>
+      <div className='dw-init-bullet__icon' aria-hidden='true'>
         {icon}
       </div>
-      <Text color='neutral-800' thin wrap>
-        {text}
-      </Text>
+      <p className='dw-init-bullet__text'>{text}</p>
     </div>
   )
 }
@@ -74,7 +61,6 @@ export default function Init() {
   const [passkeyStep, setPasskeyStep] = useState<'intro' | 'waiting' | PasskeyWallet | null>(null)
   const [hdRotation, setHdRotation] = useState(false)
   const [contentReady, setContentReady] = useState(prefersReduced)
-  const [sunriseVisible, setSunriseVisible] = useState(prefersReduced)
   const logoTargetRef = useRef<HTMLDivElement>(null)
   const passkeyAttempt = useRef(0)
 
@@ -85,10 +71,6 @@ export default function Init() {
     passkeyAttempt.current += 1
   }
   useEffect(() => abandonPasskeyAttempt, [])
-
-  const handleFlyStart = useCallback(() => {
-    setSunriseVisible(true)
-  }, [])
 
   const operatorReady = !!operatorInfo.signerPubkey || operatorInfo.unreachable
 
@@ -194,66 +176,27 @@ export default function Init() {
     setContentReady(true)
   }, [])
 
-  const titleStyle = {
-    margin: 0,
-    fontFamily: 'var(--heading-font)',
-    fontSize: '24px',
-    fontWeight: 500,
-    letterSpacing: '-0.5px',
-    lineHeight: '1.2',
-  }
-
-  const linkStyle = {
-    textDecoration: 'none',
-    paddingTop: '1rem',
-    cursor: 'pointer',
-  }
-
   return (
-    <>
-      <OnboardingLogo
-        targetRef={logoTargetRef}
-        onComplete={handleLogoComplete}
-        onFlyStart={handleFlyStart}
-        reducedMotion={prefersReduced}
-      />
-      <PixelSunrise show={sunriseVisible} reducedMotion={prefersReduced} />
-      <Content>
+    <div className='dw-init-surface'>
+      <OnboardingLogo targetRef={logoTargetRef} onComplete={handleLogoComplete} reducedMotion={prefersReduced} />
+      <Content className='dw-init-content' noRefresh>
         <Padded>
-          <FlexCol between>
-            <div
-              style={{
-                width: '100%',
-                display: 'flex',
-                flexDirection: 'column',
-                flex: 1,
-                justifyContent: 'flex-end',
-                paddingBottom: 40,
-                gap: '1.5rem',
-              }}
-            >
-              <ErrorMessage text={passkeyError} error={Boolean(passkeyError)} />
-              {/* Logo + title stacked — logo optically centered with bullet icons */}
-              <div
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '0.75rem',
-                }}
-              >
-                <div
-                  ref={logoTargetRef}
-                  style={{
-                    width: 40,
-                    height: 28,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexShrink: 0,
-                  }}
-                >
-                  {contentReady ? <SmallLogo /> : null}
+          <div className='dw-init-layout'>
+            <div className='dw-init-plate' aria-hidden='true'>
+              <SignalField variant='init' />
+              <div className='dw-init-plate__scrim' />
+            </div>
+
+            <div className='dw-init-body'>
+              <div className='flex flex-col gap-3'>
+                <div className='dw-init-brand-row'>
+                  <div ref={logoTargetRef} className='dw-init-logo-target'>
+                    {contentReady ? <SmallLogo size={32} /> : null}
+                  </div>
+                  <span className='dw-init-brand-rule' aria-hidden='true' />
+                  <p className='dw-init-brand-sub'>SatsPath</p>
                 </div>
+
                 <motion.div
                   initial={prefersReduced ? false : { opacity: 0, y: 6 }}
                   animate={
@@ -266,19 +209,9 @@ export default function Init() {
                   transition={{ duration: 0.3, ease: EASE_OUT_QUINT_TUPLE }}
                 >
                   {/* Triple-tap the welcome heading to toggle devMode (hidden gesture) */}
-                  <h1
-                    onClick={handleTap}
-                    data-testid='onboarding-devmode-tap'
-                    style={{ ...titleStyle, paddingLeft: 4, cursor: 'default' }}
-                  >
+                  <h1 onClick={handleTap} data-testid='onboarding-devmode-tap' className='dw-init-heading'>
                     {t('browser.welcome')}
                   </h1>
-                  <p
-                    className='font-mono text-[11px] tracking-[0.1em] uppercase text-neutral-500'
-                    style={{ paddingLeft: 4, marginTop: '0.25rem' }}
-                  >
-                    SatsPath
-                  </p>
                 </motion.div>
               </div>
 
@@ -296,76 +229,76 @@ export default function Init() {
                 }
                 style={{ width: '100%', visibility: contentReady ? 'visible' : 'hidden' }}
               >
-                <OnboardStaggerChild>
-                  <BulletPoint icon={<BoltOutlineIcon />} text={t('init.tagline1')} />
-                </OnboardStaggerChild>
-                <OnboardStaggerChild>
-                  <BulletPoint icon={<GlobeOutlineIcon />} text={t('init.tagline2')} />
-                </OnboardStaggerChild>
-                <OnboardStaggerChild>
-                  <BulletPoint icon={<ShieldCheckOutlineIcon />} text={t('init.tagline3')} />
-                </OnboardStaggerChild>
-
-                <OnboardStaggerChild>
-                  <ErrorMessage
-                    error={error}
-                    text={operatorErrorText(operatorInfo, t('init.operatorUnreachable'), t('errors.outdatedWallet'))}
-                  />
-                </OnboardStaggerChild>
+                <div className='dw-init-bullets'>
+                  <OnboardStaggerChild>
+                    <BulletPoint icon={<BoltOutlineIcon />} text={t('init.tagline1')} />
+                  </OnboardStaggerChild>
+                  <OnboardStaggerChild>
+                    <BulletPoint icon={<GlobeOutlineIcon />} text={t('init.tagline2')} />
+                  </OnboardStaggerChild>
+                  <OnboardStaggerChild>
+                    <BulletPoint icon={<ShieldCheckOutlineIcon />} text={t('init.tagline3')} />
+                  </OnboardStaggerChild>
+                </div>
               </motion.div>
             </div>
-          </FlexCol>
+          </div>
         </Padded>
       </Content>
-      {isBiometricsSupported() && showPasskeyUI ? (
-        <ButtonsOnBottom>
-          <Button
-            disabled={error || !operatorReady}
-            onClick={() => setPasskeyStep('intro')}
-            label={t('init.createWithPasskey')}
-          />
-          <Button disabled={error} onClick={handlePasskeyLogin} label={t('init.logInWithPasskey')} secondary />
-          <div style={{ padding: '1rem 0' }}>
-            <Text centered color='neutral-500'>
-              <a
-                tabIndex={0}
-                role='button'
-                style={linkStyle}
+
+      <div className='dw-init-footer'>
+        {error || passkeyError ? (
+          <div role='alert' className='dw-init-error'>
+            <ErrorMessage text={passkeyError} error={Boolean(passkeyError)} />
+            <ErrorMessage
+              error={error}
+              text={operatorErrorText(operatorInfo, t('init.operatorUnreachable'), t('errors.outdatedWallet'))}
+            />
+          </div>
+        ) : null}
+        {isBiometricsSupported() && showPasskeyUI ? (
+          <ButtonsOnBottom>
+            <Button
+              disabled={error || !operatorReady}
+              onClick={() => setPasskeyStep('intro')}
+              label={t('init.createWithPasskey')}
+            />
+            <Button disabled={error} onClick={handlePasskeyLogin} label={t('init.logInWithPasskey')} secondary />
+            <div className='flex justify-center'>
+              <button
+                type='button'
+                className='dw-init-passkey-link'
                 onClick={() => {
                   setPasskeyError('')
                   setShowPasskeyUI(false)
                 }}
-                onKeyDown={(e) => e.key === 'Enter' && setShowPasskeyUI(false)}
               >
                 {t('init.orUseAMnemonic')}
-              </a>
-            </Text>
-          </div>
-        </ButtonsOnBottom>
-      ) : (
-        <ButtonsOnBottom>
-          <Button disabled={error || !operatorReady} onClick={handleNewWallet} label={t('init.createWallet')} />
-          <Button disabled={error} onClick={handleOldWallet} label={t('init.restoreWallet')} secondary />
-          {isBiometricsSupported() ? (
-            <div style={{ padding: '1rem 0' }}>
-              <Text centered color='neutral-500'>
-                <a
-                  tabIndex={0}
-                  role='button'
-                  style={linkStyle}
+              </button>
+            </div>
+          </ButtonsOnBottom>
+        ) : (
+          <ButtonsOnBottom>
+            <Button disabled={error || !operatorReady} onClick={handleNewWallet} label={t('init.createWallet')} />
+            <Button disabled={error} onClick={handleOldWallet} label={t('init.restoreWallet')} secondary />
+            {isBiometricsSupported() ? (
+              <div className='flex justify-center'>
+                <button
+                  type='button'
+                  className='dw-init-passkey-link'
                   onClick={() => {
                     setPasskeyError('')
                     setShowPasskeyUI(true)
                   }}
-                  onKeyDown={(e) => e.key === 'Enter' && setShowPasskeyUI(true)}
                 >
                   {t('init.orUseAPasskey')}
-                </a>
-              </Text>
-            </div>
-          ) : null}
-        </ButtonsOnBottom>
-      )}
+                </button>
+              </div>
+            ) : null}
+          </ButtonsOnBottom>
+        )}
+      </div>
+
       <SheetModal
         isOpen={passkeyStep === 'intro' || passkeyStep === 'waiting'}
         onClose={() => passkeyStep === 'intro' && setPasskeyStep(null)}
@@ -403,6 +336,6 @@ export default function Init() {
           <Button label={t('init.createWallet')} onClick={() => createWallet(hdRotation ? 'hd' : 'static')} />
         </FlexCol>
       </SheetModal>
-    </>
+    </div>
   )
 }

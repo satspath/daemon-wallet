@@ -1,6 +1,7 @@
 import { useToast } from '../../components/Toast'
 import { BackupContext } from '../../providers/backup'
 import { useState, useEffect, useContext, useRef } from 'react'
+import { AlertTriangle, Check, EyeOff, Fingerprint, ShieldCheck } from 'lucide-react'
 import Button from '../../components/Button'
 import Padded from '../../components/Padded'
 import Content from '../../components/Content'
@@ -11,26 +12,21 @@ import FlexCol from '../../components/FlexCol'
 import { getPrivateKey, privateKeyToNsec } from '../../lib/privateKey'
 import { hasMnemonic, getMnemonic } from '../../lib/mnemonic'
 import { consoleError } from '../../lib/logs'
-import Shadow from '../../components/Shadow'
 import { defaultPassword, isMainnet } from '../../lib/constants'
 import { ConfigContext } from '../../providers/config'
 import Toggle from '../../components/Toggle'
 import ErrorMessage from '../../components/Error'
-import SafeIcon from '../../icons/Safe'
 import FlexRow from '../../components/FlexRow'
-import DontIcon from '../../icons/Dont'
-import XIcon from '../../icons/X'
 import WarningBox from '../../components/Warning'
 import Modal from '../../components/Modal'
 import InputFake from '../../components/InputFake'
-import OkIcon from '../../icons/Ok'
 import { WalletContext } from '../../providers/wallet'
 import { authenticateUser } from '../../lib/biometrics'
 import { passkeyMnemonic } from '../../lib/passkey'
 import { PasskeyCancelled } from '@arkade-os/sdk'
-import FingerprintIcon from '../../icons/Fingerprint'
 import InputPassword from '../../components/InputPassword'
 import { useTranslation } from '../../providers/language'
+import '../sections.css'
 
 export default function Backup() {
   const { wallet } = useContext(WalletContext)
@@ -139,8 +135,10 @@ export default function Backup() {
       </FlexCol>
       {!secret ? (
         unlocksWithPasskey ? (
-          <FlexCol centered gap='0.5rem'>
-            <FingerprintIcon />
+          <FlexCol centered gap='0.625rem'>
+            <span className='sp-icon-frame' aria-hidden='true'>
+              <Fingerprint size={24} strokeWidth={1.6} />
+            </span>
             <Text centered>{t('unlock.unlockWithPasskey')}</Text>
             <ErrorMessage error={Boolean(error)} text={error} />
           </FlexCol>
@@ -152,17 +150,22 @@ export default function Backup() {
           </FlexCol>
         )
       ) : null}
-      <FlexCol gap='0.25rem'>
-        <FlexRow>
-          <SafeIcon />
+      <FlexCol gap='0.5rem' className='border-t border-[var(--sp-rule)] pt-4'>
+        <FlexRow gap='0.625rem'>
+          <ShieldCheck size={16} strokeWidth={1.75} className='shrink-0 text-[var(--sp-muted)]' aria-hidden='true' />
           <TextSecondary>{t('backup.keepSafe', { secret: secretLabel.toLowerCase() })}</TextSecondary>
         </FlexRow>
-        <FlexRow>
-          <DontIcon />
+        <FlexRow gap='0.625rem'>
+          <EyeOff size={16} strokeWidth={1.75} className='shrink-0 text-[var(--sp-muted)]' aria-hidden='true' />
           <TextSecondary>{t('backup.doNotShare')}</TextSecondary>
         </FlexRow>
-        <FlexRow>
-          <XIcon />
+        <FlexRow gap='0.625rem'>
+          <AlertTriangle
+            size={16}
+            strokeWidth={1.75}
+            className='shrink-0 text-[var(--sp-signal-text)]'
+            aria-hidden='true'
+          />
           <TextSecondary>{t('backup.cantRecover')}</TextSecondary>
         </FlexRow>
       </FlexCol>
@@ -181,32 +184,37 @@ export default function Backup() {
       </Modal>
       <Content>
         <Padded>
-          <FlexCol gap='2rem'>
+          <FlexCol gap='1.5rem' className='settings-page sp-settings'>
             <ErrorMessage error={Boolean(error)} text={error} />
-            <FlexCol border gap='0.5rem' padding='0 0 1rem 0'>
-              <Text thin>{secretLabel}</Text>
+            <section className='settings-section'>
+              <p className='settings-section-label'>{secretLabel}</p>
               <TextSecondary>{t('backup.forYourEyesOnly')}</TextSecondary>
-              <Shadow lighter>
-                <FlexCol gap='10px'>
+              <div className='sp-vault-card'>
+                <div className='font-mono'>
                   <InputFake testId='private-key' text={showSecret ? secret : '*******'} />
-                  {showSecret ? (
-                    <Button onClick={handleCopy} label={t('backup.copyToClipboard')} />
-                  ) : (
-                    <Button
-                      onClick={toggleDialog}
-                      label={isMnemonicWallet ? t('backup.viewRecoveryPhrase') : t('backup.viewPrivateKey')}
-                    />
-                  )}
-                  <FlexRow>
-                    <OkIcon />
-                    <Text small>{t('backup.enoughToRestore')}</Text>
-                  </FlexRow>
-                </FlexCol>
-              </Shadow>
+                </div>
+                {showSecret ? (
+                  <Button onClick={handleCopy} label={t('backup.copyToClipboard')} />
+                ) : (
+                  <Button
+                    onClick={toggleDialog}
+                    label={isMnemonicWallet ? t('backup.viewRecoveryPhrase') : t('backup.viewPrivateKey')}
+                  />
+                )}
+                <FlexRow gap='0.5rem'>
+                  <Check
+                    size={15}
+                    strokeWidth={2}
+                    className='shrink-0 text-[var(--sp-signal-text)]'
+                    aria-hidden='true'
+                  />
+                  <Text small>{t('backup.enoughToRestore')}</Text>
+                </FlexRow>
+              </div>
               {showSecret ? (
                 <WarningBox text={isMnemonicWallet ? t('backup.phraseWarning') : t('backup.privateKeyWarning')} />
               ) : null}
-            </FlexCol>
+            </section>
             <Toggle
               checked={config.nostrBackup}
               onClick={toggleNostrBackup}

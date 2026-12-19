@@ -8,6 +8,7 @@ import Header from './Header'
 import TokenLogo, { tokenLogoTickerForTicker } from '../../components/TokenLogo'
 import { BackupContext } from '@/providers/backup'
 import { useTranslation } from '../../providers/language'
+import '../sections.css'
 
 export default function Currency() {
   const { backupAndUpdateConfig } = useContext(BackupContext)
@@ -23,7 +24,7 @@ export default function Currency() {
       <Header text={t('settings.currency')} back />
       <Content>
         <Padded>
-          <div className='settings-page'>
+          <div className='settings-page sp-settings'>
             <section className='settings-section'>
               <p className='settings-section-label'>{t('settings.currency')}</p>
               <Select

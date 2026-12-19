@@ -1,7 +1,7 @@
 import { ReactNode } from 'react'
 import FlexRow from './FlexRow'
 import FlexCol from './FlexCol'
-import Text from './Text'
+import { cn } from '@/lib/utils'
 
 interface InputContainerProps {
   children: ReactNode
@@ -20,39 +20,29 @@ export default function InputContainer({
   bottomLeft,
   bottomRight,
 }: InputContainerProps) {
-  const TopLabel = () => (
-    <FlexRow between>
-      <Text capitalize color='neutral-500' smaller>
-        {label}
-      </Text>
-      <div>{right}</div>
-    </FlexRow>
-  )
-
-  const BottomLabel = () => (
-    <FlexRow between>
-      <Text capitalize color='neutral-500' smaller>
-        {bottomLeft}
-      </Text>
-      <Text capitalize color='neutral-500' smaller>
-        {bottomRight}
-      </Text>
-    </FlexRow>
-  )
-
   return (
-    <FlexCol className='input-container'>
+    <FlexCol className={cn('input-container', Boolean(error) && 'input-container--error')}>
       <FlexCol gap='0.5rem'>
-        {label || right ? <TopLabel /> : null}
+        {label || right ? (
+          <FlexRow between>
+            <p className='sp-field-label'>{label}</p>
+            <div>{right}</div>
+          </FlexRow>
+        ) : null}
         <div className='input-shell'>
           <FlexRow between>{children}</FlexRow>
         </div>
-        {bottomLeft || bottomRight ? <BottomLabel /> : null}
+        {bottomLeft || bottomRight ? (
+          <FlexRow between>
+            <p className='sp-field-meta'>{bottomLeft}</p>
+            <p className='sp-field-meta'>{bottomRight}</p>
+          </FlexRow>
+        ) : null}
       </FlexCol>
       {Boolean(error) ? (
-        <Text capitalize color='red-500' smaller>
+        <p className='sp-field-error' role='alert'>
           {error}
-        </Text>
+        </p>
       ) : null}
     </FlexCol>
   )

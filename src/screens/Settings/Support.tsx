@@ -3,7 +3,7 @@ import Header from './Header'
 import Content from '../../components/Content'
 import Padded from '../../components/Padded'
 import FlexCol from '../../components/FlexCol'
-import Text, { TextSecondary } from '../../components/Text'
+import { TextSecondary } from '../../components/Text'
 import Button from '../../components/Button'
 import { WalletContext } from '../../providers/wallet'
 import { ConfigContext } from '../../providers/config'
@@ -18,6 +18,7 @@ import { hasChatwootVars, setChatwootLocale, getChatwootLocale } from '../../lib
 import { getDefaultAddress } from '../../lib/address'
 import { gitCommit } from '../../_gitCommit'
 import { useTranslation } from '../../providers/language'
+import '../sections.css'
 
 export default function Support() {
   const { operatorInfo } = useContext(OperatorContext)
@@ -119,10 +120,10 @@ export default function Support() {
   }
 
   const Section = ({ title, text }: { title: string; text: string }) => (
-    <FlexCol gap='0.5rem'>
-      <Text thin>{title}</Text>
+    <div className='sp-support-item'>
+      <p className='sp-eyebrow'>{title}</p>
       <TextSecondary>{text}</TextSecondary>
-    </FlexCol>
+    </div>
   )
 
   return (
@@ -130,12 +131,14 @@ export default function Support() {
       <Header text={t('settings.support')} back />
       <Content>
         <Padded>
-          <FlexCol gap='1rem'>
+          <FlexCol gap='1.25rem' className='settings-page sp-settings'>
             <ErrorMessage error={Boolean(error)} text={error} />
-            <Section title={t('settings.customerSupport')} text={t('settings.customerSupportText')} />
-            <Section title={t('settings.secureChat')} text={t('settings.secureChatText')} />
-            <Section title={t('settings.bugReports')} text={t('settings.bugReportsText')} />
-            <Section title={t('settings.trackProgress')} text={t('settings.trackProgressText')} />
+            <div className='sp-support-list'>
+              <Section title={t('settings.customerSupport')} text={t('settings.customerSupportText')} />
+              <Section title={t('settings.secureChat')} text={t('settings.secureChatText')} />
+              <Section title={t('settings.bugReports')} text={t('settings.bugReportsText')} />
+              <Section title={t('settings.trackProgress')} text={t('settings.trackProgressText')} />
+            </div>
             <ChatwootWidget />
           </FlexCol>
         </Padded>

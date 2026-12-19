@@ -2,10 +2,13 @@ import { useContext, useState } from 'react'
 import { PasskeyCancelled } from '@arkade-os/sdk'
 import { WalletContext } from '../../providers/wallet'
 import { consoleError } from '../../lib/logs'
+import BrandMark from '../../components/BrandMark'
 import NeedsPassword from '../../components/NeedsPassword'
 import Header from '../../components/Header'
+import SignalField from '../../components/SignalField'
 import { NavigationContext, Pages } from '../../providers/navigation'
 import { useTranslation } from '../../providers/language'
+import './home-en-registro.css'
 
 export default function Unlock() {
   const { navigate } = useContext(NavigationContext)
@@ -50,9 +53,24 @@ export default function Unlock() {
   if (unlocking) return null
 
   return (
-    <>
+    <div className='dw-unlock-shell'>
       <Header text={t('unlock.title')} />
+      <div className='dw-unlock-plate-wrap'>
+        <div className='dw-unlock-plate'>
+          <div className='dw-hero-plate__art' aria-hidden='true'>
+            <SignalField variant='unlock' />
+          </div>
+          <div className='dw-unlock-plate__scrim' aria-hidden='true' />
+          <div className='dw-unlock-plate__lockup'>
+            <BrandMark size={32} variant='light' alt='Daemon Wallet' />
+            <div className='dw-unlock-plate__copy'>
+              <span className='dw-unlock-plate__name'>Daemon Wallet</span>
+              <span className='dw-unlock-plate__sub'>SatsPath</span>
+            </div>
+          </div>
+        </div>
+      </div>
       <NeedsPassword error={error} onPassword={handleUnlock} onPasskey={handlePasskey} />
-    </>
+    </div>
   )
 }

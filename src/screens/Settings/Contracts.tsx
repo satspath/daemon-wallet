@@ -1,4 +1,5 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { Check, ChevronDown, ChevronUp, Copy, ExternalLink } from 'lucide-react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import {
   Contract,
@@ -15,14 +16,9 @@ import Content from '../../components/Content'
 import Padded from '../../components/Padded'
 import FlexCol from '../../components/FlexCol'
 import FlexRow from '../../components/FlexRow'
-import Shadow from '../../components/Shadow'
-import Text, { TextSecondary } from '../../components/Text'
+import { TextSecondary } from '../../components/Text'
 import LoadingLogo from '../../components/LoadingLogo'
-import CopyIcon from '../../icons/Copy'
-import CheckMarkIcon from '../../icons/CheckMark'
-import ChevronDownIcon from '../../icons/ChevronDown'
-import ChevronUpIcon from '../../icons/ChevronUp'
-import ExternalLinkIcon from '../../icons/ExternalLink'
+import '../sections.css'
 import { WalletContext } from '../../providers/wallet'
 import { OperatorContext } from '../../providers/operator'
 import { isUnixTimestamp, localizedAgo, prettyDate, prettyLongText } from '../../lib/format'
@@ -104,25 +100,29 @@ function CopyRow({ label, value, link }: { label: string; value: string; link?: 
 
   return (
     <FlexRow between onClick={handleCopy}>
-      <FlexCol gap='0'>
-        <TextSecondary>{label}</TextSecondary>
-        <Text small>{prettyLongText(value)}</Text>
+      <FlexCol gap='0.125rem'>
+        <span className='sp-eyebrow'>{label}</span>
+        <span className='sp-mono-data text-xs text-foreground'>{prettyLongText(value)}</span>
       </FlexCol>
-      <FlexRow end gap='0.5rem'>
+      <FlexRow end gap='0.375rem'>
         {link ? (
-          <Shadow flex>
-            <span
-              style={{ display: 'flex' }}
-              onClick={(e) => {
-                e.stopPropagation()
-                window.open(link, '_blank', 'noreferrer')
-              }}
-            >
-              <ExternalLinkIcon small />
-            </span>
-          </Shadow>
+          <span
+            className='sp-btn-icon sp-btn-icon--sm sp-btn-icon--muted'
+            onClick={(e) => {
+              e.stopPropagation()
+              window.open(link, '_blank', 'noreferrer')
+            }}
+          >
+            <ExternalLink size={13} strokeWidth={1.75} aria-hidden='true' />
+          </span>
         ) : null}
-        <Shadow flex>{copied ? <CheckMarkIcon small /> : <CopyIcon small />}</Shadow>
+        <span className='sp-btn-icon sp-btn-icon--sm sp-btn-icon--muted'>
+          {copied ? (
+            <Check size={13} strokeWidth={2} aria-hidden='true' />
+          ) : (
+            <Copy size={13} strokeWidth={1.75} aria-hidden='true' />
+          )}
+        </span>
       </FlexRow>
     </FlexRow>
   )
@@ -131,57 +131,29 @@ function CopyRow({ label, value, link }: { label: string; value: string; link?: 
 function DeprecatedSignerBadge({ status }: { status: SignerStatus | null }) {
   const { t } = useTranslation()
   if (status === 'EXPIRED')
-    return (
-      <Text tiny color='red'>
-        {t('contracts.deprecatedSignerCutoff')}
-      </Text>
-    )
+    return <span className='sp-status-tag sp-status-tag--danger'>{t('contracts.deprecatedSignerCutoff')}</span>
   if (status === 'MIGRATABLE' || status === 'DUE_NOW')
-    return (
-      <Text tiny color='orange'>
-        {t('contracts.deprecatedSigner')}
-      </Text>
-    )
+    return <span className='sp-status-tag sp-status-tag--warn'>{t('contracts.deprecatedSigner')}</span>
   return null
 }
 
 function PastRefundLocktimeBadge({ refundLocktime }: { refundLocktime: number }) {
   const { t } = useTranslation()
   if (isUnixTimestamp(refundLocktime) && Date.now() > refundLocktime * 1000)
-    return (
-      <Text tiny color='orange'>
-        {t('contracts.pastRefundLocktime')}
-      </Text>
-    )
+    return <span className='sp-status-tag sp-status-tag--warn'>{t('contracts.pastRefundLocktime')}</span>
   return null
 }
 
 function Chip({ label, active, onClick }: { label: string; active: boolean; onClick: () => void }) {
   return (
-    <div
-      role='button'
-      tabIndex={0}
+    <button
+      type='button'
       onClick={onClick}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault()
-          onClick()
-        }
-      }}
-      style={{
-        padding: '0.25rem 0.6rem',
-        borderRadius: '999px',
-        cursor: 'pointer',
-        border: '1px solid var(--neutral-100)',
-        backgroundColor: active ? 'var(--neutral-100)' : 'transparent',
-        WebkitTapHighlightColor: 'transparent',
-        whiteSpace: 'nowrap',
-      }}
+      className={`sp-btn-compact sp-btn-compact--sm${active ? ' sp-btn-compact--active' : ''}`}
+      aria-pressed={active}
     >
-      <Text tiny color={active ? 'text' : 'neutral-500'}>
-        {label}
-      </Text>
-    </div>
+      {label}
+    </button>
   )
 }
 
@@ -193,43 +165,42 @@ function ContractCard({ item, open, onToggle }: { item: ContractView; open: bool
   const refundLocktime = isNaN(raw) ? 0 : raw
 
   return (
-    <Shadow lighter border>
-      <FlexCol gap={open ? '0.5rem' : '0'}>
+    <div className='sp-ledger-card'>
+      <FlexCol gap={open ? '0.625rem' : '0'}>
         {/* Compact, tappable summary — expands to the full address/script/parameters. */}
         <FlexRow between onClick={onToggle}>
-          <FlexCol gap='0.5rem'>
-            <Text small>{contract.label || contract.type}</Text>
-            <Text tiny color='neutral-500'>
-              {prettyLongText(address)}
-            </Text>
+          <FlexCol gap='0.375rem'>
+            <span className='font-sans text-sm font-medium text-foreground'>{contract.label || contract.type}</span>
+            <span className='sp-mono-data text-xs text-[var(--sp-muted)]'>{prettyLongText(address)}</span>
             <DeprecatedSignerBadge status={status} />
             <PastRefundLocktimeBadge refundLocktime={refundLocktime} />
           </FlexCol>
-          <FlexRow>
-            <FlexCol gap='0.5rem' end>
-              <Text tiny color={contract.state === 'active' ? 'green' : 'neutral-500'}>
+          <FlexRow gap='0.5rem'>
+            <FlexCol gap='0.25rem' end>
+              <span className={`sp-status-tag${contract.state === 'active' ? ' sp-status-tag--green' : ''}`}>
                 {contract.state}
-              </Text>
-              <Text tiny color='neutral-500'>
+              </span>
+              <span className='sp-mono-data text-[11px] text-[var(--sp-muted)]'>
                 {contract.createdAt ? localizedAgo(contract.createdAt, t) : t('common.unknown')}
-              </Text>
+              </span>
             </FlexCol>
-            {open ? <ChevronUpIcon /> : <ChevronDownIcon />}
+            <span className='text-[var(--sp-muted)]' aria-hidden='true'>
+              {open ? <ChevronUp size={16} strokeWidth={1.75} /> : <ChevronDown size={16} strokeWidth={1.75} />}
+            </span>
           </FlexRow>
         </FlexRow>
         {open ? (
-          <>
-            <hr className='dashed' />
+          <FlexCol gap='0.625rem' className='border-t border-[var(--sp-rule)] pt-2.5'>
             <CopyRow label={t('common.address')} value={address} link={explorer || undefined} />
             <CopyRow label={t('contracts.script')} value={contract.script} />
             {isUnixTimestamp(refundLocktime) ? (
               <CopyRow label={t('contracts.refundLocktime')} value={prettyDate(refundLocktime, language)} />
             ) : null}
             {encoded ? <CopyRow label={t('contracts.parameters')} value={encoded} /> : null}
-          </>
+          </FlexCol>
         ) : null}
       </FlexCol>
-    </Shadow>
+    </div>
   )
 }
 
@@ -347,11 +318,12 @@ export default function Contracts() {
       <Content noRefresh noFade>
         <Padded>
           <div
+            className='settings-page sp-settings'
             style={{
               display: 'flex',
               flexDirection: 'column',
               alignItems: 'stretch',
-              gap: '1rem',
+              gap: '0.875rem',
               height: '100%',
               width: '100%',
             }}
@@ -362,30 +334,20 @@ export default function Contracts() {
               onChange={(e) => setQuery(e.target.value)}
               placeholder={t('contracts.searchPlaceholder')}
               spellCheck={false}
-              style={{
-                width: '100%',
-                boxSizing: 'border-box',
-                padding: '0.45rem 0.7rem',
-                borderRadius: '0.5rem',
-                border: '1px solid var(--neutral-100)',
-                background: 'transparent',
-                color: 'var(--text)',
-                fontSize: 14,
-                outline: 'none',
-              }}
+              className='w-full rounded-[10px] border border-[var(--sp-rule-strong)] bg-[var(--sp-surface)] px-3 py-2.5 font-mono text-sm text-foreground outline-none focus-visible:outline-2 focus-visible:outline-[var(--brand-focus)]'
             />
-            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.35rem' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.375rem' }}>
               <Chip label={t('contracts.active')} active={tab === 'Active'} onClick={() => setTab('Active')} />
               <Chip label={t('contracts.inactive')} active={tab === 'Inactive'} onClick={() => setTab('Inactive')} />
               {types.length > 2 ? (
                 <>
-                  <div style={{ width: 1, height: 18, background: 'var(--neutral-100)', margin: '0 0.15rem' }} />
+                  <div style={{ width: 1, height: 18, background: 'var(--sp-rule)', margin: '0 0.15rem' }} />
                   {types.map((t) => (
                     <Chip key={t} label={t} active={typeFilter === t} onClick={() => setTypeFilter(t)} />
                   ))}
                 </>
               ) : null}
-              <Text tiny color='neutral-500'>{`· ${filtered.length}`}</Text>
+              <span className='sp-eyebrow'>{`· ${filtered.length}`}</span>
             </div>
             {filtered.length === 0 ? (
               <TextSecondary>{t('contracts.noContracts')}</TextSecondary>

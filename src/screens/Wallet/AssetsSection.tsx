@@ -8,6 +8,7 @@ import { prettyFiatAmount } from '../../lib/format'
 import { FlowContext } from '../../providers/flow'
 import { WalletContext } from '../../providers/wallet'
 import { useTranslation } from '../../providers/language'
+import './home-en-registro.css'
 
 export default function AssetsSection() {
   const { config } = useContext(ConfigContext)
@@ -45,11 +46,16 @@ export default function AssetsSection() {
   }
 
   return (
-    <section className='home-section'>
-      <div className='flex w-full items-center justify-between px-1'>
-        <span className='home-section-label'>{t('wallet.accounts')}</span>
+    <section className='dw-section'>
+      <div className='dw-section__head'>
+        <h2 className='dw-section__title'>{t('wallet.accounts')}</h2>
+        {accountRows.length > 0 ? (
+          <span className='dw-section__count' aria-hidden='true'>
+            {String(accountRows.length).padStart(2, '0')}
+          </span>
+        ) : null}
       </div>
-      <div className='home-section__content'>
+      <div className='dw-ledger'>
         {accountRows.map((row) => (
           <AssetCard
             key={row.assetId}

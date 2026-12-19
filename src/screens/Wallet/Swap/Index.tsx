@@ -12,11 +12,9 @@ import Padded from '../../../components/Padded'
 import TokenLogo, { tokenLogoTickerForAsset } from '../../../components/TokenLogo'
 import { toast } from '../../../components/Toast'
 import WalletSuccessSplash from '../../../components/WalletSuccessSplash'
+import { ArrowLeftRight, ArrowUpDown, ChevronDown, Delete, Info, Plus, Search } from 'lucide-react'
 import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from '../../../components/ui/drawer'
-import ArrowUpDownIcon from '../../../icons/ArrowUpDown'
-import ChevronDownIcon from '../../../icons/ChevronDown'
-import InfoIcon from '../../../icons/Info'
-import SwapIcon from '../../../icons/Swap'
+import '../../sections.css'
 import { EASE_IN_OUT_QUINT_TUPLE, EASE_OUT_QUINT_TUPLE } from '../../../lib/animations'
 import { atomicToUnits, unitsToAtomic } from '../../../lib/assets'
 import { extractError } from '../../../lib/error'
@@ -768,7 +766,7 @@ export default function WalletSwap() {
       <Header text={t('swap.title')} back={handleBack} />
       <Content className='asset-swap-content'>
         <Padded>
-          <div className='asset-swap-lab'>
+          <div className='asset-swap-lab sp-swap'>
             <AnimatePresence mode='wait' initial={false}>
               {step === 'select-from' ? (
                 <motion.section
@@ -957,7 +955,7 @@ function SwapUnavailableState() {
   return (
     <div className='swap-unavailable-state'>
       <span className='swap-unavailable-state__icon'>
-        <SwapIcon />
+        <ArrowLeftRight size={24} strokeWidth={1.65} aria-hidden='true' />
       </span>
       <div>
         <p>{t('swap.swapsUnavailable')}</p>
@@ -994,7 +992,8 @@ function SwapAssetList({
         <p>{title}</p>
         <span>{t('swap.selectAssetToTradeFrom')}</span>
       </div>
-      <label className='swap-search-field'>
+      <label className='swap-search-field sp-swap-search'>
+        <Search size={16} strokeWidth={1.75} className='shrink-0 text-[var(--sp-muted)]' aria-hidden='true' />
         <span>{t('swap.searchAssets')}</span>
         <input
           type='search'
@@ -1205,7 +1204,7 @@ function SwapComposer({
                     transition={{ layout: amountValueTransition }}
                     aria-hidden='true'
                   >
-                    <ArrowUpDownIcon />
+                    <ArrowUpDown size={14} strokeWidth={1.75} />
                   </motion.span>
                 </button>
               ) : null}
@@ -1223,7 +1222,7 @@ function SwapComposer({
         disabled={!canSwapSides}
         onClick={onSwapSides}
       >
-        <SwapIcon />
+        <ArrowUpDown size={17} strokeWidth={1.75} aria-hidden='true' />
       </motion.button>
 
       <button type='button' className='swap-receive-card' onClick={onOpenReceiveDrawer}>
@@ -1245,12 +1244,14 @@ function SwapComposer({
           </>
         ) : (
           <>
-            <span className='swap-receive-card__empty'>+</span>
+            <span className='swap-receive-card__empty'>
+              <Plus size={18} strokeWidth={1.75} aria-hidden='true' />
+            </span>
             <div>
               <span>{t('swap.receive')}</span>
               <small>{t('swap.chooseAsset')}</small>
             </div>
-            <ChevronDownIcon />
+            <ChevronDown size={16} strokeWidth={1.75} className='shrink-0 text-[var(--sp-muted)]' aria-hidden='true' />
           </>
         )}
       </button>
@@ -1423,7 +1424,7 @@ function Keypad({ amount, onPress }: { amount: string; onPress: (key: string) =>
             onClick={() => onPress(key)}
             aria-label={key === 'Back' ? t('swap.deleteDigit') : key}
           >
-            {key === 'Back' ? '<' : key}
+            {key === 'Back' ? <Delete size={20} strokeWidth={1.65} aria-hidden='true' /> : key}
           </button>
         ))}
       </div>
@@ -1458,7 +1459,7 @@ function AssetPickerDrawer({
   return (
     <Drawer open={open} onOpenChange={onOpenChange}>
       <DrawerContent
-        className='swap-drawer-content swap-review-drawer-content'
+        className='sp-swap swap-drawer-content swap-review-drawer-content'
         initialFocus={(openType) => openType === 'keyboard'}
         finalFocus={(closeType) => closeType === 'keyboard'}
       >
@@ -1467,7 +1468,8 @@ function AssetPickerDrawer({
           <DrawerDescription>{t('swap.pickAssetForSide')}</DrawerDescription>
         </DrawerHeader>
         <div className='swap-drawer-body'>
-          <label className='swap-search-field'>
+          <label className='swap-search-field sp-swap-search'>
+            <Search size={16} strokeWidth={1.75} className='shrink-0 text-[var(--sp-muted)]' aria-hidden='true' />
             <span>{t('swap.searchAssets')}</span>
             <input
               type='search'
@@ -1559,7 +1561,7 @@ function ReviewDrawer({
 
   return (
     <Drawer open={open} onOpenChange={onOpenChange}>
-      <DrawerContent className='swap-drawer-content'>
+      <DrawerContent className='sp-swap swap-drawer-content'>
         <DrawerHeader className='swap-review-header'>
           <DrawerTitle>{t('swap.reviewSwap')}</DrawerTitle>
           <DrawerDescription>{t('swap.reviewSwapDescription')}</DrawerDescription>
@@ -1738,7 +1740,7 @@ function RateLabel() {
             if (event.pointerType === 'mouse') hideTooltip()
           }}
         >
-          <InfoIcon />
+          <Info size={14} strokeWidth={1.75} aria-hidden='true' />
         </button>
         <AnimatePresence>
           {tooltipOpen ? (

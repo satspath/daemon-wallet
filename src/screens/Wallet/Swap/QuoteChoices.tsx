@@ -1,9 +1,9 @@
 import { useCallback, useContext, useEffect, useId, useRef, useState } from 'react'
+import { ArrowRight, Loader2, RefreshCw, X } from 'lucide-react'
 import type { OpenRfqAuction, OpenRfqOffer, Quote } from '@arkade-os/swap'
 import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from '../../../components/ui/drawer'
-import ArrowIcon from '../../../icons/Arrow'
-import XIcon from '../../../icons/X'
 import { extractError } from '../../../lib/error'
+import '../../sections.css'
 import { hapticTap } from '../../../lib/haptics'
 import { newRequestId } from '../../../lib/requestId'
 import { SwapsContext } from '../../../providers/swaps'
@@ -156,12 +156,14 @@ export default function QuoteChoices({
 
   return (
     <Drawer open={open} onOpenChange={onOpenChange}>
-      <DrawerContent className='swap-drawer-content swap-quotes'>
-        <DrawerHeader className='block px-5 pt-3 pb-4'>
+      <DrawerContent className='sp-swap swap-drawer-content swap-quotes'>
+        <DrawerHeader className='block border-b border-[var(--sp-rule)] px-5 pt-3 pb-4'>
           <div className='flex items-center justify-between gap-3 text-left'>
             <div className='min-w-0'>
-              <DrawerTitle className='text-lg'>{t('swap.selectQuote')}</DrawerTitle>
-              <DrawerDescription className='mt-1 text-[13px]'>
+              <DrawerTitle className='font-sans text-lg font-semibold tracking-[-0.02em]'>
+                {t('swap.selectQuote')}
+              </DrawerTitle>
+              <DrawerDescription className='mt-1 font-mono text-xs text-[var(--sp-muted)]'>
                 {formatQuoteAmount(amount, from.decimals)} {from.ticker} {t('swap.routeConnector')} {to.ticker}
                 {to.networkLabel ? ` (${to.networkLabel})` : ''}
               </DrawerDescription>
@@ -169,69 +171,81 @@ export default function QuoteChoices({
             <button
               type='button'
               aria-label={t('common.close')}
-              className='flex size-11 shrink-0 items-center justify-center rounded-full text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary'
+              className='sp-btn-icon sp-btn-icon--lg shrink-0 rounded-[10px]'
               onClick={() => onOpenChange(false)}
             >
-              <XIcon />
+              <X size={18} strokeWidth={1.75} aria-hidden='true' />
             </button>
           </div>
         </DrawerHeader>
-        <div className='flex min-h-0 flex-col gap-4 overflow-y-auto px-5 pb-5'>
+        <div className='flex min-h-0 flex-col gap-4 overflow-y-auto px-5 pt-4 pb-5'>
           {allowSmartRouting && automaticAmount !== undefined ? (
             <button
               type='button'
               aria-label={t('swap.useSmartRouting')}
               aria-describedby={`${descriptionId}-smart-amount`}
-              className='flex min-h-16 items-center gap-3 rounded-xl bg-muted/50 px-3 py-3 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50'
+              className='flex min-h-16 items-center gap-3 rounded-[12px] border border-[var(--sp-rule-strong)] bg-[var(--sp-surface)] px-3.5 py-3 text-left transition-colors hover:bg-[var(--sp-hover)] focus-visible:outline-2 focus-visible:outline-[var(--brand-focus)] disabled:opacity-50'
               disabled={loading || Boolean(selecting)}
               onClick={() => {
                 hapticTap()
                 onSmartRouting()
               }}
             >
-              <span className='min-w-0 flex-1 font-medium'>{t('swap.smartRouting')}</span>
+              <span className='min-w-0 flex-1 font-sans text-sm font-medium tracking-[-0.01em]'>
+                {t('swap.smartRouting')}
+              </span>
               <strong
                 id={`${descriptionId}-smart-amount`}
-                className='max-w-[55%] text-right tabular-nums [overflow-wrap:anywhere]'
+                className='max-w-[55%] text-right font-mono text-sm font-medium tabular-nums [overflow-wrap:anywhere]'
               >
                 {formatQuoteAmount(automaticAmount, to.decimals)} {to.ticker}
               </strong>
-              <span aria-hidden='true' className='text-muted-foreground'>
-                <ArrowIcon />
+              <span aria-hidden='true' className='text-[var(--sp-muted)]'>
+                <ArrowRight size={16} strokeWidth={1.75} />
               </span>
             </button>
           ) : null}
           <section aria-label={t('swap.openOffers')}>
-            <div className='flex min-h-11 items-center justify-between gap-3'>
-              <h3 className='text-sm font-medium'>{t('swap.openOffers')}</h3>
+            <div className='flex min-h-11 items-center justify-between gap-3 border-b border-[var(--sp-rule)] pb-1'>
+              <h3 className='sp-eyebrow'>{t('swap.openOffers')}</h3>
               <button
                 type='button'
                 aria-label={t(auction ? 'swap.refreshOffers' : 'swap.findOpenOffers')}
                 aria-busy={loading || undefined}
-                className='min-h-11 rounded-lg px-2 text-sm font-medium text-[var(--purpletext)] focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50'
+                className='sp-btn-compact min-h-9'
                 disabled={loading || Boolean(selecting)}
                 onClick={() => {
                   hapticTap()
                   void findOffers()
                 }}
               >
+                <RefreshCw
+                  size={12}
+                  strokeWidth={1.75}
+                  className={loading ? 'animate-spin motion-reduce:animate-none' : undefined}
+                  aria-hidden='true'
+                />
                 {t(auction ? 'swap.refreshOffersShort' : 'swap.findOpenOffers')}
               </button>
             </div>
-            <div className='flex flex-col gap-3'>
-              <p className='text-xs text-muted-foreground'>{t('swap.openOffersPrivacy')}</p>
+            <div className='mt-3 flex flex-col gap-3'>
+              <p className='text-xs leading-relaxed text-[var(--sp-muted)]'>{t('swap.openOffersPrivacy')}</p>
               {loading ? (
-                <p role='status' className='py-4 text-sm text-muted-foreground'>
+                <p
+                  role='status'
+                  className='flex items-center gap-2 py-4 font-mono text-xs uppercase tracking-[0.06em] text-[var(--sp-muted)]'
+                >
+                  <span className='sp-signal-dot' aria-hidden='true' />
                   {t('swap.collectingOffers')}
                 </p>
               ) : null}
               {auction && offers.length === 0 ? (
-                <p role='status' className='py-4 text-sm text-muted-foreground'>
+                <p role='status' className='py-4 font-mono text-xs text-[var(--sp-muted)]'>
                   {t('swap.noOpenOffers')}
                 </p>
               ) : null}
               {offers.length > 0 ? (
-                <div className='divide-y divide-border overflow-hidden rounded-xl border border-border'>
+                <div className='divide-y divide-[var(--sp-rule)] overflow-hidden rounded-[12px] border border-[var(--sp-rule)] bg-[var(--sp-surface)]'>
                   {offers.map((offer, index) => {
                     const expired = offer.expiresAt <= now
                     const best = index === 0 && !expired
@@ -243,7 +257,7 @@ export default function QuoteChoices({
                           aria-describedby={`${descriptionId}-${offer.id}-identity ${descriptionId}-${offer.id}-amount${best ? ` ${descriptionId}-${offer.id}-best` : ''}`}
                           aria-busy={selecting === offer.id || undefined}
                           disabled={expired || loading || Boolean(selecting)}
-                          className={`grid w-full grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-3 px-3 py-3 text-left hover:bg-muted/50 focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-45 ${best ? 'bg-[var(--purple10)]' : ''}`}
+                          className={`grid w-full grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-3 px-3.5 py-3 text-left transition-colors hover:bg-[var(--sp-hover)] focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-[var(--brand-focus)] disabled:opacity-45 ${best ? 'sp-quote-best' : ''}`}
                           onClick={() => {
                             hapticTap()
                             void choose(offer)
@@ -251,28 +265,31 @@ export default function QuoteChoices({
                         >
                           <span className='min-w-0'>
                             <span className='flex flex-wrap items-center gap-x-2 gap-y-1'>
-                              <span className='font-medium [overflow-wrap:anywhere]'>{offer.solverName}</span>
+                              <span className='font-sans text-sm font-medium [overflow-wrap:anywhere]'>
+                                {offer.solverName}
+                              </span>
                               {best ? (
                                 <span
                                   id={`${descriptionId}-${offer.id}-best`}
-                                  className='text-[11px] font-medium text-[var(--purpletext)]'
+                                  className='inline-flex items-center gap-1 font-mono text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--sp-signal-text)]'
                                 >
+                                  <span className='sp-signal-dot' aria-hidden='true' />
                                   {t('swap.bestReceiveAmount')}
                                 </span>
                               ) : null}
                             </span>
                             <span
                               id={`${descriptionId}-${offer.id}-identity`}
-                              className='mt-1 block text-[11px] text-muted-foreground'
+                              className='mt-1 block font-mono text-[11px] text-[var(--sp-muted)]'
                             >
                               {offer.solverPubkey.slice(0, 6)}…{offer.solverPubkey.slice(-6)}
                             </span>
                           </span>
                           <span id={`${descriptionId}-${offer.id}-amount`} className='min-w-0 text-right'>
-                            <strong className='block text-base font-semibold tabular-nums [overflow-wrap:anywhere]'>
+                            <strong className='block font-mono text-sm font-semibold tabular-nums [overflow-wrap:anywhere]'>
                               {formatQuoteAmount(offer.toAmount, to.decimals)} {to.ticker}
                             </strong>
-                            <span className='mt-1 block text-[11px] text-muted-foreground'>
+                            <span className='mt-1 block font-mono text-[11px] text-[var(--sp-muted)]'>
                               {expired
                                 ? t('swap.offerExpired')
                                 : t('swap.offerExpiresIn', { seconds: offer.expiresAt - now })}
@@ -280,12 +297,16 @@ export default function QuoteChoices({
                           </span>
                           <span
                             aria-hidden='true'
-                            className='flex w-4 items-center justify-center text-muted-foreground'
+                            className='flex w-4 items-center justify-center text-[var(--sp-muted)]'
                           >
                             {selecting === offer.id ? (
-                              <span className='block size-4 animate-spin rounded-full border-2 border-current border-r-transparent motion-reduce:animate-none' />
+                              <Loader2
+                                size={15}
+                                strokeWidth={1.75}
+                                className='animate-spin motion-reduce:animate-none'
+                              />
                             ) : (
-                              <ArrowIcon />
+                              <ArrowRight size={15} strokeWidth={1.75} />
                             )}
                           </span>
                         </button>
@@ -294,9 +315,11 @@ export default function QuoteChoices({
                   })}
                 </div>
               ) : null}
-              {offers.length > 0 ? <p className='text-xs text-muted-foreground'>{t('swap.offerPricingNote')}</p> : null}
+              {offers.length > 0 ? (
+                <p className='text-xs text-[var(--sp-muted)]'>{t('swap.offerPricingNote')}</p>
+              ) : null}
               {to.networkLabel ? (
-                <p className='text-xs text-muted-foreground'>{t('swap.offerBitcoinFeeNote')}</p>
+                <p className='text-xs text-[var(--sp-muted)]'>{t('swap.offerBitcoinFeeNote')}</p>
               ) : null}
             </div>
           </section>
@@ -305,8 +328,8 @@ export default function QuoteChoices({
               {error}
             </p>
           ) : null}
-          <details className='text-xs text-muted-foreground'>
-            <summary className='min-h-11 cursor-pointer rounded py-3 focus-visible:outline-2 focus-visible:outline-primary'>
+          <details className='border-t border-[var(--sp-rule)] pt-1 text-xs text-[var(--sp-muted)]'>
+            <summary className='min-h-11 cursor-pointer rounded py-3 font-mono text-[11px] uppercase tracking-[0.06em] focus-visible:outline-2 focus-visible:outline-[var(--brand-focus)]'>
               {t('swap.aboutOffers')}
             </summary>
             <p className='pt-1 leading-relaxed'>{t('swap.openOffersDisclosure')}</p>

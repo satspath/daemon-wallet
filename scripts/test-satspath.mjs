@@ -824,7 +824,7 @@ async function run() {
       await appPage.reload({ waitUntil: 'domcontentloaded' })
       await appPage.getByRole('button', { name: 'Create wallet', exact: true, disabled: false }).waitFor({ timeout: 15_000 })
       await appPage.getByRole('heading', { name: 'Welcome to Daemon Wallet' }).waitFor({ state: 'visible', timeout: 15_000 })
-      await checkAutoMarks(appPage, 28, '')
+      await checkAutoMarks(appPage, 32, '')
       const title = await appPage.title()
       assert.match(title, /Daemon Wallet/i, `Unexpected app title: ${title}`)
       assert.equal(await appPage.getByText('SatsPath', { exact: true }).isVisible(), true, 'Expected SatsPath brand text')

@@ -1,8 +1,8 @@
 import { useContext, useState } from 'react'
+import { ArrowLeft, ChevronRight, Users } from 'lucide-react'
 import { BackupContext } from '../../providers/backup'
+import '../sections.css'
 import './Contacts.css'
-import ArrowIcon from '../../icons/Arrow'
-import BackIcon from '../../icons/Back'
 import Button from '../../components/Button'
 import Content from '../../components/Content'
 import ErrorMessage from '../../components/Error'
@@ -11,7 +11,6 @@ import InputContainer from '../../components/InputContainer'
 import Padded from '../../components/Padded'
 import SheetModal from '../../components/SheetModal'
 import TransactionsList from '../../components/TransactionsList'
-import UsersRound from '../../icons/UsersRound'
 import {
   contactAddressForActivity,
   contactDisplayName,
@@ -133,7 +132,7 @@ export default function Contacts() {
       <Header text={t('contacts.title')} back />
       <Content>
         <Padded>
-          <div className='settings-page contact-page'>
+          <div className='settings-page sp-settings contact-page'>
             {contact ? (
               <>
                 <section className='contact-detail'>
@@ -144,7 +143,7 @@ export default function Contacts() {
                       aria-label={t('contacts.title')}
                       onClick={() => setSelected(undefined)}
                     >
-                      <BackIcon />
+                      <ArrowLeft size={16} strokeWidth={1.75} aria-hidden='true' />
                     </button>
                     <span className='settings-section-label'>{t('contacts.saved')}</span>
                   </div>
@@ -222,14 +221,16 @@ export default function Contacts() {
                             </span>
                           </span>
                           <span className='settings-row__chevron' aria-hidden='true'>
-                            <ArrowIcon />
+                            <ChevronRight size={16} strokeWidth={1.75} />
                           </span>
                         </button>
                       ))}
                     </div>
                   ) : (
                     <div className='contact-empty'>
-                      <UsersRound size={24} />
+                      <span className='sp-icon-frame' aria-hidden='true'>
+                        <Users size={22} strokeWidth={1.65} />
+                      </span>
                       <h2>{t('contacts.empty')}</h2>
                       <p>{t('contacts.emptyHint')}</p>
                     </div>
@@ -275,8 +276,11 @@ export default function Contacts() {
         </Padded>
       </Content>
       <SheetModal isOpen={editing} onClose={closeEditor}>
-        <div className='contact-form'>
-          <p className='settings-section-label'>{editorTitle}</p>
+        <div className='contact-form sp-sheet'>
+          <div className='sp-sheet-header'>
+            <p className='sp-eyebrow'>{t('contacts.title')}</p>
+            <p className='sp-sheet-title'>{editorTitle}</p>
+          </div>
           <ErrorMessage error={Boolean(error)} text={error} />
           <InputContainer label={t('contacts.name')}>
             <input

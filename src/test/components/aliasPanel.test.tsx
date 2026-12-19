@@ -1,0 +1,536 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import AliasPanel from '../../components/AliasPanel'
+import { getLocalPublicKeysStorageKey, saveLocalPublicKeys } from '../../lib/aliasClaim'
+import { saveWalletToStorage } from '../../lib/storage'
+import { OperatorContext } from '../../providers/operator'
+import { WalletContext } from '../../providers/wallet'
+import { operatorPin } from '../fixtures/satspath'
+import lightning from '../fixtures/sdk-signed-lightning.json'
+import { mockOperatorContextValue, mockWalletContextValue } from '../screens/mocks'
+
+vi.mock('../../components/SheetModal', () => ({
+  default: ({ isOpen, children, ariaLabel }: { isOpen: boolean; children?: React.ReactNode; ariaLabel?: string }) =>
+    isOpen ? (
+      <div role='dialog' aria-label={ariaLabel} data-testid='sheet-modal'>
+        {children}
+      </div>
+    ) : null,
+}))
+
+const IDENTITY_PUBKEY = lightning.signed.profile.identity_pubkey
+const RECEIVER_PUBKEY = lightning.receiver
+const OPERATOR_PUBKEY = operatorPin
+const OTHER_WALLET_PUBKEY = RECEIVER_PUBKEY
+
+const originalLocation = window.location
+const originalClipboard = navigator.clipboard
+
+const setLocation = (protocol: string, hostname: string) => {
+  Object.defineProperty(window, 'location', {
+    configurable: true,
+    value: {
+      ...originalLocation,
+      protocol,
+      hostname,
+      origin: `${protocol}//${hostname}`,
+    },
+  })
+}
+
+const renderPanel = (options?: { walletPubkey?: string; network?: string; operatorNetwork?: string }) => {
+  const walletPubkey = options?.walletPubkey ?? IDENTITY_PUBKEY
+  const network = options?.network ?? 'bitcoin'
+  const operatorNetwork = options?.operatorNetwork ?? network
+
+  return render(
+    <OperatorContext.Provider
+      value={{
+        ...mockOperatorContextValue,
+        operatorInfo: { ...mockOperatorContextValue.operatorInfo, network: operatorNetwork },
+      }}
+    >
+      <WalletContext.Provider
+        value={{
+          ...mockWalletContextValue,
+          wallet: { ...mockWalletContextValue.wallet, pubkey: walletPubkey, network: network as '' },
+        }}
+      >
+        <AliasPanel />
+      </WalletContext.Provider>
+    </OperatorContext.Provider>,
+  )
+}
+
+const jsonResponse = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  })
+
+describe('AliasPanel', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    setLocation('https:', 'wallet.example.com')
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: true })
+  })
+
+  afterEach(() => {
+    Object.defineProperty(window, 'location', { configurable: true, value: originalLocation })
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: originalClipboard })
+    vi.unstubAllGlobals()
+  })
+
+  it('keeps home entry compact without exposing saved keys or host details', () => {
+    saveLocalPublicKeys(
+      { walletId: IDENTITY_PUBKEY, network: 'bitcoin' },
+      { identityPubkey: IDENTITY_PUBKEY, lightningReceiverPubkey: RECEIVER_PUBKEY },
+    )
+
+    renderPanel()
+
+    const panel = screen.getByTestId('alias-panel')
+    expect(panel).toHaveTextContent('SatsPath')
+    expect(screen.getByTestId('alias-open-claim')).toHaveTextContent('Claim alias')
+    expect(screen.getByTestId('alias-open-keys')).toHaveTextContent('Public keys')
+    expect(panel).not.toHaveTextContent(IDENTITY_PUBKEY)
+    expect(panel).not.toHaveTextContent(RECEIVER_PUBKEY)
+    expect(panel).not.toHaveTextContent('wallet.example.com')
+    expect(screen.queryByTestId('sheet-modal')).not.toBeInTheDocument()
+  })
+
+  it('supports opening either tab and keyboard switching between tabs', () => {
+    renderPanel()
+
+    fireEvent.click(screen.getByTestId('alias-open-keys'))
+    expect(screen.getByTestId('alias-tab-keys')).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByTestId('alias-keys-panel')).toBeInTheDocument()
+
+    const tablist = screen.getByRole('tablist')
+    fireEvent.keyDown(tablist, { key: 'ArrowLeft' })
+    expect(screen.getByTestId('alias-tab-claim')).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByTestId('alias-claim-panel')).toBeInTheDocument()
+
+    fireEvent.keyDown(tablist, { key: 'End' })
+    expect(screen.getByTestId('alias-tab-keys')).toHaveAttribute('aria-selected', 'true')
+
+    fireEvent.keyDown(tablist, { key: 'Home' })
+    expect(screen.getByTestId('alias-tab-claim')).toHaveAttribute('aria-selected', 'true')
+  })
+
+  it('shows @daemon.satspath.com preview and blocks submission on localhost', () => {
+    setLocation('http:', 'localhost')
+    const fetchMock = vi.fn<typeof fetch>()
+    vi.stubGlobal('fetch', fetchMock)
+
+    renderPanel()
+    fireEvent.click(screen.getByTestId('alias-open-claim'))
+
+    expect(screen.getByTestId('alias-claim-domain')).toHaveTextContent('daemon.satspath.com')
+    expect(screen.getByTestId('alias-preview-notice')).toBeInTheDocument()
+
+    fireEvent.change(screen.getByTestId('alias-claim-name-input'), { target: { value: 'alice' } })
+    expect(screen.getByTestId('alias-claim-preview-value')).toHaveTextContent('alice@daemon.satspath.com')
+
+    const confirmButton = screen.getByTestId('alias-confirm-claim')
+    expect(confirmButton).toBeDisabled()
+    fireEvent.click(confirmButton)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('previews before confirm, deduplicates rapid clicks, and registers only on exact 2xx response', async () => {
+    let resolveFetch!: (response: Response) => void
+    const fetchMock = vi.fn<typeof fetch>(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveFetch = resolve
+        }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    renderPanel()
+    fireEvent.click(screen.getByTestId('alias-open-claim'))
+
+    fireEvent.change(screen.getByTestId('alias-claim-name-input'), { target: { value: 'alice' } })
+    fireEvent.click(screen.getByTestId('alias-review-claim'))
+
+    expect(screen.getByTestId('alias-claim-preview-value')).toHaveTextContent('alice@wallet.example.com')
+    expect(screen.getByTestId('alias-claim-confirm-card')).toHaveFocus()
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    // Editing restores focus to the alias name input.
+    fireEvent.click(screen.getByTestId('alias-edit-claim'))
+    expect(screen.getByTestId('alias-claim-name-input')).toHaveFocus()
+
+    fireEvent.click(screen.getByTestId('alias-review-claim'))
+    expect(screen.getByTestId('alias-claim-confirm-card')).toHaveFocus()
+
+    const confirmBtn = screen.getByTestId('alias-confirm-claim')
+    fireEvent.click(confirmBtn)
+    fireEvent.click(confirmBtn)
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe('/api/aliases/claim')
+    expect(init?.credentials).toBe('same-origin')
+    expect(init?.redirect).toBe('error')
+    expect(JSON.parse(String(init?.body))).toEqual({ name: 'alice', domain: 'wallet.example.com' })
+
+    resolveFetch(jsonResponse({ status: 'registered', alias: 'alice@wallet.example.com' }, 200))
+
+    await waitFor(() => {
+      expect(screen.getByTestId('alias-claim-registered')).toHaveTextContent('alice@wallet.example.com')
+    })
+  })
+
+  it('shows safe localized errors for 409 conflict and mismatched 200 responses without raw leaks', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ error: 'RAW_DB_CONSTRAINT_XYZ' }, 409))
+      .mockResolvedValueOnce(jsonResponse({ status: 'registered', alias: 'wrong@wallet.example.com' }, 200))
+    vi.stubGlobal('fetch', fetchMock)
+
+    renderPanel()
+    fireEvent.click(screen.getByTestId('alias-open-claim'))
+    fireEvent.change(screen.getByTestId('alias-claim-name-input'), { target: { value: 'alice' } })
+    fireEvent.click(screen.getByTestId('alias-review-claim'))
+    fireEvent.click(screen.getByTestId('alias-confirm-claim'))
+
+    await waitFor(() => {
+      expect(screen.getByTestId('alias-claim-error')).toHaveTextContent('That alias is already registered')
+    })
+    expect(screen.getByTestId('alias-claim-error')).not.toHaveTextContent('RAW_DB_CONSTRAINT_XYZ')
+    expect(screen.queryByTestId('alias-claim-registered')).not.toBeInTheDocument()
+
+    // Retry gets mismatched alias in 200 JSON and must not mark registered.
+    fireEvent.click(screen.getByTestId('alias-confirm-claim'))
+    await waitFor(() => {
+      expect(screen.getByTestId('alias-claim-error')).toHaveTextContent('unexpected response')
+    })
+    expect(screen.queryByTestId('alias-claim-registered')).not.toBeInTheDocument()
+  })
+
+  it('validates, saves, copies, removes, and isolates local public keys independently of claim', async () => {
+    setLocation('http:', 'localhost')
+    const fetchMock = vi.fn<typeof fetch>()
+    vi.stubGlobal('fetch', fetchMock)
+    const writeText = vi.fn(async () => undefined)
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+
+    saveWalletToStorage({ pubkey: IDENTITY_PUBKEY, network: 'bitcoin', nextRollover: 0 })
+    const view = renderPanel({ walletPubkey: IDENTITY_PUBKEY, network: 'bitcoin' })
+    fireEvent.click(screen.getByTestId('alias-open-keys'))
+
+    // Invalid key blocks save and shows inline error.
+    fireEvent.change(screen.getByTestId('alias-input-identityPubkey'), { target: { value: 'a'.repeat(64) } })
+    fireEvent.click(screen.getByTestId('alias-save-keys'))
+    expect(screen.getByTestId('alias-error-identityPubkey')).toBeInTheDocument()
+    expect(screen.queryByTestId('alias-saved-keys')).not.toBeInTheDocument()
+
+    // Save valid keys locally.
+    fireEvent.change(screen.getByTestId('alias-input-identityPubkey'), { target: { value: IDENTITY_PUBKEY } })
+    fireEvent.change(screen.getByTestId('alias-input-lightningReceiverPubkey'), {
+      target: { value: RECEIVER_PUBKEY },
+    })
+    fireEvent.change(screen.getByTestId('alias-input-arkadeOperatorPubkey'), { target: { value: OPERATOR_PUBKEY } })
+    fireEvent.click(screen.getByTestId('alias-save-keys'))
+
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(screen.getByTestId('alias-saved-keys')).toHaveTextContent('Local only · not registered')
+    expect(screen.getByTestId('alias-saved-identityPubkey')).toHaveTextContent(IDENTITY_PUBKEY)
+    expect(screen.getByTestId('alias-saved-lightningReceiverPubkey')).toHaveTextContent(RECEIVER_PUBKEY)
+    expect(screen.getByTestId('alias-saved-arkadeOperatorPubkey')).toHaveTextContent(OPERATOR_PUBKEY)
+
+    // Individual copy button copies the full valid key.
+    fireEvent.click(screen.getByTestId('alias-copy-identityPubkey'))
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith(IDENTITY_PUBKEY)
+    })
+
+    // Remove one key and save explicitly.
+    fireEvent.click(screen.getByTestId('alias-remove-lightningReceiverPubkey'))
+    fireEvent.click(screen.getByTestId('alias-save-keys'))
+    expect(screen.queryByTestId('alias-saved-lightningReceiverPubkey')).not.toBeInTheDocument()
+    expect(screen.getByTestId('alias-saved-identityPubkey')).toHaveTextContent(IDENTITY_PUBKEY)
+
+    // Switching wallet isolates saved keys.
+    saveWalletToStorage({ pubkey: OTHER_WALLET_PUBKEY, network: 'bitcoin', nextRollover: 0 })
+    view.rerender(
+      <OperatorContext.Provider
+        value={{
+          ...mockOperatorContextValue,
+          operatorInfo: { ...mockOperatorContextValue.operatorInfo, network: 'bitcoin' },
+        }}
+      >
+        <WalletContext.Provider
+          value={{
+            ...mockWalletContextValue,
+            wallet: { ...mockWalletContextValue.wallet, pubkey: OTHER_WALLET_PUBKEY, network: 'bitcoin' },
+          }}
+        >
+          <AliasPanel />
+        </WalletContext.Provider>
+      </OperatorContext.Provider>,
+    )
+    expect(screen.queryByTestId('alias-saved-keys')).not.toBeInTheDocument()
+    expect(screen.getByTestId('alias-input-identityPubkey')).toHaveValue('')
+
+    // Switch back and clear all saved keys for first wallet.
+    saveWalletToStorage({ pubkey: IDENTITY_PUBKEY, network: 'bitcoin', nextRollover: 0 })
+    view.rerender(
+      <OperatorContext.Provider
+        value={{
+          ...mockOperatorContextValue,
+          operatorInfo: { ...mockOperatorContextValue.operatorInfo, network: 'bitcoin' },
+        }}
+      >
+        <WalletContext.Provider
+          value={{
+            ...mockWalletContextValue,
+            wallet: { ...mockWalletContextValue.wallet, pubkey: IDENTITY_PUBKEY, network: 'bitcoin' },
+          }}
+        >
+          <AliasPanel />
+        </WalletContext.Provider>
+      </OperatorContext.Provider>,
+    )
+    expect(screen.getByTestId('alias-saved-identityPubkey')).toHaveTextContent(IDENTITY_PUBKEY)
+    fireEvent.click(screen.getByTestId('alias-clear-keys'))
+    expect(screen.queryByTestId('alias-saved-keys')).not.toBeInTheDocument()
+    const storageKey = getLocalPublicKeysStorageKey({ walletId: IDENTITY_PUBKEY, network: 'bitcoin' })!
+    expect(localStorage.getItem(storageKey)).toBeNull()
+  })
+
+  it('disables local key persistence when wallet scope is unavailable and surfaces storage failures', () => {
+    const view = renderPanel({ walletPubkey: '', network: '' })
+    fireEvent.click(screen.getByTestId('alias-open-keys'))
+
+    expect(screen.getByTestId('alias-keys-scope-missing')).toBeInTheDocument()
+    expect(screen.getByTestId('alias-save-keys')).toBeDisabled()
+
+    saveWalletToStorage({ pubkey: IDENTITY_PUBKEY, network: 'bitcoin', nextRollover: 0 })
+    view.rerender(
+      <OperatorContext.Provider
+        value={{
+          ...mockOperatorContextValue,
+          operatorInfo: { ...mockOperatorContextValue.operatorInfo, network: 'bitcoin' },
+        }}
+      >
+        <WalletContext.Provider
+          value={{
+            ...mockWalletContextValue,
+            wallet: { ...mockWalletContextValue.wallet, pubkey: IDENTITY_PUBKEY, network: 'bitcoin' },
+          }}
+        >
+          <AliasPanel />
+        </WalletContext.Provider>
+      </OperatorContext.Provider>,
+    )
+
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('QuotaExceededError')
+    })
+
+    fireEvent.change(screen.getByTestId('alias-input-identityPubkey'), { target: { value: IDENTITY_PUBKEY } })
+    fireEvent.click(screen.getByTestId('alias-save-keys'))
+    expect(screen.getByTestId('alias-keys-storage-error')).toBeInTheDocument()
+    expect(screen.queryByTestId('alias-saved-keys')).not.toBeInTheDocument()
+  })
+
+  it('prefers wallet.network, disables persistence on operator mismatch, and resets open claim on scope change', async () => {
+    saveWalletToStorage({ pubkey: IDENTITY_PUBKEY, network: 'bitcoin', nextRollover: 0 })
+    saveLocalPublicKeys({ walletId: IDENTITY_PUBKEY, network: 'bitcoin' }, { identityPubkey: IDENTITY_PUBKEY })
+    saveLocalPublicKeys({ walletId: IDENTITY_PUBKEY, network: 'regtest' }, { identityPubkey: OPERATOR_PUBKEY })
+
+    // Missing operator network must not lock out persisted wallet network.
+    const view = renderPanel({ walletPubkey: IDENTITY_PUBKEY, network: 'bitcoin', operatorNetwork: '' })
+    fireEvent.click(screen.getByTestId('alias-open-keys'))
+    expect(screen.getByTestId('alias-keys-scope')).toHaveTextContent('bitcoin')
+    expect(screen.getByTestId('alias-saved-identityPubkey')).toHaveTextContent(IDENTITY_PUBKEY)
+    expect(screen.getByTestId('alias-save-keys')).not.toBeDisabled()
+
+    // Disagreement between wallet.network and operatorInfo.network pauses persistence.
+    view.rerender(
+      <OperatorContext.Provider
+        value={{
+          ...mockOperatorContextValue,
+          operatorInfo: { ...mockOperatorContextValue.operatorInfo, network: 'regtest' },
+        }}
+      >
+        <WalletContext.Provider
+          value={{
+            ...mockWalletContextValue,
+            wallet: { ...mockWalletContextValue.wallet, pubkey: IDENTITY_PUBKEY, network: 'bitcoin' },
+          }}
+        >
+          <AliasPanel />
+        </WalletContext.Provider>
+      </OperatorContext.Provider>,
+    )
+    expect(screen.getByTestId('alias-keys-scope')).toHaveTextContent('bitcoin')
+    expect(screen.getByTestId('alias-keys-network-mismatch')).toBeInTheDocument()
+    expect(screen.getByTestId('alias-save-keys')).toBeDisabled()
+    expect(screen.queryByTestId('alias-saved-keys')).not.toBeInTheDocument()
+
+    // Switch back to matching scope and verify claim cancellation on scope change while sheet stays open.
+    view.rerender(
+      <OperatorContext.Provider
+        value={{
+          ...mockOperatorContextValue,
+          operatorInfo: { ...mockOperatorContextValue.operatorInfo, network: 'bitcoin' },
+        }}
+      >
+        <WalletContext.Provider
+          value={{
+            ...mockWalletContextValue,
+            wallet: { ...mockWalletContextValue.wallet, pubkey: IDENTITY_PUBKEY, network: 'bitcoin' },
+          }}
+        >
+          <AliasPanel />
+        </WalletContext.Provider>
+      </OperatorContext.Provider>,
+    )
+
+    let resolveFetch!: (response: Response) => void
+    const fetchMock = vi.fn<typeof fetch>(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveFetch = resolve
+        }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    fireEvent.click(screen.getByTestId('alias-tab-claim'))
+    fireEvent.change(screen.getByTestId('alias-claim-name-input'), { target: { value: 'alice' } })
+    fireEvent.click(screen.getByTestId('alias-review-claim'))
+    fireEvent.click(screen.getByTestId('alias-confirm-claim'))
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    // Change wallet while sheet stays open: cancels in-flight claim and clears inputs/confirmation.
+    view.rerender(
+      <OperatorContext.Provider
+        value={{
+          ...mockOperatorContextValue,
+          operatorInfo: { ...mockOperatorContextValue.operatorInfo, network: 'bitcoin' },
+        }}
+      >
+        <WalletContext.Provider
+          value={{
+            ...mockWalletContextValue,
+            wallet: { ...mockWalletContextValue.wallet, pubkey: OTHER_WALLET_PUBKEY, network: 'bitcoin' },
+          }}
+        >
+          <AliasPanel />
+        </WalletContext.Provider>
+      </OperatorContext.Provider>,
+    )
+
+    resolveFetch(jsonResponse({ status: 'registered', alias: 'alice@wallet.example.com' }, 200))
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(screen.queryByTestId('alias-claim-registered')).not.toBeInTheDocument()
+    expect(screen.getByTestId('alias-claim-name-input')).toHaveValue('')
+  })
+
+  it('clears cached and staged keys on cross-tab reset, blocks stale writes, and blocks saves after read errors', () => {
+    saveWalletToStorage({ pubkey: IDENTITY_PUBKEY, network: 'bitcoin', nextRollover: 0 })
+    saveLocalPublicKeys({ walletId: IDENTITY_PUBKEY, network: 'bitcoin' }, { identityPubkey: IDENTITY_PUBKEY })
+    const storageKey = getLocalPublicKeysStorageKey({ walletId: IDENTITY_PUBKEY, network: 'bitcoin' })!
+
+    renderPanel({ walletPubkey: IDENTITY_PUBKEY, network: 'bitcoin' })
+    fireEvent.click(screen.getByTestId('alias-open-keys'))
+    expect(screen.getByTestId('alias-saved-identityPubkey')).toHaveTextContent(IDENTITY_PUBKEY)
+
+    // Stage an edit, then remove only this key entry in another tab: draft clears, fresh save stays allowed.
+    fireEvent.change(screen.getByTestId('alias-input-lightningReceiverPubkey'), { target: { value: RECEIVER_PUBKEY } })
+    localStorage.removeItem(storageKey)
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: storageKey, newValue: null }))
+    })
+    expect(screen.getByTestId('alias-input-identityPubkey')).toHaveValue('')
+    expect(screen.getByTestId('alias-input-lightningReceiverPubkey')).toHaveValue('')
+    expect(screen.getByTestId('alias-save-keys')).not.toBeDisabled()
+
+    fireEvent.change(screen.getByTestId('alias-input-identityPubkey'), { target: { value: IDENTITY_PUBKEY } })
+    fireEvent.click(screen.getByTestId('alias-save-keys'))
+    expect(screen.getByTestId('alias-saved-identityPubkey')).toHaveTextContent(IDENTITY_PUBKEY)
+
+    // Simulate full wallet reset in another tab: clears cached/staged fields and blocks stale writes.
+    fireEvent.change(screen.getByTestId('alias-input-lightningReceiverPubkey'), { target: { value: RECEIVER_PUBKEY } })
+    localStorage.clear()
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: null }))
+    })
+    expect(screen.getByTestId('alias-input-identityPubkey')).toHaveValue('')
+    expect(screen.getByTestId('alias-input-lightningReceiverPubkey')).toHaveValue('')
+    expect(screen.queryByTestId('alias-saved-keys')).not.toBeInTheDocument()
+    expect(screen.getByTestId('alias-save-keys')).toBeDisabled()
+    expect(localStorage.getItem(storageKey)).toBeNull()
+  })
+
+  it('blocks saving when reading existing keys fails until retry succeeds', () => {
+    saveWalletToStorage({ pubkey: IDENTITY_PUBKEY, network: 'bitcoin', nextRollover: 0 })
+    saveLocalPublicKeys({ walletId: IDENTITY_PUBKEY, network: 'bitcoin' }, { identityPubkey: IDENTITY_PUBKEY })
+
+    const getItemSpy = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('SecurityError')
+    })
+
+    renderPanel({ walletPubkey: IDENTITY_PUBKEY, network: 'bitcoin' })
+    fireEvent.click(screen.getByTestId('alias-open-keys'))
+
+    expect(screen.getByTestId('alias-keys-read-error')).toBeInTheDocument()
+    expect(screen.getByTestId('alias-save-keys')).toBeDisabled()
+
+    getItemSpy.mockRestore()
+    fireEvent.click(screen.getByTestId('alias-retry-read-keys'))
+
+    expect(screen.queryByTestId('alias-keys-read-error')).not.toBeInTheDocument()
+    expect(screen.getByTestId('alias-saved-identityPubkey')).toHaveTextContent(IDENTITY_PUBKEY)
+    expect(screen.getByTestId('alias-save-keys')).not.toBeDisabled()
+  })
+
+  it('fails closed after remount following a wallet reset and rejects malformed persisted wallet records', () => {
+    const storageKey = getLocalPublicKeysStorageKey({ walletId: IDENTITY_PUBKEY, network: 'bitcoin' })!
+    saveWalletToStorage({ pubkey: IDENTITY_PUBKEY, network: 'bitcoin', nextRollover: 0 })
+    saveLocalPublicKeys({ walletId: IDENTITY_PUBKEY, network: 'bitcoin' }, { identityPubkey: IDENTITY_PUBKEY })
+
+    const firstMount = renderPanel({ walletPubkey: IDENTITY_PUBKEY, network: 'bitcoin' })
+    fireEvent.click(screen.getByTestId('alias-open-keys'))
+    expect(screen.getByTestId('alias-saved-identityPubkey')).toHaveTextContent(IDENTITY_PUBKEY)
+
+    // Simulate wallet reset in another tab, then navigate away and remount with stale in-memory context.
+    localStorage.clear()
+    firstMount.unmount()
+
+    const remount = renderPanel({ walletPubkey: IDENTITY_PUBKEY, network: 'bitcoin' })
+    fireEvent.click(screen.getByTestId('alias-open-keys'))
+    expect(screen.queryByTestId('alias-saved-keys')).not.toBeInTheDocument()
+    expect(screen.getByTestId('alias-keys-scope-missing')).toBeInTheDocument()
+    expect(screen.getByTestId('alias-save-keys')).toBeDisabled()
+
+    fireEvent.change(screen.getByTestId('alias-input-identityPubkey'), { target: { value: IDENTITY_PUBKEY } })
+    fireEvent.click(screen.getByTestId('alias-save-keys'))
+    expect(localStorage.getItem(storageKey)).toBeNull()
+    remount.unmount()
+
+    // Malformed persisted wallet metadata with non-string fields must fail closed without throwing.
+    for (const raw of [
+      JSON.stringify({ pubkey: 123, network: 'bitcoin', nextRollover: 0 }),
+      JSON.stringify({ pubkey: IDENTITY_PUBKEY, network: 42, nextRollover: 0 }),
+      JSON.stringify([]),
+      '{invalid',
+    ]) {
+      localStorage.setItem('wallet', raw)
+      const view = renderPanel({ walletPubkey: IDENTITY_PUBKEY, network: 'bitcoin' })
+      fireEvent.click(screen.getByTestId('alias-open-keys'))
+      expect(screen.getByTestId('alias-keys-scope-missing')).toBeInTheDocument()
+      expect(screen.getByTestId('alias-save-keys')).toBeDisabled()
+      fireEvent.change(screen.getByTestId('alias-input-identityPubkey'), { target: { value: IDENTITY_PUBKEY } })
+      fireEvent.click(screen.getByTestId('alias-save-keys'))
+      expect(localStorage.getItem(storageKey)).toBeNull()
+      view.unmount()
+    }
+  })
+})

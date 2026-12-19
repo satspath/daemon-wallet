@@ -1,6 +1,7 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
+import DesktopWalletShell from '../../../components/DesktopWalletShell'
 import Wallet from '../../../screens/Wallet/Index'
 import { NavigationContext, Pages } from '../../../providers/navigation'
 import {
@@ -24,6 +25,7 @@ describe('Wallet screen', () => {
     render(
       <NavigationContext.Provider value={{ ...mockNavigationContextValue, navigate }}>
         <SwapsContext.Provider value={{ swapAvailable: true, swaps: [] } as any}>
+          <DesktopWalletShell page={Pages.Wallet} logoVisible />
           <Wallet />
         </SwapsContext.Provider>
       </NavigationContext.Provider>,
@@ -39,10 +41,11 @@ describe('Wallet screen', () => {
     expect(screen.getByText('Recent activity')).toBeInTheDocument()
     expect(screen.getByText('Do more with your money')).toBeInTheDocument()
     expect(screen.queryByText('Borrow against your bitcoin')).not.toBeInTheDocument()
-    await user.click(screen.getByTestId('top-right-activity'))
+    const primaryNav = screen.getByRole('navigation', { name: 'Primary navigation' })
+    await user.click(within(primaryNav).getByRole('button', { name: 'Activity' }))
     expect(navigate).toHaveBeenCalledWith(Pages.Activity)
 
-    await user.click(screen.getByTestId('top-right-settings'))
+    await user.click(within(primaryNav).getByRole('button', { name: 'Settings' }))
     expect(navigate).toHaveBeenCalledWith(Pages.Settings)
   })
 

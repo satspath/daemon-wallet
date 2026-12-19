@@ -17,6 +17,7 @@ import { getPrivateKey, isValidPassword, noUserDefinedPassword, setPrivateKey } 
 import { hasMnemonic, getMnemonic, setMnemonic } from '../../lib/mnemonic'
 import { useTranslation } from '../../providers/language'
 import { NavigationContext, Pages } from '@/providers/navigation'
+import '../sections.css'
 
 export default function Password() {
   const { updateWallet, wallet } = useContext(WalletContext)
@@ -95,7 +96,9 @@ export default function Password() {
         <Header text={t('settings.changePassword')} back />
         <Content>
           <Padded>
-            <Text wrap>{t('settings.protectedByPasskey')}</Text>
+            <div className='settings-page sp-settings'>
+              <Text wrap>{t('settings.protectedByPasskey')}</Text>
+            </div>
           </Padded>
         </Content>
       </>

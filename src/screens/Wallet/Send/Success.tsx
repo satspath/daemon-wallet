@@ -1,4 +1,5 @@
 import { useContext, useEffect, useRef } from 'react'
+import { Check } from 'lucide-react'
 import { FlowContext } from '../../../providers/flow'
 import { NotificationsContext } from '../../../providers/notifications'
 import { NavigationContext, Pages } from '../../../providers/navigation'
@@ -10,8 +11,8 @@ import FlexCol from '../../../components/FlexCol'
 import Padded from '../../../components/Padded'
 import Text from '../../../components/Text'
 import WalletSuccessSplash from '../../../components/WalletSuccessSplash'
-import SuccessIcon from '../../../icons/Success'
 import { prettyAmount, prettyCurrencyAssetAmount, prettyFiatAmount } from '../../../lib/format'
+import '../../sections.css'
 import { ConfigContext } from '../../../providers/config'
 import { FiatContext } from '../../../providers/fiat'
 import { WalletContext } from '../../../providers/wallet'
@@ -121,11 +122,13 @@ export default function SendSuccess() {
         <Header text={t('transaction.success')} />
         <Content>
           <Padded>
-            <FlexCol gap='1.5rem' centered padding='1rem 0 0 0'>
-              <SuccessIcon small />
-              <Text centered big bold>
+            <FlexCol gap='1.5rem' centered padding='1.5rem 0 0 0' className='sp-receipt-screen'>
+              <span className='sp-icon-frame' aria-hidden='true'>
+                <Check size={24} strokeWidth={1.75} />
+              </span>
+              <h2 className='text-center font-sans text-2xl font-semibold tracking-[-0.025em] text-foreground'>
                 {t('send.paymentSent')}!
-              </Text>
+              </h2>
               <AssetCard
                 assetId={assetId}
                 balance={assetAmountValue}

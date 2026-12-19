@@ -49,14 +49,16 @@ export default function Text({
 
   const className = (capitalize ? 'first-letter ' : '') + (copy ? 'tappable' : '')
 
+  const resolvedColor = color === 'dark' ? 'var(--fg)' : color ? `var(--${color})` : undefined
+
   const pStyle: any = {
-    color: color ? `var(--${color})` : undefined,
+    color: resolvedColor,
     cursor: copy ? 'pointer' : undefined,
     fontFamily: heading ? 'var(--heading-font)' : undefined,
     fontSize,
     fontWeight: thin ? '400' : medium ? '500' : bold ? (heading ? '700' : '600') : undefined,
-    letterSpacing: heading ? '-0.5px' : undefined,
-    lineHeight: heading ? (bigger || big ? '1.2' : large ? '1.4' : '1.5') : tiny ? '1' : '1.5',
+    letterSpacing: heading ? (bigger || big ? '-0.035em' : '-0.02em') : tiny ? '0.02em' : undefined,
+    lineHeight: heading ? (bigger ? '1.08' : big ? '1.15' : large ? '1.3' : '1.4') : tiny ? '1.2' : '1.45',
     overflow: wrap ? undefined : 'hidden',
     textAlign: centered ? 'center' : right ? 'right' : undefined,
     textOverflow: wrap ? undefined : 'ellipsis',

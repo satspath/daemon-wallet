@@ -4,6 +4,7 @@ import Content from '../../components/Content'
 import { WalletContext } from '../../providers/wallet'
 import LoadingLogo from '../../components/LoadingLogo'
 import Header from '../../components/Header'
+import SignalField from '../../components/SignalField'
 import { setPrivateKey } from '../../lib/privateKey'
 import { forgetStoredSecret, setMnemonic } from '../../lib/mnemonic'
 import { consoleError } from '../../lib/logs'
@@ -11,6 +12,7 @@ import { useLoadingStatus } from '../../hooks/useLoadingStatus'
 import { setLoadingStatus } from '../../lib/loadingStatus'
 import { NavigationContext, Pages } from '../../providers/navigation'
 import { useTranslation } from '../../providers/language'
+import '../Wallet/home-en-registro.css'
 
 export default function InitConnect() {
   const { initInfo, setInitInfo } = useContext(FlowContext)
@@ -76,9 +78,12 @@ export default function InitConnect() {
   }
 
   return (
-    <>
+    <div className='dw-init-sub-surface'>
+      <div className='dw-init-connect-bg' aria-hidden='true'>
+        <SignalField variant='init' />
+      </div>
       <Header text={t('init.connectingToOperator')} />
-      <Content>
+      <Content noRefresh>
         <LoadingLogo
           text={loadingStatus || t('init.connectingToOperator')}
           exitMode={connectDone ? 'fly-up' : 'none'}
@@ -86,6 +91,6 @@ export default function InitConnect() {
           done={connectDone}
         />
       </Content>
-    </>
+    </div>
   )
 }

@@ -1,4 +1,5 @@
 import { useContext, useEffect, useState, useSyncExternalStore, useId, useRef } from 'react'
+import { ChevronDown, ChevronRight, ChevronUp } from 'lucide-react'
 import { BTC_ASSET_ID } from '@arkade-os/swap/protocol'
 import {
   fromAtomic,
@@ -29,12 +30,10 @@ import { prettyLongText } from '@/lib/format'
 import { solverHealth } from '@/lib/solverHealth'
 import FlexCol from '@/components/FlexCol'
 import Text, { TextSecondary } from '@/components/Text'
-import Shadow from '@/components/Shadow'
 import ErrorMessage from '@/components/Error'
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle, DrawerDescription } from '@/components/ui/drawer'
-import ChevronDownIcon from '@/icons/ChevronDown'
-import ChevronUpIcon from '@/icons/ChevronUp'
 import { Switch } from '@/components/ui/switch'
+import '../sections.css'
 
 const railNames = { arkade: 'Arkade', bolt11: 'Lightning', bitcoin: 'Bitcoin', eip155: 'EVM' }
 
@@ -153,7 +152,7 @@ function DirectionRouting({
       <label className='flex w-full items-center justify-between gap-3'>
         <span>{t('solvers.preferFirst')}</span>
         <select
-          className='max-w-[60%] rounded-lg border border-[var(--neutral-200)] bg-transparent p-2'
+          className='max-w-[60%] rounded-[8px] border border-[var(--sp-rule-strong)] bg-[var(--sp-surface)] p-2 font-mono text-xs text-foreground'
           aria-label={`${t('solvers.preferFirst')} ${directionLabel} (${network})`}
           value={prefs.preferFirst ?? ''}
           onChange={(event) => save({ ...prefs, preferFirst: event.target.value || undefined })}
@@ -181,7 +180,7 @@ function DirectionRouting({
         <span>{orderLabel}</span>
         <select
           ref={orderRef}
-          className='max-w-[60%] rounded-lg border border-[var(--neutral-200)] bg-transparent p-2'
+          className='max-w-[60%] rounded-[8px] border border-[var(--sp-rule-strong)] bg-[var(--sp-surface)] p-2 font-mono text-xs text-foreground'
           aria-label={`${orderLabel} ${directionLabel} (${network})`}
           value={prefs.mode ?? 'manual'}
           onChange={(event) => save({ ...prefs, mode: event.target.value as SolverRoutingPreferences['mode'] })}
@@ -196,7 +195,7 @@ function DirectionRouting({
         error={Boolean(error) || usageError}
         text={error || (usageError ? t('solvers.usageUnavailable') : '')}
       />
-      <ul className='m-0 w-full list-none divide-y divide-[var(--neutral-100)] p-0'>
+      <ul className='m-0 w-full list-none divide-y divide-[var(--sp-rule)] rounded-[12px] border border-[var(--sp-rule)] bg-[var(--sp-surface)] p-0 px-3.5'>
         {ordered.map(({ card, give }, index) => {
           const id = solverId(card, network)
           const globallyEnabled = isSolverGloballyEnabled(card, network)
@@ -204,7 +203,7 @@ function DirectionRouting({
           return (
             <li key={id} className='flex items-center gap-3 py-3'>
               {(prefs.mode ?? 'manual') === 'manual' ? (
-                <span aria-hidden='true' className='w-4 shrink-0 text-sm tabular-nums text-[var(--neutral-500)]'>
+                <span aria-hidden='true' className='w-4 shrink-0 font-mono text-xs tabular-nums text-[var(--sp-muted)]'>
                   {index + 1}
                 </span>
               ) : null}
@@ -217,7 +216,7 @@ function DirectionRouting({
                 {!globallyEnabled ? (
                   <button
                     type='button'
-                    className='pill-base my-2 text-xs'
+                    className='sp-btn-compact my-2'
                     aria-label={`${t('solvers.enableCard')}: ${card.solver}`}
                     onClick={() => {
                       try {
@@ -257,25 +256,21 @@ function DirectionRouting({
                   <div className='flex gap-1'>
                     <button
                       type='button'
-                      className='pill-base flex h-10 w-10 items-center justify-center p-0'
+                      className='sp-btn-icon size-9'
                       aria-label={`${t('solvers.moveUp')} ${card.solver}`}
                       disabled={!canMove(index, -1)}
                       onClick={() => move(index, -1)}
                     >
-                      <span aria-hidden='true'>
-                        <ChevronUpIcon />
-                      </span>
+                      <ChevronUp size={16} strokeWidth={1.75} aria-hidden='true' />
                     </button>
                     <button
                       type='button'
-                      className='pill-base flex h-10 w-10 items-center justify-center p-0'
+                      className='sp-btn-icon size-9'
                       aria-label={`${t('solvers.moveDown')} ${card.solver}`}
                       disabled={!canMove(index, 1)}
                       onClick={() => move(index, 1)}
                     >
-                      <span aria-hidden='true'>
-                        <ChevronDownIcon />
-                      </span>
+                      <ChevronDown size={16} strokeWidth={1.75} aria-hidden='true' />
                     </button>
                   </div>
                 ) : null}
@@ -334,8 +329,8 @@ export default function SolverRouting({ network }: { network: string }) {
       {directions.size === 0 ? (
         <TextSecondary>{t('solvers.noDirections')}</TextSecondary>
       ) : (
-        <Shadow>
-          <div className='divide-y divide-[var(--neutral-200)]'>
+        <div className='sp-ledger-group'>
+          <div className='divide-y divide-[var(--sp-rule)]'>
             {[...directions].map(([direction, candidates]) => {
               const label = directionLabelOf(candidates[0], tickerOf)
               const prefs = readSolverRouting(network, direction)
@@ -355,15 +350,15 @@ export default function SolverRouting({ network }: { network: string }) {
                   key={direction}
                   type='button'
                   aria-label={label}
-                  className='focusable flex w-full items-center gap-3 rounded-lg p-3 text-left'
+                  className='flex w-full cursor-pointer items-center gap-3 px-3.5 py-3.5 text-left transition-colors hover:bg-[var(--sp-hover)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--brand-focus)]'
                   onClick={() => {
                     setActiveDirection(direction)
                     setOpen(true)
                   }}
                 >
                   <span className='min-w-0 flex-1'>
-                    <span className='block break-words font-medium'>{label}</span>
-                    <span className='mt-1 block text-sm text-[var(--neutral-500)]'>
+                    <span className='block break-words font-sans text-sm font-medium text-foreground'>{label}</span>
+                    <span className='mt-0.5 block font-mono text-[11px] text-[var(--sp-muted)]'>
                       {preferredCooling
                         ? t('solvers.preferredCooling', { mode: modeLabel })
                         : preferred
@@ -371,21 +366,24 @@ export default function SolverRouting({ network }: { network: string }) {
                           : modeLabel}
                     </span>
                   </span>
-                  <span className='shrink-0 text-sm text-[var(--neutral-500)]'>
+                  <span className='shrink-0 font-mono text-xs text-[var(--sp-muted)]'>
                     {enabledCount === candidates.length
                       ? t(candidates.length === 1 ? 'solvers.solverCountSingular' : 'solvers.solverCountPlural', {
                           count: candidates.length,
                         })
                       : t('solvers.enabledCount', { enabled: enabledCount, count: candidates.length })}
                   </span>
-                  <span aria-hidden='true' className='shrink-0 -rotate-90'>
-                    <ChevronDownIcon />
-                  </span>
+                  <ChevronRight
+                    size={16}
+                    strokeWidth={1.75}
+                    className='shrink-0 text-[var(--sp-muted)]'
+                    aria-hidden='true'
+                  />
                 </button>
               )
             })}
           </div>
-        </Shadow>
+        </div>
       )}
       {selected && activeDirection ? (
         <DrawerContent>
@@ -402,12 +400,8 @@ export default function SolverRouting({ network }: { network: string }) {
               cooling={cooling[activeDirection] ?? []}
             />
           </div>
-          <div className='shrink-0 border-t border-[var(--neutral-100)] px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]'>
-            <button
-              type='button'
-              className='pill-base flex w-full items-center justify-center'
-              onClick={() => setOpen(false)}
-            >
+          <div className='shrink-0 border-t border-[var(--sp-rule)] px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]'>
+            <button type='button' className='sp-btn-compact sp-btn-compact--block' onClick={() => setOpen(false)}>
               {t('common.close')}
             </button>
           </div>

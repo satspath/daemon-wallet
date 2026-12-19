@@ -1,4 +1,5 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { ChevronDown, ChevronUp, ShieldCheck } from 'lucide-react'
 import { BrantaEnvironment, BrantaService, VerifyStatus, type Payment, type VerifyResult } from '@branta-ops/branta'
 import Button from '../../../components/Button'
 import ErrorMessage from '../../../components/Error'
@@ -31,10 +32,8 @@ import {
 } from '../../../lib/format'
 import Content from '../../../components/Content'
 import FlexCol from '../../../components/FlexCol'
-import FlexRow from '../../../components/FlexRow'
 import Keyboard, { KeyboardInputMode } from '../../../components/Keyboard'
 import Text from '../../../components/Text'
-import Shadow from '../../../components/Shadow'
 import Scanner from '../../../components/Scanner'
 import LoadingLogo from '../../../components/LoadingLogo'
 import { consoleError } from '../../../lib/logs'
@@ -87,7 +86,7 @@ import SatspathSheet from '../../../components/SatspathSheet'
 import Checkbox from '../../../components/Checkbox'
 import InputContainer from '../../../components/InputContainer'
 import { contactForAddress, isReusableContact, sendDestination } from '../../../lib/contacts'
-import ShieldCheckOutline from '../../../icons/ShieldCheckOutline'
+import '../../sections.css'
 import {
   matchesArkOperator,
   satspathTarget,
@@ -1556,7 +1555,7 @@ export default function SendForm() {
       <div
         /* @ts-expect-error inert is valid HTML but React types lag behind */
         inert={overlayOpen || undefined}
-        className='send-form'
+        className='send-form sp-send-form'
         style={{ display: 'flex', flexDirection: 'column', height: '100%' }}
       >
         <Header text={t('send.title')} back={appIntent?.status === 'send' ? leaveAppSend : true} />
@@ -1582,59 +1581,67 @@ export default function SendForm() {
               <Text smaller color='neutral-500'>
                 {isCash ? t('send.voucherDestination') : t('send.recipientOrVoucher')}
               </Text>
-              <ContactPicker disabled={processing} onSelect={handleSelectRecipient} />
-              {isNormalBtcSend ? (
-                <button
-                  type='button'
-                  className='contact-picker-trigger'
-                  disabled={processing}
-                  onClick={() => {
-                    setKeys(false)
-                    setScan(false)
-                    setShowSatspath(true)
-                  }}
-                >
-                  <ShieldCheckOutline />
-                  <span>{t('satspath.action')}</span>
-                </button>
-              ) : null}
+              <div className='sp-send-actions'>
+                <ContactPicker disabled={processing} onSelect={handleSelectRecipient} />
+                {isNormalBtcSend ? (
+                  <button
+                    type='button'
+                    className='sp-contact-trigger contact-picker-trigger'
+                    disabled={processing}
+                    onClick={() => {
+                      setKeys(false)
+                      setScan(false)
+                      setShowSatspath(true)
+                    }}
+                  >
+                    <ShieldCheck size={15} strokeWidth={1.75} aria-hidden='true' />
+                    <span>{t('satspath.action')}</span>
+                    <span className='sp-signal-dot' aria-hidden='true' />
+                  </button>
+                ) : null}
+              </div>
               {satspath ? (
-                <div
-                  data-testid='satspath-verified-banner'
-                  className='flex flex-col gap-2 rounded-lg border border-border p-3 text-xs'
-                >
-                  <div className='flex items-center justify-between gap-2'>
-                    <span className='font-medium text-foreground'>{t('satspath.verifiedBannerTitle')}</span>
-                    <button
-                      type='button'
-                      className='text-xs text-muted-foreground underline hover:text-foreground'
-                      onClick={handleClearSatspath}
-                    >
+                <div data-testid='satspath-verified-banner' className='sp-dossier'>
+                  <div className='sp-dossier__head'>
+                    <span className='sp-dossier__title'>
+                      <ShieldCheck
+                        size={15}
+                        strokeWidth={1.75}
+                        className='text-[var(--sp-signal-text)]'
+                        aria-hidden='true'
+                      />
+                      {t('satspath.verifiedBannerTitle')}
+                    </span>
+                    <button type='button' className='sp-dossier__clear' onClick={handleClearSatspath}>
                       {t('satspath.clearVerification')}
                     </button>
                   </div>
-                  <div className='flex justify-between gap-2'>
-                    <span className='text-muted-foreground'>{t('satspath.railLabel')}</span>
-                    <span>{satspathRailLabel(satspath.rail, t)}</span>
-                  </div>
-                  <div className='flex justify-between gap-2'>
-                    <span className='text-muted-foreground'>{t('satspath.aliasLabel')}</span>
-                    <span className='font-mono break-all text-foreground'>{satspath.displayAlias}</span>
-                  </div>
-                  <div className='flex justify-between gap-2'>
-                    <span className='text-muted-foreground'>{t('satspath.sourceLabel')}</span>
-                    <span className='text-foreground'>
-                      {satspath.proofSource === 'signed_profile'
-                        ? t('satspath.sourceSignedProfile')
-                        : t('satspath.sourceDnssec')}
-                    </span>
-                  </div>
-                  <div className='flex justify-between gap-2'>
-                    <span className='text-muted-foreground'>{t('satspath.expiryLabel')}</span>
-                    <span className='font-mono text-foreground'>
-                      {satspath.expiresAt === null ? t('satspath.noExpiry') : prettyDate(satspath.expiresAt, language)}
-                    </span>
-                  </div>
+                  <dl className='sp-dossier__grid'>
+                    <div className='sp-dossier__row'>
+                      <dt className='sp-dossier__key'>{t('satspath.railLabel')}</dt>
+                      <dd className='sp-dossier__val'>{satspathRailLabel(satspath.rail, t)}</dd>
+                    </div>
+                    <div className='sp-dossier__row sp-dossier__row--stack'>
+                      <dt className='sp-dossier__key'>{t('satspath.aliasLabel')}</dt>
+                      <dd className='sp-dossier__val'>{satspath.displayAlias}</dd>
+                    </div>
+                    <div className='sp-dossier__row'>
+                      <dt className='sp-dossier__key'>{t('satspath.sourceLabel')}</dt>
+                      <dd className='sp-dossier__val'>
+                        {satspath.proofSource === 'signed_profile'
+                          ? t('satspath.sourceSignedProfile')
+                          : t('satspath.sourceDnssec')}
+                      </dd>
+                    </div>
+                    <div className='sp-dossier__row'>
+                      <dt className='sp-dossier__key'>{t('satspath.expiryLabel')}</dt>
+                      <dd className='sp-dossier__val'>
+                        {satspath.expiresAt === null
+                          ? t('satspath.noExpiry')
+                          : prettyDate(satspath.expiresAt, language)}
+                      </dd>
+                    </div>
+                  </dl>
                   {satspathError || quoteError ? (
                     <div role='alert'>
                       <ErrorMessage error text={satspathError || quoteError} />
@@ -1653,30 +1660,28 @@ export default function SendForm() {
               {brantaPayment
                 ? (() => {
                     const card = (
-                      <Shadow>
-                        <FlexRow between padding='0.75rem'>
-                          <FlexCol gap='0.1rem'>
-                            <Text smaller>{brantaPayment.platform}</Text>
-                            {brantaPayment.description ? (
-                              <Text smaller color='neutral-500'>
-                                {brantaPayment.description}
-                              </Text>
-                            ) : null}
+                      <div className='sp-branta-card'>
+                        <FlexCol gap='0.15rem'>
+                          <Text smaller bold>
+                            {brantaPayment.platform}
+                          </Text>
+                          {brantaPayment.description ? (
                             <Text smaller color='neutral-500'>
-                              {t('send.verifiedByBranta')}
+                              {brantaPayment.description}
                             </Text>
-                          </FlexCol>
-                          {(() => {
-                            const logoUrl =
-                              effectiveTheme === Themes.Light
-                                ? (brantaPayment.platformLogoLightUrl ?? brantaPayment.platformLogoUrl)
-                                : brantaPayment.platformLogoUrl
-                            return logoUrl ? (
-                              <img src={logoUrl} alt={brantaPayment.platform} width={48} height={48} />
-                            ) : null
-                          })()}
-                        </FlexRow>
-                      </Shadow>
+                          ) : null}
+                          <span className='sp-eyebrow mt-0.5'>{t('send.verifiedByBranta')}</span>
+                        </FlexCol>
+                        {(() => {
+                          const logoUrl =
+                            effectiveTheme === Themes.Light
+                              ? (brantaPayment.platformLogoLightUrl ?? brantaPayment.platformLogoUrl)
+                              : brantaPayment.platformLogoUrl
+                          return logoUrl ? (
+                            <img src={logoUrl} alt={brantaPayment.platform} width={44} height={44} />
+                          ) : null
+                        })()}
+                      </div>
                     )
                     // Only wrap in an anchor when there's a real verify URL; an <a> without href is a
                     // placeholder link that screen readers may still announce.
@@ -1723,7 +1728,11 @@ export default function SendForm() {
                         </span>
                       </span>
                       <span className='send-asset-trigger__chevron' aria-hidden='true'>
-                        {showAssetSelector ? '▲' : '▼'}
+                        {showAssetSelector ? (
+                          <ChevronUp size={16} strokeWidth={1.75} />
+                        ) : (
+                          <ChevronDown size={16} strokeWidth={1.75} />
+                        )}
                       </span>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent className='send-asset-menu' align='start' side='bottom' sideOffset={8}>
@@ -1798,24 +1807,29 @@ export default function SendForm() {
         </ButtonsOnBottom>
       </div>
       <SheetModal isOpen={showReserveModal} onClose={() => setShowReserveModal(false)}>
-        <FlexCol gap='1rem'>
-          <Text bold>{t('send.balanceReserve')}</Text>
-          <Text color='neutral-500' small wrap>
-            {t('send.balanceReserveText', { dust: operatorInfo.dust.toString(), max: prettyNumber(liquidBalance) })}
-          </Text>
+        <div className='sp-sheet'>
+          <div className='sp-sheet-header'>
+            <h2 className='sp-sheet-title'>{t('send.balanceReserve')}</h2>
+            <p className='sp-sheet-subtitle'>
+              {t('send.balanceReserveText', { dust: operatorInfo.dust.toString(), max: prettyNumber(liquidBalance) })}
+            </p>
+          </div>
           <FlexCol gap='0.5rem'>
             <Button onClick={confirmSendAll} label={t('send.sendMax')} />
             <Button onClick={() => setShowReserveModal(false)} label={t('common.cancel')} secondary />
           </FlexCol>
-        </FlexCol>
+        </div>
       </SheetModal>
       <SheetModal
         ariaLabel={t('contacts.save')}
         isOpen={Boolean(contactSheetFor)}
         onClose={() => setContactSheetFor(undefined)}
       >
-        <div className='contact-form'>
-          <p className='settings-section-label'>{t('contacts.save')}</p>
+        <div className='contact-form sp-sheet'>
+          <div className='sp-sheet-header'>
+            <p className='sp-eyebrow'>{t('contacts.title')}</p>
+            <p className='sp-sheet-title'>{t('contacts.save')}</p>
+          </div>
           <InputContainer label={t('contacts.name')}>
             <input
               id='send-contact-name'

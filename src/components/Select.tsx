@@ -1,5 +1,5 @@
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
-import { GreenStatusIcon } from '../icons/Status'
+import { Check } from 'lucide-react'
 import { useEffect, type ReactNode } from 'react'
 import { hapticSubtle } from '../lib/haptics'
 import { cn } from '@/lib/utils'
@@ -57,7 +57,11 @@ export default function Select({ labels, onChange, options, renderStart, selecte
             {renderStart ? <span className='settings-select-row__icon'>{renderStart(option)}</span> : null}
             <p className='settings-row__label'>{labels?.[index] ?? option}</p>
           </span>
-          {option === selected && <GreenStatusIcon small />}
+          {option === selected ? (
+            <span className='sp-select-check' data-testid='green-status-icon' aria-hidden='true'>
+              <Check size={16} strokeWidth={2} />
+            </span>
+          ) : null}
         </label>
       ))}
     </RadioGroup>

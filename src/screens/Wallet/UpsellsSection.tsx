@@ -4,6 +4,7 @@ import { NavigationContext, Pages } from '../../providers/navigation'
 import { WalletContext } from '../../providers/wallet'
 import { hapticLight } from '../../lib/haptics'
 import { useTranslation } from '../../providers/language'
+import './home-en-registro.css'
 
 interface UpsellCardProps {
   icon: ReactNode
@@ -12,6 +13,24 @@ interface UpsellCardProps {
   testId: string
   disabled?: boolean
   onClick: () => void
+}
+
+function ChevronRightIcon() {
+  return (
+    <svg
+      width='15'
+      height='15'
+      viewBox='0 0 24 24'
+      fill='none'
+      stroke='currentColor'
+      strokeWidth='1.75'
+      strokeLinecap='round'
+      strokeLinejoin='round'
+      aria-hidden='true'
+    >
+      <path d='m9 6 6 6-6 6' />
+    </svg>
+  )
 }
 
 function UpsellCard({ icon, title, description, testId, disabled, onClick }: UpsellCardProps) {
@@ -27,20 +46,27 @@ function UpsellCard({ icon, title, description, testId, disabled, onClick }: Ups
       onClick={handleClick}
       disabled={disabled}
       data-testid={testId}
-      className='home-upsell-card'
+      className='dw-upsell-row'
       style={{ touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent' }}
     >
-      <div className='home-upsell-card__icon'>{icon}</div>
-      <div className='home-upsell-card__copy'>
-        <span className='home-upsell-card__title'>{title}</span>
-        <span className='home-upsell-card__description'>{description}</span>
+      <div className='dw-upsell-row__main'>
+        <span className='dw-upsell-row__icon' aria-hidden='true'>
+          {icon}
+        </span>
+        <div className='dw-upsell-row__copy'>
+          <span className='dw-upsell-row__title'>{title}</span>
+          <span className='dw-upsell-row__description'>{description}</span>
+        </div>
       </div>
+      <span className='dw-upsell-row__chevron' aria-hidden='true'>
+        <ChevronRightIcon />
+      </span>
     </button>
   )
 }
 
 /**
- * Homepage product upsells. These are inline entry points to DFX buy/sell.
+ * Homepage product upsells. Inline entry point to DFX buy/sell.
  */
 export default function UpsellsSection() {
   const { navigate } = useContext(NavigationContext)
@@ -54,13 +80,13 @@ export default function UpsellsSection() {
   }
 
   return (
-    <section className='home-section'>
-      <div className='px-1'>
-        <span className='home-section-label'>{t('upsells.title')}</span>
+    <section className='dw-section'>
+      <div className='dw-section__head'>
+        <h2 className='dw-section__title'>{t('upsells.title')}</h2>
       </div>
-      <div className='home-section__content'>
+      <div className='dw-ledger'>
         <UpsellCard
-          icon={<CoinsIcon size={20} />}
+          icon={<CoinsIcon size={18} />}
           title={t('upsells.buySellTitle')}
           description={t('upsells.buySellDescription')}
           testId='upsell-buy-sell'

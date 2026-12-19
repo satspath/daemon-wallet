@@ -10,6 +10,7 @@ import { isMainnet } from '../../lib/constants'
 import { configuredLnurlServer } from '../../lib/receive/lnurlRail'
 import Padded from '../../components/Padded'
 import { useTranslation } from '../../providers/language'
+import '../sections.css'
 
 export default function Advanced() {
   const { devMode } = useContext(DevModeContext)
@@ -26,7 +27,7 @@ export default function Advanced() {
       <Header text={t('settings.advanced')} back />
       <Content>
         <Padded>
-          <div className='settings-page'>
+          <div className='settings-page sp-settings'>
             <section className='settings-section'>
               <p className='settings-section-label'>{t('settings.advanced')}</p>
               <Menu rows={rows} styled />

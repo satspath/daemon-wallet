@@ -8,6 +8,7 @@ import Padded from '../../components/Padded'
 import { NavigationContext, Pages } from '@/providers/navigation'
 import { useContext } from 'react'
 import { useTranslation } from '../../providers/language'
+import '../sections.css'
 
 export default function SettingsMenu() {
   const { navigate } = useContext(NavigationContext)
@@ -21,7 +22,7 @@ export default function SettingsMenu() {
       <Header text={t('settings.title')} backFunc={() => navigate(Pages.Wallet)} />
       <Content>
         <Padded>
-          <FlexCol gap='1.25rem' className='settings-page'>
+          <FlexCol gap='1.5rem' className='settings-page sp-settings'>
             <section className='settings-section'>
               <p className='settings-section-label'>{t('settings.general')}</p>
               <Menu rows={displayRows} styled />

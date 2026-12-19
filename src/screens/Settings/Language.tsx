@@ -7,6 +7,7 @@ import { ConfigContext } from '../../providers/config'
 import Header from './Header'
 import { BackupContext } from '@/providers/backup'
 import { useTranslation } from '../../providers/language'
+import '../sections.css'
 
 export default function LanguageSettings() {
   const { backupAndUpdateConfig } = useContext(BackupContext)
@@ -22,7 +23,7 @@ export default function LanguageSettings() {
       <Header text={t('settings.language')} back />
       <Content>
         <Padded>
-          <div className='settings-page'>
+          <div className='settings-page sp-settings'>
             <section className='settings-section'>
               <p className='settings-section-label'>{t('settings.language')}</p>
               <Select

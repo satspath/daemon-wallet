@@ -1,7 +1,7 @@
 import { ReactElement, ReactNode, useCallback, useState } from 'react'
 import { cva, type VariantProps } from 'class-variance-authority'
+import { ChevronRight } from 'lucide-react'
 import FlexRow from './FlexRow'
-import ArrowIcon from '../icons/Arrow'
 import { hapticLight, hapticTap } from '../lib/haptics'
 import ScanIcon from '../icons/Scan'
 import PasteIcon from '../icons/Paste'
@@ -116,7 +116,7 @@ export default function Button({
             {icon}
             {children ?? (label ? <Label label={label} /> : null)}
           </FlexRow>
-          <ArrowIcon />
+          <ChevronRight size={16} strokeWidth={1.7} aria-hidden='true' />
         </FlexRow>
       ) : (
         <FlexRow main={main} centered>
@@ -130,7 +130,7 @@ export default function Button({
 
 export { buttonVariants }
 
-const Label = ({ label }: { label: string }) => <p style={{ lineHeight: '20px' }}>{label}</p>
+const Label = ({ label }: { label: string }) => <p className='sp-button-label'>{label}</p>
 
 interface ButtonOnInputProps {
   ariaLabel?: string

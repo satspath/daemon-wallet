@@ -1,16 +1,55 @@
-import { useCallback, useContext } from 'react'
+import { useCallback, useContext, useEffect, useState } from 'react'
+import { History, Home, Settings, Users } from 'lucide-react'
 import { useTranslation } from '../providers/language'
 import SmallLogo from './SmallLogo'
-import HomeIcon from '../icons/Home'
-import HistoryIcon from '../icons/History'
-import SettingsIcon from '../icons/Settings'
 import { hapticLight } from '../lib/haptics'
 import { setDesktopLogoAnchor } from '../lib/logoAnchor'
 import { SettingsOptions } from '../lib/types'
 import { NavigationContext, Pages } from '../providers/navigation'
 import { WalletContext } from '../providers/wallet'
 import { OptionsContext } from '../providers/options'
-import UsersRound from '../icons/UsersRound'
+import { cn } from '@/lib/utils'
+
+const DESKTOP_MEDIA_QUERY = '(min-width: 64rem)'
+
+function readIsDesktop(): boolean {
+  if (typeof window === 'undefined') return true
+  if (typeof window.matchMedia === 'function') return window.matchMedia(DESKTOP_MEDIA_QUERY).matches
+  return window.innerWidth >= 1024
+}
+
+function useIsDesktop(): boolean {
+  const [isDesktop, setIsDesktop] = useState(readIsDesktop)
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+
+    const sync = () => setIsDesktop(readIsDesktop())
+    sync()
+
+    const mql = typeof window.matchMedia === 'function' ? window.matchMedia(DESKTOP_MEDIA_QUERY) : null
+    window.addEventListener('resize', sync)
+
+    if (mql) {
+      if (typeof mql.addEventListener === 'function') {
+        mql.addEventListener('change', sync)
+        return () => {
+          mql.removeEventListener('change', sync)
+          window.removeEventListener('resize', sync)
+        }
+      }
+      mql.addListener(sync)
+      return () => {
+        mql.removeListener(sync)
+        window.removeEventListener('resize', sync)
+      }
+    }
+
+    return () => window.removeEventListener('resize', sync)
+  }, [])
+
+  return isDesktop
+}
 
 interface DesktopWalletShellProps {
   logoVisible: boolean
@@ -22,105 +61,125 @@ export default function DesktopWalletShell({ logoVisible, page }: DesktopWalletS
   const { booting, dataReady } = useContext(WalletContext)
   const homeBusy = Boolean(booting) && !dataReady
   const { setOption, option } = useContext(OptionsContext)
+  const isDesktop = useIsDesktop()
 
   const logoRef = useCallback((element: HTMLDivElement | null) => setDesktopLogoAnchor(element), [])
   const { t } = useTranslation()
 
   const activityActive = page === Pages.Activity || page === Pages.Transaction
   const settingsActive = page === Pages.Settings || page === Pages.Vtxos
+  const contactsActive = page === Pages.Settings && option === SettingsOptions.Contacts
+  const settingsMenuActive = page === Pages.Settings && option === SettingsOptions.Menu
   const homeActive = !activityActive && !settingsActive
+  const showMobileDock =
+    page === Pages.Wallet ||
+    page === Pages.Activity ||
+    (page === Pages.Settings && (option === SettingsOptions.Menu || option === SettingsOptions.Contacts))
 
   const goHome = () => {
+    if (page === Pages.Wallet) return
     hapticLight()
     navigate(Pages.Wallet)
   }
 
   const goToActivity = () => {
-    if (homeBusy) return
+    if (homeBusy || page === Pages.Activity) return
     hapticLight()
     navigate(Pages.Activity)
   }
 
-  const goToSettings = () => {
-    if (homeBusy) return
+  const goToContacts = () => {
+    if (homeBusy || contactsActive) return
     hapticLight()
-    setOption(SettingsOptions.Menu)
-    navigate(Pages.Settings)
+    setOption(SettingsOptions.Contacts)
+    if (page !== Pages.Settings) navigate(Pages.Settings)
   }
 
-  const contactsActive = page === Pages.Settings && option === SettingsOptions.Contacts
+  const goToSettings = () => {
+    if (homeBusy || settingsMenuActive) return
+    hapticLight()
+    setOption(SettingsOptions.Menu)
+    if (page !== Pages.Settings) navigate(Pages.Settings)
+  }
 
   return (
-    <aside className='desktop-wallet-shell' aria-label='Wallet navigation'>
-      <div className='desktop-wallet-brand' style={{ visibility: logoVisible ? 'visible' : 'hidden' }}>
-        <div ref={logoRef} className='desktop-wallet-brand__mark'>
-          <SmallLogo size={28} />
-        </div>
-        <div className='desktop-wallet-brand__copy'>
-          <span className='desktop-wallet-brand__name'>Daemon Wallet</span>
-          <span className='desktop-wallet-brand__sub'>SatsPath</span>
-        </div>
-      </div>
-      <nav className='desktop-wallet-nav' aria-label='Primary navigation'>
+    <header
+      className={cn('desktop-wallet-shell', !showMobileDock && 'sp-masthead--hide-mobile')}
+      aria-label='Wallet navigation'
+    >
+      <div className='sp-masthead__inner'>
         <button
           type='button'
-          className={
-            homeActive ? 'desktop-wallet-nav__item desktop-wallet-nav__item--active' : 'desktop-wallet-nav__item'
-          }
-          aria-current={homeActive ? 'page' : undefined}
-          data-testid='desktop-nav-home'
+          className='desktop-wallet-brand'
           onClick={goHome}
+          aria-label='Daemon Wallet'
+          style={{ visibility: logoVisible ? 'visible' : 'hidden' }}
         >
-          <HomeIcon />
-          <span>{t('common.home')}</span>
+          <div ref={logoRef} className='desktop-wallet-brand__mark'>
+            <SmallLogo size={32} />
+          </div>
+          <span className='desktop-wallet-brand__copy'>
+            <span className='desktop-wallet-brand__name'>Daemon Wallet</span>
+            <span className='desktop-wallet-brand__sub'>SatsPath</span>
+          </span>
         </button>
-        <button
-          type='button'
-          className={
-            activityActive ? 'desktop-wallet-nav__item desktop-wallet-nav__item--active' : 'desktop-wallet-nav__item'
-          }
-          aria-current={activityActive ? 'page' : undefined}
-          data-testid='desktop-nav-activity'
-          disabled={homeBusy}
-          onClick={goToActivity}
-        >
-          <HistoryIcon size={20} strokeWidth={1.8} />
-          <span>{t('wallet.activity')}</span>
-        </button>
-        <button
-          type='button'
-          className={
-            contactsActive ? 'desktop-wallet-nav__item desktop-wallet-nav__item--active' : 'desktop-wallet-nav__item'
-          }
-          aria-current={contactsActive ? 'page' : undefined}
-          data-testid='desktop-nav-contacts'
-          disabled={homeBusy}
-          onClick={() => {
-            if (homeBusy) return
-            hapticLight()
-            setOption(SettingsOptions.Contacts)
-            navigate(Pages.Settings)
-          }}
-        >
-          <UsersRound />
-          <span>{t('contacts.title')}</span>
-        </button>
-        <button
-          type='button'
-          className={
-            settingsActive && !contactsActive
-              ? 'desktop-wallet-nav__item desktop-wallet-nav__item--active'
-              : 'desktop-wallet-nav__item'
-          }
-          aria-current={settingsActive && !contactsActive ? 'page' : undefined}
-          data-testid='desktop-nav-settings'
-          disabled={homeBusy}
-          onClick={goToSettings}
-        >
-          <SettingsIcon size={19} strokeWidth={1.8} />
-          <span>{t('settings.title')}</span>
-        </button>
-      </nav>
-    </aside>
+        <nav className='desktop-wallet-nav' aria-label='Primary navigation'>
+          <button
+            type='button'
+            className={cn('desktop-wallet-nav__item', homeActive && 'desktop-wallet-nav__item--active')}
+            aria-current={homeActive ? 'page' : undefined}
+            data-testid='desktop-nav-home'
+            onClick={goHome}
+          >
+            <span className='desktop-wallet-nav__icon' aria-hidden='true'>
+              <Home size={18} strokeWidth={1.65} />
+            </span>
+            <span className='desktop-wallet-nav__label'>{t('common.home')}</span>
+          </button>
+          <button
+            type='button'
+            className={cn('desktop-wallet-nav__item', activityActive && 'desktop-wallet-nav__item--active')}
+            aria-current={activityActive ? 'page' : undefined}
+            data-testid={isDesktop ? 'desktop-nav-activity' : 'top-right-activity'}
+            disabled={homeBusy}
+            onClick={goToActivity}
+          >
+            <span className='desktop-wallet-nav__icon' aria-hidden='true'>
+              <History size={18} strokeWidth={1.65} />
+            </span>
+            <span className='desktop-wallet-nav__label'>{t('wallet.activity')}</span>
+          </button>
+          <button
+            type='button'
+            className={cn('desktop-wallet-nav__item', contactsActive && 'desktop-wallet-nav__item--active')}
+            aria-current={contactsActive ? 'page' : undefined}
+            data-testid='desktop-nav-contacts'
+            disabled={homeBusy}
+            onClick={goToContacts}
+          >
+            <span className='desktop-wallet-nav__icon' aria-hidden='true'>
+              <Users size={18} strokeWidth={1.65} />
+            </span>
+            <span className='desktop-wallet-nav__label'>{t('contacts.title')}</span>
+          </button>
+          <button
+            type='button'
+            className={cn(
+              'desktop-wallet-nav__item',
+              settingsActive && !contactsActive && 'desktop-wallet-nav__item--active',
+            )}
+            aria-current={settingsActive && !contactsActive ? 'page' : undefined}
+            data-testid={isDesktop ? 'desktop-nav-settings' : 'top-right-settings'}
+            disabled={homeBusy}
+            onClick={goToSettings}
+          >
+            <span className='desktop-wallet-nav__icon' aria-hidden='true'>
+              <Settings size={18} strokeWidth={1.65} />
+            </span>
+            <span className='desktop-wallet-nav__label'>{t('settings.title')}</span>
+          </button>
+        </nav>
+      </div>
+    </header>
   )
 }

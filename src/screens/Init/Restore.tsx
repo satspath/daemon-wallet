@@ -4,9 +4,11 @@ import ButtonsOnBottom from '../../components/ButtonsOnBottom'
 import { useContext, useMemo, useState } from 'react'
 import { defaultPassword } from '../../lib/constants'
 import { FlowContext } from '../../providers/flow'
+import BrandMark from '../../components/BrandMark'
 import Content from '../../components/Content'
 import FlexCol from '../../components/FlexCol'
 import LoadingLogo from '../../components/LoadingLogo'
+import SignalField from '../../components/SignalField'
 import { consoleError } from '../../lib/logs'
 import Button from '../../components/Button'
 import Header from '../../components/Header'
@@ -25,6 +27,7 @@ import { overlaySlideUp, overlayStyle } from '@/lib/animations'
 import { AnimatePresence, motion } from 'framer-motion'
 import Scanner from '@/components/Scanner'
 import { useReducedMotion } from '@/hooks/useReducedMotion'
+import '../Wallet/home-en-registro.css'
 
 type RotationChoice = 'Inherit' | 'Static' | 'HD'
 
@@ -157,9 +160,21 @@ export default function InitRestore() {
   }
 
   return (
-    <>
+    <div className='dw-init-sub-surface'>
       <Header text={t('init.restoreWallet')} back />
-      <Content>
+      <div className='dw-sub-plate-wrap'>
+        <div className='dw-sub-plate' aria-hidden='true'>
+          <div className='dw-hero-plate__art'>
+            <SignalField variant='unlock' />
+          </div>
+          <div className='dw-sub-plate__scrim' />
+          <div className='dw-sub-plate__brand'>
+            <BrandMark size={32} variant='light' />
+            <span className='dw-sub-plate__label'>SatsPath</span>
+          </div>
+        </div>
+      </div>
+      <Content noRefresh>
         <Padded>
           <OnboardStaggerContainer>
             <OnboardStaggerChild>
@@ -186,7 +201,9 @@ export default function InitRestore() {
                     </FlexCol>
                   ) : null}
                 </FlexCol>
-                <TextSecondary wrap>{t('init.recoveryInstructions')}</TextSecondary>
+                <div className='dw-init-restore-notes'>
+                  <TextSecondary wrap>{t('init.recoveryInstructions')}</TextSecondary>
+                </div>
               </FlexCol>
             </OnboardStaggerChild>
           </OnboardStaggerContainer>
@@ -196,6 +213,6 @@ export default function InitRestore() {
         <Button onClick={handleProceed} label={buttonLabel} disabled={disabled} />
         <Button onClick={handleCancel} label={t('common.cancel')} secondary />
       </ButtonsOnBottom>
-    </>
+    </div>
   )
 }

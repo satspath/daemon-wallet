@@ -7,6 +7,7 @@ import { ConfigContext } from '../../providers/config'
 import Header from './Header'
 import { BackupContext } from '@/providers/backup'
 import { useTranslation } from '../../providers/language'
+import '../sections.css'
 
 export default function Display() {
   const { config } = useContext(ConfigContext)
@@ -23,7 +24,7 @@ export default function Display() {
       <Header text={t('settings.bitcoinUnit')} back />
       <Content>
         <Padded>
-          <div className='settings-page'>
+          <div className='settings-page sp-settings'>
             <section className='settings-section'>
               <p className='settings-section-label'>{t('settings.bitcoinUnit')}</p>
               <Select onChange={handleChange} options={[Unit.BTC, Unit.SATS, Unit.BIP177]} selected={config.unit} />

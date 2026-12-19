@@ -1,5 +1,5 @@
 import { useContext } from 'react'
-import ArrowIcon from '../icons/Arrow'
+import { ChevronRight } from 'lucide-react'
 import { Option, OptionsContext } from '../providers/options'
 import { SettingsOptions } from '../lib/types'
 import FlexCol from './FlexCol'
@@ -41,7 +41,7 @@ export default function Menu({ rows, styled }: MenuProps) {
             <span className='settings-row__label'>{getSettingsOptionLabel(language, option)}</span>
           </span>
           <span className='settings-row__chevron' aria-hidden='true'>
-            <ArrowIcon />
+            <ChevronRight size={16} strokeWidth={1.65} />
           </span>
         </button>
       ))}

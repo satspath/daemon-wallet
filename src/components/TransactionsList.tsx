@@ -1,17 +1,15 @@
 import { useVirtualizer } from '@tanstack/react-virtual'
+import { ArrowDownLeft, ArrowUpRight, Clock } from 'lucide-react'
 import { useContext, useLayoutEffect, useRef, useState } from 'react'
 import { WalletContext } from '../providers/wallet'
 import { Currencies, Tx } from '../lib/types'
 import { isBurn, isIssuance, prettyDate } from '../lib/format'
 import AssetAvatar from './AssetAvatar'
-import ReceivedIcon from '../icons/Received'
-import SentIcon from '../icons/Sent'
 import FlexRow from './FlexRow'
 import { FlowContext } from '../providers/flow'
 import { NavigationContext, Pages } from '../providers/navigation'
 import { ConfigContext } from '../providers/config'
 import { FiatContext } from '../providers/fiat'
-import PreconfirmedIcon from '../icons/Preconfirmed'
 import Focusable from './Focusable'
 import { hapticSubtle } from '../lib/haptics'
 import TokenLogo, { tokenLogoTickerForTicker, trustedAssetTickers } from './TokenLogo'
@@ -30,8 +28,7 @@ import { useTransactionAmountDisplay } from '../hooks/useTransactionAmountDispla
 import { useTranslation } from '../providers/language'
 import { CashContext } from '../providers/cash'
 import { contactAddressForActivity, contactDisplayNameForAddress } from '../lib/contacts'
-
-const border = '1px solid color-mix(in srgb, var(--fg) 6%, transparent)'
+import '../screens/sections.css'
 
 const TransactionLine = ({
   tx,
@@ -99,17 +96,22 @@ const TransactionLine = ({
         }}
       />
     ) : issuance ? (
-      <ReceivedIcon />
-    ) : burn || exit ? (
-      <SentIcon />
-    ) : tx.type === 'sent' ? (
-      <SentIcon />
+      <ArrowDownLeft size={16} strokeWidth={1.75} aria-hidden='true' />
+    ) : burn || exit || tx.type === 'sent' ? (
+      <ArrowUpRight size={16} strokeWidth={1.75} aria-hidden='true' />
     ) : tx.preconfirmed && tx.boardingTxid ? (
-      <PreconfirmedIcon />
+      <Clock size={15} strokeWidth={1.75} aria-hidden='true' />
     ) : (
-      <ReceivedIcon dotted={tx.preconfirmed} />
+      <ArrowDownLeft size={16} strokeWidth={1.75} aria-hidden='true' />
     )
-    return <span className={`activity-row__icon activity-row__icon--${iconTone}`}>{icon}</span>
+    const isDotted = !swap && !issuance && !burn && !exit && tx.type !== 'sent' && !tx.boardingTxid && tx.preconfirmed
+    return (
+      <span
+        className={`sp-tx-icon${swap ? ' sp-tx-icon--swap' : ''}${isDotted ? ' sp-tx-icon--dotted' : ''}${iconTone !== 'default' ? ` sp-tx-icon--${iconTone}` : ''} activity-row__icon activity-row__icon--${iconTone}`}
+      >
+        {icon}
+      </span>
+    )
   }
 
   const kind = tx.cash ? (tx.cash.direction === 'issued' ? t('cash.cashIssued') : t('cash.cashClaimed')) : undefined
@@ -207,11 +209,7 @@ const TransactionLine = ({
   )
 
   return (
-    <div
-      className={`activity-row ${isFirst ? 'activity-row--first' : ''} activity-row--${mode}`}
-      style={{ borderTop: isFirst ? 'none' : border }}
-      onClick={onClick}
-    >
+    <div className={`activity-row ${isFirst ? 'activity-row--first' : ''} activity-row--${mode}`} onClick={onClick}>
       <Left />
       <Right />
     </div>
@@ -378,7 +376,7 @@ export default function TransactionsList({
   // Static mode: render a simple list without virtualization
   if (mode === 'static') {
     return (
-      <div className='activity-list activity-list--compact'>
+      <div className='sp-activity-list activity-list activity-list--compact'>
         {txs.map((tx, index) => (
           <Focusable
             key={key(tx, index)}
@@ -399,11 +397,7 @@ export default function TransactionsList({
       <div
         ref={parentRef}
         onKeyDown={handleListKeyDown}
-        className='activity-list activity-list--full hide-scrollbar scroll-fade'
-        style={{
-          borderBottom: border,
-          minHeight: '200px',
-        }}
+        className='sp-activity-list sp-activity-list--virtual activity-list activity-list--full hide-scrollbar scroll-fade'
       >
         <div style={{ height: `${virtualizer.getTotalSize()}px`, position: 'relative', width: '100%' }}>
           {virtualizer.getVirtualItems().map((virtualItem) => {

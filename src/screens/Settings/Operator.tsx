@@ -19,6 +19,7 @@ import LoadingLogo from '../../components/LoadingLogo'
 import { isMainnet } from '../../lib/constants'
 import { useTranslation } from '../../providers/language'
 import { isValidUrl } from '@/lib/validators'
+import '../sections.css'
 
 export default function Operator() {
   const { operatorInfo } = useContext(OperatorContext)
@@ -117,7 +118,7 @@ export default function Operator() {
       <Header text={t('settings.operator')} back />
       <Content>
         <Padded>
-          <FlexCol>
+          <FlexCol className='settings-page sp-settings'>
             <InputUrl
               focus
               label={t('settings.operatorUrl')}

@@ -19,8 +19,8 @@ export default function SheetModal({ ariaLabel, children, isOpen, onClose }: She
 
   return (
     <Drawer open={isOpen} onOpenChange={handleOpenChange}>
-      <DrawerContent aria-label={ariaLabel} className='mx-auto max-w-[640px]'>
-        <div className='w-full px-5 pt-4 pb-[calc(2rem+env(safe-area-inset-bottom,0px))]'>{children}</div>
+      <DrawerContent aria-label={ariaLabel} className='sp-sheet-content mx-auto max-w-[640px]'>
+        <div className='sp-sheet-body'>{children}</div>
       </DrawerContent>
     </Drawer>
   )

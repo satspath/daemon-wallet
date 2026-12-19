@@ -1,4 +1,5 @@
 import { useContext, useEffect, useState, useSyncExternalStore } from 'react'
+import { AlertTriangle, Check, Clock } from 'lucide-react'
 import Button from '../../components/Button'
 import ButtonsOnBottom from '../../components/ButtonsOnBottom'
 import Padded from '../../components/Padded'
@@ -18,9 +19,8 @@ import Text, { TextSecondary } from '../../components/Text'
 import Details, { DetailsProps } from '../../components/Details'
 import InputContainer from '../../components/InputContainer'
 import SheetModal from '../../components/SheetModal'
-import VtxosIcon from '../../icons/Vtxos'
-import CheckMarkIcon from '../../icons/CheckMark'
 import { OperatorContext } from '../../providers/operator'
+import '../sections.css'
 import Reminder from '../../components/Reminder'
 import { LimitsContext } from '../../providers/limits'
 import { getInputsToSettle } from '../../lib/operator'
@@ -391,27 +391,47 @@ export default function Transaction() {
     <>
       <Content>
         <Padded>
-          <FlexCol>
+          <FlexCol className='sp-receipt-screen'>
             <ErrorMessage error={Boolean(visibleError)} text={visibleError} />
             {expiredBoardingTx ? (
-              <Info color='red' icon={<VtxosIcon />} title={t('transaction.expired')}>
+              <Info
+                color='red'
+                icon={<AlertTriangle size={16} strokeWidth={1.75} aria-hidden='true' />}
+                title={t('transaction.expired')}
+              >
                 <Text wrap>{t('transaction.boardingExpired')}</Text>
               </Info>
             ) : unconfirmedBoardingTx ? (
-              <Info color='orange' icon={<VtxosIcon />} title={t('transaction.unconfirmed')}>
+              <Info
+                color='orange'
+                icon={<Clock size={16} strokeWidth={1.75} aria-hidden='true' />}
+                title={t('transaction.unconfirmed')}
+              >
                 <Text wrap>{t('transaction.unconfirmedText')}</Text>
               </Info>
             ) : showRecoverSwap ? (
-              <Info color='orange' icon={<VtxosIcon />} title={t('transaction.recoverable')}>
+              <Info
+                color='orange'
+                icon={<AlertTriangle size={16} strokeWidth={1.75} aria-hidden='true' />}
+                title={t('transaction.recoverable')}
+              >
                 <Text wrap>{t('transaction.recoverableText')}</Text>
               </Info>
             ) : tx.preconfirmed && tx.boardingTxid ? (
-              <Info color='orange' icon={<VtxosIcon />} title={t('transaction.pendingBoarding')}>
+              <Info
+                color='orange'
+                icon={<Clock size={16} strokeWidth={1.75} aria-hidden='true' />}
+                title={t('transaction.pendingBoarding')}
+              >
                 <Text wrap>{t('transaction.pendingBoardingText')}</Text>
               </Info>
             ) : null}
             {settleSuccess ? (
-              <Info color='green' icon={<CheckMarkIcon small />} title={t('transaction.success')}>
+              <Info
+                color='green'
+                icon={<Check size={16} strokeWidth={1.75} aria-hidden='true' />}
+                title={t('transaction.success')}
+              >
                 <TextSecondary>{t('transaction.settledSuccessfully')}</TextSecondary>
               </Info>
             ) : null}
@@ -419,11 +439,19 @@ export default function Transaction() {
               <SwapTransactionSummary fromIcon={swapFromIcon} toIcon={swapToIcon} tx={tx} />
             ) : null}
             {receiverConfirmed === true ? (
-              <Info color='green' icon={<CheckMarkIcon small />} title={t('transaction.receiverConfirmed')}>
+              <Info
+                color='green'
+                icon={<Check size={16} strokeWidth={1.75} aria-hidden='true' />}
+                title={t('transaction.receiverConfirmed')}
+              >
                 <TextSecondary>{t('transaction.receiverConfirmedText')}</TextSecondary>
               </Info>
             ) : receiverConfirmed === false ? (
-              <Info color='orange' icon={<VtxosIcon />} title={t('transaction.receiverNotConfirmed')}>
+              <Info
+                color='orange'
+                icon={<Clock size={16} strokeWidth={1.75} aria-hidden='true' />}
+                title={t('transaction.receiverNotConfirmed')}
+              >
                 <TextSecondary>{t('transaction.receiverNotConfirmedText')}</TextSecondary>
               </Info>
             ) : null}
@@ -433,8 +461,11 @@ export default function Transaction() {
         </Padded>
       </Content>
       <SheetModal isOpen={saveContactOpen} onClose={() => setSaveContactOpen(false)}>
-        <div className='contact-form'>
-          <p className='settings-section-label'>{t('contacts.save')}</p>
+        <div className='contact-form sp-sheet'>
+          <div className='sp-sheet-header'>
+            <p className='sp-eyebrow'>{t('contacts.title')}</p>
+            <p className='sp-sheet-title'>{t('contacts.save')}</p>
+          </div>
           <ErrorMessage error={Boolean(error)} text={error} />
           <InputContainer label={t('contacts.name')}>
             <input

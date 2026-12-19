@@ -8,6 +8,7 @@ import Content from '../../components/Content'
 import Toggle from '../../components/Toggle'
 import { useToast } from '../../components/Toast'
 import { useTranslation } from '../../providers/language'
+import '../sections.css'
 
 export default function Notifications() {
   const { backupAndUpdateConfig } = useContext(BackupContext)
@@ -41,13 +42,18 @@ export default function Notifications() {
       <Header text={t('settings.notifications')} back />
       <Content>
         <Padded>
-          <Toggle
-            subtext={subText}
-            onClick={handleChange}
-            text={t('settings.allowNotifications')}
-            testId='toggle-notifications'
-            checked={config.notifications}
-          />
+          <div className='settings-page sp-settings'>
+            <section className='settings-section'>
+              <p className='settings-section-label'>{t('settings.notifications')}</p>
+              <Toggle
+                subtext={subText}
+                onClick={handleChange}
+                text={t('settings.allowNotifications')}
+                testId='toggle-notifications'
+                checked={config.notifications}
+              />
+            </section>
+          </div>
         </Padded>
       </Content>
     </>
