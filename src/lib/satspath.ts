@@ -11,7 +11,7 @@ export const SATSPATH_MAX_SATS = 2_100_000_000_000_000
 
 export type SatspathRail = 'onchain' | 'lightning' | 'ark'
 export type SatspathNetwork = ProfileNetwork | ArkNetwork
-export type SatspathWalletNetwork = 'bitcoin' | ArkNetwork
+export type SatspathWalletNetwork = 'bitcoin' | Exclude<ArkNetwork, 'mainnet'>
 export type SatspathProofSource = 'dnssec' | 'signed_profile'
 
 export type SatspathErrorCode =
@@ -110,7 +110,7 @@ const isValidSatAmount = (value: unknown): value is number =>
 
 /**
  * Maps an active wallet network to the SatsPath adapter network name.
- * Only Arkade supports mutinynet; its adapter does not support mainnet.
+ * Only Arkade supports mutinynet; this wallet has no Lightning solver discovery on testnet.
  */
 export const walletToSatspathNetwork = (
   network: string | undefined,
@@ -118,7 +118,7 @@ export const walletToSatspathNetwork = (
 ): SatspathNetwork | null => {
   switch (network) {
     case 'bitcoin':
-      return rail === 'ark' ? null : 'mainnet'
+      return 'mainnet'
     case 'mutinynet':
       return rail === 'ark' ? 'mutinynet' : null
     case 'testnet':
@@ -300,21 +300,30 @@ const matchesSigner = (pin: string, signer?: string): boolean => {
   return (HEX_32_RE.test(signer) ? pin.slice(2) : pin).toLowerCase() === signer.toLowerCase()
 }
 
-export const matchesArkOperator = (address: string, pin: string): boolean => {
-  if (!address.startsWith('tark1')) return false
+const arkHrpForNetwork = (network: SatspathWalletNetwork): 'ark' | 'tark' => (network === 'bitcoin' ? 'ark' : 'tark')
+
+export const matchesArkOperator = (address: string, pin: string, network: SatspathWalletNetwork): boolean => {
+  if (typeof address !== 'string' || !walletToSatspathNetwork(network, 'ark')) return false
+  const hrp = arkHrpForNetwork(network)
+  if (!address.startsWith(`${hrp}1`)) return false
   try {
     const decoded = ArkAddress.decode(address)
-    return decoded.encode() === address && matchesSigner(pin, hex.encode(decoded.serverPubKey))
+    return decoded.hrp === hrp && decoded.encode() === address && matchesSigner(pin, hex.encode(decoded.serverPubKey))
   } catch {
     return false
   }
 }
 
-const parseArkUri = (uri: string, amount: number, pin: string): string | null => {
+const parseArkUri = (uri: string, amount: number, pin: string, network: SatspathWalletNetwork): string | null => {
+  if (!walletToSatspathNetwork(network, 'ark')) return null
+  const hrp = arkHrpForNetwork(network)
   // The SDK emits exactly these two parameters, without an on-chain fallback.
-  const match = /^bitcoin:\?ark=(tark1[a-z0-9]+)&amount=([0-9.]+)$/.exec(uri)
+  const match =
+    hrp === 'ark'
+      ? /^bitcoin:\?ark=(ark1[a-z0-9]+)&amount=([0-9.]+)$/.exec(uri)
+      : /^bitcoin:\?ark=(tark1[a-z0-9]+)&amount=([0-9.]+)$/.exec(uri)
   if (!match || match[0] !== uri || parseExactBtcAmountSats(match[2]) !== amount) return null
-  return matchesArkOperator(match[1], pin) ? match[1] : null
+  return matchesArkOperator(match[1], pin, network) ? match[1] : null
 }
 
 // The signed-profile SDK verifies the payee against receiverPin. Check the exact
@@ -463,9 +472,14 @@ export const verifySatspathHandoff = (
     if (expiresAt - nowSec < MIN_INVOICE_TTL) return { ok: false, code: 'expired_proof' }
     address = rawUri
   } else if (rail === 'ark') {
-    if (proofSource !== 'dnssec' || !expected.operatorPin || !satspathOperatorOrigin(expected.operatorUrl))
+    if (
+      proofSource !== 'dnssec' ||
+      !expected.operatorPin ||
+      !COMPRESSED_PUBKEY_RE.test(expected.operatorPin) ||
+      !satspathOperatorOrigin(expected.operatorUrl)
+    )
       return { ok: false, code: 'verification_failed' }
-    address = parseArkUri(rawUri, expected.amountSats, expected.operatorPin)
+    address = parseArkUri(rawUri, expected.amountSats, expected.operatorPin, expected.walletNetwork)
     if (!address) return { ok: false, code: 'invalid_ark_address' }
   } else {
     address = parseStrictOnchainPaymentUri(rawUri, expected.amountSats, expected.walletNetwork)
@@ -566,7 +580,8 @@ export const validateSatspathBinding = (
       !satspathOperatorOrigin(context.operatorUrl)
     )
       return 'invalid_operator_pin'
-    return binding.address === context.arkAddress && matchesArkOperator(binding.address, binding.operatorPin)
+    return binding.address === context.arkAddress &&
+      matchesArkOperator(binding.address, binding.operatorPin, expectedWalletNet)
       ? null
       : 'address_mismatch'
   }
@@ -642,7 +657,7 @@ export const resolveSatspath = async (
   if (!pin.ok || (rail === 'lightning' && !pin.value)) return { ok: false, code: 'invalid_identity_pin' }
 
   let request: PrepareRequest
-  if (rail === 'ark' && network !== 'mainnet') {
+  if (rail === 'ark') {
     const aspOrigin = satspathOperatorOrigin(input.operatorUrl)
     if (!aspOrigin) return { ok: false, code: 'invalid_operator_origin' }
     const operatorPin = input.operatorPin?.trim().toLowerCase()

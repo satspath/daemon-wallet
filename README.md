@@ -12,7 +12,7 @@ Choose **Send → Pay with SatsPath** and select the payment method before enter
 
 - **On-chain Bitcoin** supports BIP-353 DNSSEC or a signed profile with an independent identity key.
 - **Lightning** requests a BOLT11 invoice after explicit approval. It requires independently obtained identity and receiver public keys.
-- **Arkade** uses BIP-353 DNSSEC, a trusted HTTPS operator and its independent public key. The SatsPath SDK currently supports this method on test networks only. Direct Arkade address payments are unaffected.
+- **Arkade** uses BIP-353 DNSSEC, a trusted HTTPS operator and its independent public key on Bitcoin mainnet (`ark1`) and supported test networks (`tark1`). Direct Arkade address payments are unaffected.
 
 Review the verified destination, exact amount and wallet fees before signing. See the [network matrix and verification steps](./docs/satspath.md).
 

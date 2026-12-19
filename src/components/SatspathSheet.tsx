@@ -85,9 +85,7 @@ export default function SatspathSheet({
   const ark = rail === 'ark'
   const signed = lightning || (rail === 'onchain' && mode === 'signed_profile')
   const unavailable = !walletToSatspathNetwork(walletNetwork, rail)
-    ? ark && walletNetwork === 'bitcoin'
-      ? t('satspath.arkNetworks')
-      : t('satspath.errorUnsupportedNetwork')
+    ? t('satspath.errorUnsupportedNetwork')
     : ark && !satspathOperatorOrigin(operatorUrl)
       ? t('satspath.invalidOperatorOrigin')
       : ark && !operatorSigner

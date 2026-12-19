@@ -3,7 +3,16 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ArkAddress, makeHandle, type RouteQuote } from '@arkade-os/sdk'
 import { hex } from '@scure/base'
-import { arkDestination, arkHandoff, aspOrigin, lnHandoff, lnQuote, operatorPin } from '../../fixtures/satspath'
+import {
+  arkDestination,
+  arkHandoff,
+  aspOrigin,
+  lnHandoff,
+  lnQuote,
+  mainnetArkDestination,
+  mainnetArkHandoff,
+  operatorPin,
+} from '../../fixtures/satspath'
 import lightning from '../../fixtures/sdk-signed-lightning.json'
 
 vi.mock('../../../lib/swapMarkets', async (original) => ({
@@ -932,7 +941,9 @@ describe('SendDetails SatsPath confirmation guards', () => {
 
 describe('SatsPath off-chain payment flow', () => {
   const ownAddress = new ArkAddress(hex.decode(operatorPin.slice(2)), hex.decode(PIN.slice(2)), 'tark').encode()
+  const mainnetOwnAddress = new ArkAddress(hex.decode(operatorPin.slice(2)), hex.decode(PIN.slice(2)), 'ark').encode()
   const arkOperator = { network: 'mutinynet', operatorUrl: aspOrigin, signerPubkey: operatorPin }
+  const mainnetArkOperator = { network: 'bitcoin', operatorUrl: aspOrigin, signerPubkey: operatorPin }
   const lnOperator = { network: 'signet', operatorUrl: aspOrigin }
   const future = () => Math.floor(Date.now() / 1000) + 300
   const input = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
@@ -965,6 +976,22 @@ describe('SatsPath off-chain payment flow', () => {
       operatorPin,
     }),
   })
+  const mainnetArkPayment = (overrides: Partial<SatspathVerification> = {}): SendInfo => {
+    const satspath = validVerification({
+      rail: 'ark',
+      address: mainnetArkDestination,
+      network: 'bitcoin',
+      operatorUrl: aspOrigin,
+      operatorPin,
+      ...overrides,
+    })
+    return {
+      arkAddress: satspath.address,
+      recipient: satspath.address,
+      satoshis: satspath.amountSats,
+      satspath,
+    }
+  }
   const lightningPayment = (pendingLnSend: RouteQuote): SendInfo => ({
     recipient: lightning.invoice,
     invoice: lightning.invoice,
@@ -1094,13 +1121,218 @@ describe('SatsPath off-chain payment flow', () => {
     expect(await screen.findByText(/quote expired or changed/i)).toBeInTheDocument()
   })
 
-  it('keeps mainnet Arkade unavailable without downgrading to another method', () => {
-    renderStatefulSendForm({ ...arkOperator, network: 'bitcoin', ownAddress })
+  it('completes the verified mainnet Arkade flow with explicit confirmation and exact sats', async () => {
+    prepareMock.mockResolvedValue(mainnetArkHandoff(future()))
+    const form = renderStatefulSendForm({
+      ...mainnetArkOperator,
+      ownAddress: mainnetOwnAddress,
+      initialSendInfo: { invoice: lightning.invoice },
+    })
     click('Pay with SatsPath')
     pick('Arkade')
-    expect(screen.getByRole('alert')).toHaveTextContent(/test networks only/i)
+    expect(screen.getByTestId('satspath-network')).toHaveTextContent('mainnet (bitcoin)')
+    input('Payment alias', 'alice@example.com')
+    input('Amount (sats)', '21000')
+    input('Operator public key', operatorPin)
+    expect(prepareMock).not.toHaveBeenCalled()
+    click('Resolve & verify')
+    expect(await screen.findByTestId('satspath-verified-address')).toHaveTextContent(mainnetArkDestination)
+    expect(prepareMock).toHaveBeenCalledWith({
+      rail: 'ark',
+      network: 'mainnet',
+      alias: 'alice@example.com',
+      amountSats: 21000,
+      aspOrigin,
+      operatorPin,
+    })
+    click('Use verified address')
+    await waitFor(() => expect(form.getSendInfo().satspath?.network).toBe('bitcoin'))
+    const imported = form.getSendInfo()
+    expect(imported.arkAddress).toBe(mainnetArkDestination)
+    expect(imported.address).toBeUndefined()
+    expect(imported.invoice).toBeUndefined()
+    expect(imported.pendingLnSend).toBeUndefined()
+    expect(imported.satoshis).toBe(21000)
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled()
+    form.unmount()
+
+    const send = vi.fn(async () => 'mainnet-ark-txid')
+    renderSendDetails(imported, {
+      ...mainnetArkOperator,
+      wallet: { getAddress: async () => mainnetOwnAddress, send },
+    })
+    expect(await screen.findByTestId('satspath-details-evidence')).toHaveTextContent(operatorPin)
+    expect(send).not.toHaveBeenCalled()
+    click('Tap to Sign')
+    await waitFor(() => expect(send).toHaveBeenCalledWith({ address: mainnetArkDestination, amount: 21000 }))
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(collaborativeExitMock).not.toHaveBeenCalled()
+  })
+
+  it('keeps mainnet Arkade unavailable for non-HTTPS or unpinned operators without downgrading', () => {
+    const httpView = renderStatefulSendForm({
+      ...mainnetArkOperator,
+      operatorUrl: 'http://operator.example',
+      ownAddress: mainnetOwnAddress,
+    })
+    click('Pay with SatsPath')
+    pick('Arkade')
+    expect(screen.getByRole('alert')).toHaveTextContent(/public HTTPS origin/i)
+    expect(screen.getByRole('button', { name: 'Resolve & verify' })).toBeDisabled()
+    httpView.unmount()
+
+    renderStatefulSendForm({
+      ...mainnetArkOperator,
+      signerPubkey: '',
+      ownAddress: mainnetOwnAddress,
+    })
+    click('Pay with SatsPath')
+    pick('Arkade')
+    expect(screen.getByRole('alert')).toHaveTextContent(/match the connected Arkade operator/i)
     expect(screen.getByRole('button', { name: 'Resolve & verify' })).toBeDisabled()
     expect(prepareMock).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    {
+      label: 'bitcoin rejects tark1 own address',
+      operator: mainnetArkOperator,
+      handoff: () => mainnetArkHandoff(future()),
+      wrongOwnAddress: ownAddress,
+      expectedAddress: mainnetArkDestination,
+    },
+    {
+      label: 'mutinynet rejects ark1 own address',
+      operator: arkOperator,
+      handoff: () => arkHandoff(future()),
+      wrongOwnAddress: mainnetOwnAddress,
+      expectedAddress: arkDestination,
+    },
+  ])('refuses import and continue when $label', async ({ operator, handoff, wrongOwnAddress, expectedAddress }) => {
+    prepareMock.mockResolvedValue(handoff())
+    const importForm = renderStatefulSendForm({ ...operator, ownAddress: wrongOwnAddress })
+    click('Pay with SatsPath')
+    pick('Arkade')
+    input('Payment alias', 'alice@example.com')
+    input('Amount (sats)', '21000')
+    input('Operator public key', operatorPin)
+    click('Resolve & verify')
+    expect(await screen.findByTestId('satspath-verified-address')).toHaveTextContent(expectedAddress)
+    click('Use verified address')
+    expect(await screen.findByText(/public key must match the connected Arkade operator/i)).toBeInTheDocument()
+    expect(importForm.getSendInfo().satspath).toBeUndefined()
+    expect(importForm.getSendInfo().arkAddress).not.toBe(expectedAddress)
+    importForm.unmount()
+
+    const prefilled = operator.network === 'bitcoin' ? mainnetArkPayment() : arkPayment()
+    renderStatefulSendForm({ ...operator, ownAddress: wrongOwnAddress, initialSendInfo: prefilled })
+    expect(await screen.findByText(/public key must match the connected Arkade operator/i)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled()
+  })
+
+  it.each([
+    {
+      label: 'bitcoin rejects tark1 recipient',
+      operator: mainnetArkOperator,
+      payment: mainnetArkPayment({ address: arkDestination }),
+      walletOwnAddress: mainnetOwnAddress,
+    },
+    {
+      label: 'mutinynet rejects ark1 recipient',
+      operator: arkOperator,
+      payment: {
+        ...arkPayment(),
+        arkAddress: mainnetArkDestination,
+        recipient: mainnetArkDestination,
+        satspath: validVerification({
+          rail: 'ark',
+          address: mainnetArkDestination,
+          network: 'mutinynet',
+          operatorUrl: aspOrigin,
+          operatorPin,
+        }),
+      },
+      walletOwnAddress: ownAddress,
+    },
+  ])('blocks signing when $label', async ({ operator, payment, walletOwnAddress }) => {
+    const send = vi.fn()
+    renderSendDetails(payment, { ...operator, wallet: { getAddress: async () => walletOwnAddress, send } })
+    expect(await screen.findByText(/no longer matches this recipient/i)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Tap to Sign' })).toBeDisabled()
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    {
+      label: 'bitcoin rejects tark1 own address after await',
+      operator: mainnetArkOperator,
+      payment: mainnetArkPayment(),
+      resolvedOwnAddress: ownAddress,
+    },
+    {
+      label: 'mutinynet rejects ark1 own address after await',
+      operator: arkOperator,
+      payment: arkPayment(),
+      resolvedOwnAddress: mainnetOwnAddress,
+    },
+  ])('blocks signing when $label', async ({ operator, payment, resolvedOwnAddress }) => {
+    const send = vi.fn()
+    const pending = deferred<string>()
+    renderSendDetails(payment, { ...operator, wallet: { getAddress: () => pending.promise, send } })
+    await screen.findByTestId('satspath-details-evidence')
+    click('Tap to Sign')
+    await act(async () => {
+      await flushMicrotasks()
+    })
+    await act(async () => pending.resolve(resolvedOwnAddress))
+    expect(send).not.toHaveBeenCalled()
+    expect(await screen.findByText(/public key must match the connected Arkade operator/i)).toBeInTheDocument()
+  })
+
+  it('blocks mainnet Arkade signing on operator switch, signer mismatch, or amount mismatch', async () => {
+    const send = vi.fn()
+    const pending = deferred<string>()
+    const view = renderSendDetails(mainnetArkPayment(), {
+      ...mainnetArkOperator,
+      wallet: { getAddress: () => pending.promise, send },
+    })
+    await screen.findByTestId('satspath-details-evidence')
+    click('Tap to Sign')
+    await act(async () => {
+      await flushMicrotasks()
+    })
+    view.rerenderContext({ operatorUrl: 'https://other.example' })
+    await act(async () => pending.resolve(mainnetOwnAddress))
+    expect(send).not.toHaveBeenCalled()
+    expect(await screen.findByText(/operator changed/i)).toBeInTheDocument()
+    view.unmount()
+
+    const wrongOperator = renderSendDetails(mainnetArkPayment({ operatorPin: PIN }), {
+      ...mainnetArkOperator,
+      wallet: { getAddress: async () => mainnetOwnAddress, send },
+    })
+    expect(await screen.findByText(/public key must match the connected Arkade operator/i)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Tap to Sign' })).toBeDisabled()
+    wrongOperator.unmount()
+
+    const wrongAmount = renderSendDetails(
+      { ...mainnetArkPayment(), satoshis: 20_999 },
+      {
+        ...mainnetArkOperator,
+        wallet: { getAddress: async () => mainnetOwnAddress, send },
+      },
+    )
+    expect(await screen.findByText(/amount does not match/i)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Tap to Sign' })).toBeDisabled()
+    wrongAmount.unmount()
+
+    renderSendDetails(mainnetArkPayment(), {
+      ...mainnetArkOperator,
+      availableBalance: 20_999,
+      wallet: { getAddress: async () => mainnetOwnAddress, send },
+    })
+    expect(await screen.findByRole('button', { name: 'Insufficient funds' })).toBeDisabled()
+    expect(send).not.toHaveBeenCalled()
   })
 
   it('imports the bound Ark address only and sends the exact sats once after approval', async () => {

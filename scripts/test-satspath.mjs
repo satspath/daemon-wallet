@@ -41,6 +41,14 @@ const EXPECTED_WORKER_CSP = "default-src 'none'; script-src 'wasm-unsafe-eval'"
 const EXPECTED_AMOUNT_SATS = 21_000
 // Public secp256k1 generator point G (non-secret); guaranteed valid pin that does not match the fixture.
 const MISMATCHED_IDENTITY_PIN = '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798'
+// Public synthetic Arkade mainnet vector (never pay): Mutinynet fixture receiver re-encoded with the `ark` HRP.
+const MAINNET_ARK_DESTINATION =
+  'ark1qqcpq7yq3e8hhsx6ml3fud93m7827qggaurtzu3zwsr4a0qs0gf853a2905g6r4ca0xluklz2tc9mj6fx83jt0q9ym6ggt2excluwj3pjf7v5r'
+const TESTNET_ARK_DESTINATION =
+  'tark1qqcpq7yq3e8hhsx6ml3fud93m7827qggaurtzu3zwsr4a0qs0gf853a2905g6r4ca0xluklz2tc9mj6fx83jt0q9ym6ggt2excluwj3p5m4mdt'
+const ARK_OPERATOR_PIN = '03301078808e4f7bc0dadfe29e34b1df8eaf0108ef06b1722274075ebc107a127a'
+const ARK_ASP_ORIGIN = 'https://operator.example'
+const ARK_NOW_SEC = 1_750_000_000
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -202,11 +210,44 @@ async function buildSmokeBundle(tempDir) {
   writeFileSync(
     path.join(tempSrcDir, 'main.js'),
     [
-      `import { resolveSatspath, resolveSatspathOnchain } from ${JSON.stringify(satspathImport)}`,
+      `import { loadSatspathAdapter, resolveSatspath, resolveSatspathOnchain } from ${JSON.stringify(satspathImport)}`,
       '',
       'window.__satspathSmoke = {',
       '  resolveSatspathOnchain,',
       '  resolveSatspath,',
+      '  verifyArkMainnetWithMockAdapter: async ({ alias, amountSatsText, operatorPin, operatorUrl, handoff, nowSec }) => {',
+      '    const requests = []',
+      '    const result = await resolveSatspath(',
+      '      {',
+      "        rail: 'ark',",
+      '        alias,',
+      '        amountSatsText,',
+      "        walletNetwork: 'bitcoin',",
+      '        operatorUrl,',
+      '        operatorSigner: operatorPin,',
+      '        operatorPin,',
+      '        onchainAllowed: false,',
+      '        offchainAllowed: true,',
+      '        nowSec,',
+      '      },',
+      '      async () => ({',
+      '        prepare: async (request) => {',
+      '          requests.push(request)',
+      '          return handoff',
+      '        },',
+      '      }),',
+      '    )',
+      '    return { requests, result }',
+      '  },',
+      '  probeArkSdkRejectsInvalidConfig: async (request) => {',
+      '    const adapter = await loadSatspathAdapter()',
+      '    try {',
+      '      await adapter.prepare(request)',
+      '      return { rejected: false, message: null }',
+      '    } catch (err) {',
+      '      return { rejected: true, message: err instanceof Error ? err.message : String(err) }',
+      '    }',
+      '  },',
       '  probeMainThreadWasmCompileBlocked: async () => {',
       '    const minimalWasm = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00])',
       '    try {',
@@ -568,8 +609,133 @@ async function run() {
     }
     const before = interceptedProfileUrls.length
     assert.equal((await resolve(lnRequest)).code, 'invoice_consent_required')
-    assert.equal((await resolve({ ...lnRequest, rail: 'ark', walletNetwork: 'bitcoin' })).code, 'unsupported_network')
+    const arkInvalidBase = {
+      rail: 'ark',
+      alias: 'alice@example.com',
+      amountSatsText: String(EXPECTED_AMOUNT_SATS),
+      walletNetwork: 'bitcoin',
+      operatorUrl: ARK_ASP_ORIGIN,
+      operatorSigner: ARK_OPERATOR_PIN,
+      operatorPin: ARK_OPERATOR_PIN,
+      onchainAllowed: false,
+      offchainAllowed: true,
+    }
+    assert.equal((await resolve({ ...arkInvalidBase, walletNetwork: 'mainnet' })).code, 'unsupported_network')
+    assert.equal((await resolve({ ...arkInvalidBase, operatorUrl: 'http://operator.example' })).code, 'invalid_operator_origin')
+    assert.equal((await resolve({ ...arkInvalidBase, operatorPin: MISMATCHED_IDENTITY_PIN })).code, 'invalid_operator_pin')
+    assert.equal((await resolve({ ...arkInvalidBase, offchainAllowed: false })).code, 'offchain_not_allowed')
+
+    const mainnetArkHandoff = {
+      alias: 'alice@example.com',
+      rail: 'ark',
+      amount_sats: EXPECTED_AMOUNT_SATS,
+      network: 'bitcoin',
+      payment_uri: `bitcoin:?ark=${MAINNET_ARK_DESTINATION}&amount=0.00021000`,
+      proof: {
+        source: 'dnssec',
+        dns_name: 'alice.user._bitcoin-payment.example.com',
+        expires_at: ARK_NOW_SEC + 180,
+      },
+    }
+    const verifyArkMainnet = (handoff) =>
+      smokePage.evaluate(
+        (args) => window.__satspathSmoke.verifyArkMainnetWithMockAdapter(args),
+        {
+          alias: 'alice@example.com',
+          amountSatsText: String(EXPECTED_AMOUNT_SATS),
+          operatorPin: ARK_OPERATOR_PIN,
+          operatorUrl: ARK_ASP_ORIGIN,
+          handoff,
+          nowSec: ARK_NOW_SEC,
+        },
+      )
+    const arkOk = await verifyArkMainnet(mainnetArkHandoff)
+    assert.equal(arkOk.result.ok, true, `Expected valid offline Ark mainnet verification, got: ${JSON.stringify(arkOk)}`)
+    assert.deepEqual(arkOk.requests, [
+      {
+        rail: 'ark',
+        network: 'mainnet',
+        alias: 'alice@example.com',
+        amountSats: EXPECTED_AMOUNT_SATS,
+        operatorPin: ARK_OPERATOR_PIN,
+        aspOrigin: ARK_ASP_ORIGIN,
+      },
+    ])
+    assert.equal(arkOk.result.verification.network, 'bitcoin')
+    assert.equal(arkOk.result.verification.address, MAINNET_ARK_DESTINATION)
+    assert.equal(arkOk.result.verification.amountSats, EXPECTED_AMOUNT_SATS)
+    assert.equal(arkOk.result.verification.operatorPin, ARK_OPERATOR_PIN)
+    assert.equal(
+      (await verifyArkMainnet({ ...mainnetArkHandoff, network: 'mainnet' })).result.code,
+      'network_mismatch',
+    )
+    assert.equal(
+      (await verifyArkMainnet({ ...mainnetArkHandoff, network: 'mutinynet' })).result.code,
+      'network_mismatch',
+    )
+    assert.equal(
+      (
+        await verifyArkMainnet({
+          ...mainnetArkHandoff,
+          payment_uri: `bitcoin:?ark=${TESTNET_ARK_DESTINATION}&amount=0.00021000`,
+        })
+      ).result.code,
+      'invalid_ark_address',
+    )
+    assert.equal(
+      (
+        await verifyArkMainnet({
+          ...mainnetArkHandoff,
+          payment_uri: `bitcoin:?ark=${MAINNET_ARK_DESTINATION}&amount=0.00021001`,
+        })
+      ).result.code,
+      'invalid_ark_address',
+    )
+
+    const invalidSdkArkConfigs = [
+      {
+        rail: 'ark',
+        alias: 'alice@example.com',
+        amountSats: EXPECTED_AMOUNT_SATS,
+        network: 'mainnet',
+        operatorPin: ARK_OPERATOR_PIN,
+        aspOrigin: 'http://operator.example',
+      },
+      {
+        rail: 'ark',
+        alias: 'alice@example.com',
+        amountSats: EXPECTED_AMOUNT_SATS,
+        network: 'mainnet',
+        operatorPin: ARK_OPERATOR_PIN.slice(2),
+        aspOrigin: ARK_ASP_ORIGIN,
+      },
+      {
+        rail: 'ark',
+        alias: 'alice@example.com',
+        amountSats: EXPECTED_AMOUNT_SATS,
+        network: 'bitcoin',
+        operatorPin: ARK_OPERATOR_PIN,
+        aspOrigin: ARK_ASP_ORIGIN,
+      },
+      {
+        rail: 'ark',
+        alias: 'alice@example.com',
+        amountSats: 0,
+        network: 'mainnet',
+        operatorPin: ARK_OPERATOR_PIN,
+        aspOrigin: ARK_ASP_ORIGIN,
+      },
+    ]
+    for (const invalidConfig of invalidSdkArkConfigs) {
+      const denial = await smokePage.evaluate(
+        (req) => window.__satspathSmoke.probeArkSdkRejectsInvalidConfig(req),
+        invalidConfig,
+      )
+      assert.equal(denial.rejected, true, `Expected real SDK denial for ${JSON.stringify(invalidConfig)}`)
+      assert.match(denial.message ?? '', /SatsPath adapter error \(ark:input\)/)
+    }
     assert.equal(interceptedProfileUrls.length, before)
+    console.log('PASS SatsPath Arkade mainnet: offline bitcoin<->mainnet mapping, ark1 checks, and real SDK invalid-config denial')
     const ln = await resolve({ ...lnRequest, requestInvoice: true })
     assert.equal(ln.ok, true, 'Signet invoice verification failed: ' + ln.code)
     assert.equal(ln.verification.rail, 'lightning')

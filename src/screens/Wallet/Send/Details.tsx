@@ -519,7 +519,12 @@ export default function SendDetails() {
           .catch(() => undefined)
         if (!mounted.current) return
         const failure = checkApproval()
-        if (failure || !ownAddress || !satspath.operatorPin || !matchesArkOperator(ownAddress, satspath.operatorPin)) {
+        if (
+          failure ||
+          !ownAddress ||
+          !satspath.operatorPin ||
+          !matchesArkOperator(ownAddress, satspath.operatorPin, satspath.network)
+        ) {
           setSending(false)
           return setError(translateSatspathError(failure ?? 'invalid_operator_pin', t))
         }

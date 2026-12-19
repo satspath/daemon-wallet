@@ -325,14 +325,16 @@ export default function SendForm() {
   currentSatspathContext.current = satspathContext
 
   const verifyCurrentTarget = (binding: SatspathVerification, target: SendInfo, now?: number) => {
+    const failure = validateSatspathBinding(binding, { ...target, ...satspathContext }, now)
+    if (failure) return failure
     if (
       binding.rail === 'ark' &&
       (!receivingAddresses?.offchainAddr ||
         !binding.operatorPin ||
-        !matchesArkOperator(receivingAddresses.offchainAddr, binding.operatorPin))
+        !matchesArkOperator(receivingAddresses.offchainAddr, binding.operatorPin, binding.network))
     )
       return 'invalid_operator_pin'
-    return validateSatspathBinding(binding, { ...target, ...satspathContext }, now)
+    return null
   }
   const satspathBindingCode = satspath ? verifyCurrentTarget(satspath, sendInfo, satspathNowSec) : null
   const satspathError = satspathBindingCode ? translateSatspathError(satspathBindingCode, t) : ''

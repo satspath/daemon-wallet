@@ -27,6 +27,7 @@ import {
   expectedSatspathResponseNetwork,
   isValidOnchainAddressForNetwork,
   loadSatspathAdapter,
+  matchesArkOperator,
   normalizeIdentityPin,
   parseStrictOnchainPaymentUri,
   parseWholeSats,
@@ -39,10 +40,20 @@ import {
   walletToSatspathNetwork,
   type SatspathAdapterLike,
   type SatspathVerification,
+  type SatspathWalletNetwork,
 } from '../../lib/satspath'
 
 import lightning from '../fixtures/sdk-signed-lightning.json'
-import { arkHandoff, arkDestination, operatorPin, aspOrigin, lnHandoff, lnQuote } from '../fixtures/satspath'
+import {
+  arkHandoff,
+  arkDestination,
+  mainnetArkDestination,
+  mainnetArkHandoff,
+  operatorPin,
+  aspOrigin,
+  lnHandoff,
+  lnQuote,
+} from '../fixtures/satspath'
 
 const NOW = 1_750_000_000
 const MAINNET_ADDR = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq'
@@ -100,13 +111,24 @@ const validBinding = (overrides: Partial<SatspathVerification> = {}): SatspathVe
 describe('SatsPath network and input validation', () => {
   it('maps supported wallet networks strictly and rejects unsupported ones', () => {
     expect(walletToSatspathNetwork('bitcoin')).toBe('mainnet')
+    expect(walletToSatspathNetwork('bitcoin', 'ark')).toBe('mainnet')
     expect(walletToSatspathNetwork('testnet')).toBe('testnet')
+    expect(walletToSatspathNetwork('testnet', 'ark')).toBe('testnet')
     expect(walletToSatspathNetwork('signet')).toBe('signet')
+    expect(walletToSatspathNetwork('signet', 'ark')).toBe('signet')
     expect(walletToSatspathNetwork('regtest')).toBe('regtest')
+    expect(walletToSatspathNetwork('regtest', 'ark')).toBe('regtest')
+    expect(walletToSatspathNetwork('mutinynet', 'ark')).toBe('mutinynet')
     expect(expectedSatspathResponseNetwork('mainnet')).toBe('bitcoin')
+
+    const walletNetExcludesMainnet: Extract<SatspathWalletNetwork, 'mainnet'> extends never ? true : false = true
+    expect(walletNetExcludesMainnet).toBe(true)
 
     for (const unsupported of ['mutinynet', 'testnet4', 'mainnet', '', undefined, 'unknown']) {
       expect(walletToSatspathNetwork(unsupported)).toBeNull()
+    }
+    for (const unsupported of ['testnet4', 'mainnet', '', undefined, 'unknown']) {
+      expect(walletToSatspathNetwork(unsupported, 'ark')).toBeNull()
     }
   })
 
@@ -604,10 +626,12 @@ describe('Verified SatsPath off-chain handoffs', () => {
   it('refuses unsupported Ark networks, untrusted origins and signer mismatches before resolution', async () => {
     const load = vi.fn()
     for (const change of [
-      { walletNetwork: 'bitcoin' },
+      { walletNetwork: 'mainnet' },
       { walletNetwork: 'testnet4' },
       { operatorSigner: PIN_A },
       { operatorPin: '' },
+      { operatorPin: operatorPin.slice(2) },
+      { identityPin: PIN_A },
       { offchainAllowed: false },
       ...['http://operator.example', aspOrigin + '/path', aspOrigin + '?bad=1', 'https://user@operator.example'].map(
         (operatorUrl) => ({ operatorUrl }),
@@ -616,6 +640,125 @@ describe('Verified SatsPath off-chain handoffs', () => {
       expect((await resolveSatspath({ ...ark, ...change }, load)).ok).toBe(false)
     }
     expect(load).not.toHaveBeenCalled()
+  })
+
+  it('enforces canonical ark1 only for bitcoin and tark1 only for supported test networks', () => {
+    expect(matchesArkOperator(mainnetArkDestination, operatorPin, 'bitcoin')).toBe(true)
+    expect(matchesArkOperator(arkDestination, operatorPin, 'bitcoin')).toBe(false)
+    expect(matchesArkOperator(mainnetArkDestination.toUpperCase(), operatorPin, 'bitcoin')).toBe(false)
+    expect(matchesArkOperator(mainnetArkDestination, PIN_B, 'bitcoin')).toBe(false)
+    expect(matchesArkOperator(mainnetArkDestination, operatorPin.slice(2), 'bitcoin')).toBe(false)
+    expect(matchesArkOperator(mainnetArkDestination, operatorPin, 'mainnet' as SatspathWalletNetwork)).toBe(false)
+
+    for (const testNet of ['mutinynet', 'testnet', 'signet', 'regtest'] as const) {
+      expect(matchesArkOperator(arkDestination, operatorPin, testNet), testNet).toBe(true)
+      expect(matchesArkOperator(mainnetArkDestination, operatorPin, testNet), testNet).toBe(false)
+    }
+  })
+
+  it('maps bitcoin to adapter mainnet, verifies ark1 results as bitcoin, and rejects cross-network drift', async () => {
+    const mainnetArk = { ...ark, walletNetwork: 'bitcoin' }
+    const valid = mainnetArkHandoff(NOW + 180)
+    const prepare = vi.fn().mockResolvedValue(valid)
+    const load = async () => ({ prepare })
+
+    const result = await resolveSatspath(mainnetArk, load)
+    if (!result.ok) throw new Error(result.code)
+    expect(prepare).toHaveBeenCalledWith({
+      rail: 'ark',
+      network: 'mainnet',
+      alias: mainnetArk.alias,
+      amountSats: 21_000,
+      aspOrigin,
+      operatorPin,
+    })
+    expect(result.verification).toMatchObject({
+      rail: 'ark',
+      network: 'bitcoin',
+      address: mainnetArkDestination,
+      amountSats: 21_000,
+      operatorPin,
+      operatorUrl: aspOrigin,
+      proofSource: 'dnssec',
+    })
+
+    const context = {
+      ...common,
+      network: 'bitcoin',
+      operatorSigner: operatorPin,
+      arkAddress: mainnetArkDestination,
+      satoshis: 21_000,
+    }
+    expect(validateSatspathBinding(result.verification, context, NOW)).toBeNull()
+    expect(
+      validateSatspathBinding(result.verification, { ...context, operatorSigner: operatorPin.slice(2) }, NOW),
+    ).toBeNull()
+    expect(validateSatspathBinding(result.verification, { ...context, arkAddress: arkDestination }, NOW)).toBe(
+      'address_mismatch',
+    )
+    expect(validateSatspathBinding(result.verification, { ...context, network: 'mutinynet' }, NOW)).toBe(
+      'network_mismatch',
+    )
+    expect(
+      validateSatspathBinding(
+        { ...result.verification, address: arkDestination },
+        { ...context, arkAddress: arkDestination },
+        NOW,
+      ),
+    ).toBe('address_mismatch')
+    expect(validateSatspathBinding(result.verification, { ...context, operatorSigner: PIN_A }, NOW)).toBe(
+      'invalid_operator_pin',
+    )
+    expect(
+      validateSatspathBinding(result.verification, { ...context, operatorUrl: 'http://operator.example' }, NOW),
+    ).toBe('provider_mismatch')
+    expect(validateSatspathBinding(result.verification, { ...context, satoshis: 21_001 }, NOW)).toBe('amount_mismatch')
+    expect(validateSatspathBinding(result.verification, { ...context, offchainAllowed: false }, NOW)).toBe(
+      'offchain_not_allowed',
+    )
+    expect(validateSatspathBinding(result.verification, context, NOW + 180)).toBe('expired_proof')
+
+    // Reject mainnet/testnet cross-network handoffs in both directions and malformed URIs.
+    prepare.mockResolvedValueOnce(arkHandoff(NOW + 180))
+    expect(await resolveSatspath(mainnetArk, load)).toEqual({ ok: false, code: 'network_mismatch' })
+
+    prepare.mockResolvedValueOnce({ ...valid, network: 'mainnet' })
+    expect(await resolveSatspath(mainnetArk, load)).toEqual({ ok: false, code: 'network_mismatch' })
+
+    for (const payment_uri of [
+      valid.payment_uri.replace(mainnetArkDestination, arkDestination),
+      valid.payment_uri.replace(mainnetArkDestination, mainnetArkDestination.toUpperCase()),
+      `bitcoin:${MAINNET_ADDR}?ark=${mainnetArkDestination}&amount=0.00021000`,
+      valid.payment_uri + '&amount=0.00021000',
+      valid.payment_uri + '&lightning=other',
+      valid.payment_uri.replace('?ark=', '?%61rk='),
+      valid.payment_uri.replace('21000', '21001'),
+    ]) {
+      prepare.mockResolvedValueOnce({ ...valid, payment_uri })
+      expect(await resolveSatspath(mainnetArk, load), payment_uri).toEqual({ ok: false, code: 'invalid_ark_address' })
+    }
+
+    prepare.mockResolvedValueOnce({ ...valid, proof: { ...valid.proof, expires_at: null } })
+    expect(await resolveSatspath(mainnetArk, load)).toEqual({ ok: false, code: 'verification_failed' })
+
+    prepare.mockResolvedValueOnce({ ...valid, proof: { ...valid.proof, expires_at: NOW } })
+    expect(await resolveSatspath(mainnetArk, load)).toEqual({ ok: false, code: 'expired_proof' })
+
+    prepare.mockResolvedValueOnce({ ...valid, proof: { ...valid.proof, dns_name: 'wrong.example.com' } })
+    expect(await resolveSatspath(mainnetArk, load)).toEqual({ ok: false, code: 'verification_failed' })
+
+    // Reverse direction: test network handoff must reject an ark1 destination.
+    for (const testNet of ['mutinynet', 'testnet', 'signet', 'regtest'] as const) {
+      prepare.mockResolvedValueOnce({
+        ...arkHandoff(NOW + 180),
+        network: testNet,
+        payment_uri: valid.payment_uri,
+      })
+      expect(await resolveSatspath({ ...ark, walletNetwork: testNet }, load), testNet).toEqual({
+        ok: false,
+        code: 'invalid_ark_address',
+      })
+    }
   })
 
   it('checks the DNS name, exact Ark destination, eligible ASP and operator at every step', async () => {
@@ -647,16 +790,25 @@ describe('Verified SatsPath off-chain handoffs', () => {
       { operatorSigner: PIN_A },
       { offchainAllowed: false },
       { arkAddress: 'tark1invalid' },
+      { arkAddress: mainnetArkDestination },
       { satoshis: 20999 },
     ]) {
       expect(validateSatspathBinding(result.verification, { ...context, ...change }, NOW)).not.toBeNull()
     }
+    expect(
+      validateSatspathBinding(
+        { ...result.verification, address: mainnetArkDestination },
+        { ...context, arkAddress: mainnetArkDestination },
+        NOW,
+      ),
+    ).toBe('address_mismatch')
     for (const payment_uri of [
       valid.payment_uri + '&amount=0.00021000',
       valid.payment_uri + '&lightning=other',
       valid.payment_uri.replace('?ark=', '?%61rk='),
       valid.payment_uri.replace('21000', '21001'),
       valid.payment_uri.replace(arkDestination, 'tark1bad'),
+      valid.payment_uri.replace(arkDestination, mainnetArkDestination),
     ]) {
       prepare.mockResolvedValueOnce({ ...valid, payment_uri })
       expect((await resolveSatspath(ark, load)).ok).toBe(false)

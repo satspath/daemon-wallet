@@ -6,13 +6,13 @@ Open **Send → Pay with SatsPath** for a BTC payment. Select the payment method
 
 | Wallet network | On-chain Bitcoin | Lightning | Arkade |
 | --- | --- | --- | --- |
-| Bitcoin mainnet | Yes | Yes | No |
+| Bitcoin mainnet | Yes | Yes | Yes |
 | Testnet | Yes | No | Yes |
 | Signet | Yes | Yes | Yes |
 | Regtest | Yes | Yes | Yes |
 | Mutinynet | No | No | Yes |
 
-These are eligibility checks. Lightning still needs a compatible solver and Arkade needs a supported HTTPS operator. The wallet has no Lightning solver discovery on testnet. The [browser SDK](https://github.com/satspath/satspath-sdk/blob/main/docs/SDK_QUICKSTART.md) only prepares Arkade payments on test networks. Its mainnet inspection API cannot authorize a payment. Direct payments outside SatsPath retain the wallet's usual network support.
+These are eligibility checks. Lightning still needs a compatible solver and Arkade needs a supported HTTPS operator. The wallet has no Lightning solver discovery on testnet. The wallet maps Bitcoin mainnet (`bitcoin`) to the [browser SDK](https://github.com/satspath/satspath-sdk/blob/main/docs/SDK_QUICKSTART.md) network `mainnet` and requires results labeled `bitcoin`. The SDK's separate non-payable mainnet inspection API never authorizes a payment. Direct payments outside SatsPath retain the wallet's usual network support.
 
 ## Verification
 
@@ -20,7 +20,7 @@ Obtain public keys through an independent channel. Use compressed public keys of
 
 - **On-chain Bitcoin** uses a BIP-353 DNSSEC record by default. Alternatively, choose a signed profile and enter its identity public key. Select **Resolve & verify**. The resulting Bitcoin URI must have a single address and the exact amount.
 - **Lightning** requires the signed profile's identity public key and the receiving Lightning node's public key. **Request & verify invoice** authorizes the SDK to contact the profile, check ownership and request a BOLT11 through LNURL-pay. The SDK verifies the recipient against the receiver key. The wallet checks the invoice network, payment hash, expiry and exact amount in millisatoshis. At resolution the earliest expiry must be at least 60 seconds away.
-- **Arkade** requires the operator's public key, independently obtained from the operator. The SDK looks up the alias with DNSSEC and checks the wallet's active HTTPS operator at `/v1/info`, including network and amount limits. The wallet requires a single Ark destination and exact amount in the returned Bitcoin URI. The address's server key, operator signer and wallet's own Ark server key must match the pinned operator.
+- **Arkade** requires the operator's public key, independently obtained from the operator. The SDK looks up the alias with DNSSEC and checks the wallet's active HTTPS operator at `/v1/info`, including network and amount limits. The wallet requires a single Ark destination and exact amount in the returned Bitcoin URI, using canonical `ark1` addresses on Bitcoin mainnet and `tark1` addresses on supported test networks. Both the recipient and the wallet's own Ark address must match the expected network prefix and pinned operator key at import, on continue, and after awaiting the wallet's address at signing.
 
 No lookup happens while typing. The SDK receives no spending credentials. Resolution uses `createWalletAdapter(sdk).prepare(...)` from the pinned package. The wallet discards pending results if the method, input, provider, network or relevant permissions change. A failed request leaves the user on the selected method.
 
@@ -63,7 +63,7 @@ pnpm build
 node scripts/test-satspath.mjs
 ```
 
-After setup, Playwright runs offline using the SDK's public signed fixtures in `src/test/fixtures`. The real WASM resolver must return the expected 21,000-sat regtest address and the exact 2,500-sat Signet invoice. The test also checks mismatched keys, explicit invoice consent and the mainnet Arkade restriction. The Arkade integration tests use a public Mutinynet receiver vector with a simulated DNSSEC handoff and wallet. No test transfers funds.
+After setup, Playwright runs offline using the SDK's public signed fixtures in `src/test/fixtures`. The real WASM resolver must return the expected 21,000-sat regtest address and the exact 2,500-sat Signet invoice. The test also checks mismatched keys, explicit invoice consent, a bounded offline Arkade mainnet verification (`bitcoin` ↔ `mainnet` mapping with `ark1` checks and rejection of mismatched HRPs/networks/amounts), and real SDK denial for invalid Arkade config without external traffic. The Arkade integration tests use the public Mutinynet receiver vector and its synthetic `ark1` re-encoding with simulated DNSSEC handoffs and wallets. No test transfers funds.
 
 The check also verifies that the worker can compile WASM while the document cannot. Building first enables the wallet’s first-launch check against `dist/index.html`.
 

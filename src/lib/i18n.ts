@@ -635,7 +635,6 @@ export const translations = {
       lightningHint:
         'Requesting an invoice contacts the signed profile and its Lightning provider. Verify both public keys independently.',
       arkHint: 'SatsPath checks the DNSSEC record. Enter the public key you obtained independently for this operator.',
-      arkNetworks: 'SatsPath supports Arkade on test networks only. You can still send directly to an Arkade address.',
       requestInvoice: 'Request & verify invoice',
       useInvoice: 'Use verified invoice',
       invoiceLabel: 'Verified invoice',
@@ -1776,7 +1775,6 @@ export const translations = {
         'Al solicitar una factura se consulta el perfil firmado y su proveedor de Lightning. Verifica ambas claves públicas por separado.',
       arkHint:
         'SatsPath valida el registro DNSSEC. Ingresa la clave pública que obtuviste por separado para este operador.',
-      arkNetworks: 'SatsPath solo admite Arkade en redes de prueba. Puedes enviar directamente a una dirección Arkade.',
       requestInvoice: 'Solicitar y verificar factura',
       useInvoice: 'Usar factura verificada',
       invoiceLabel: 'Factura verificada',
@@ -2923,8 +2921,6 @@ export const translations = {
       lightningHint:
         'Ao solicitar uma fatura, o perfil assinado e o provedor Lightning são consultados. Confirme as duas chaves públicas separadamente.',
       arkHint: 'O SatsPath valida o registro DNSSEC. Insira a chave pública obtida separadamente para este operador.',
-      arkNetworks:
-        'O SatsPath só aceita Arkade em redes de teste. Você ainda pode enviar diretamente para um endereço Arkade.',
       requestInvoice: 'Solicitar e verificar fatura',
       useInvoice: 'Usar fatura verificada',
       invoiceLabel: 'Fatura verificada',
