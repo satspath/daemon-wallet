@@ -391,7 +391,8 @@ function main() {
     // and recompute tarball integrity when the file: path stays unchanged.
     const walletPkg = JSON.parse(readFileSync(walletPkgPath, 'utf8'))
     if (hasDependency(walletPkg, EXPECTED_PACKAGE_NAME)) {
-      run('pnpm', ['remove', '--ignore-scripts', EXPECTED_PACKAGE_NAME], { cwd: walletRoot })
+      // pnpm 10.25.0 remove does not accept --ignore-scripts; use --config.ignore-scripts=true to disable lifecycle scripts.
+      run('pnpm', ['remove', '--config.ignore-scripts=true', EXPECTED_PACKAGE_NAME], { cwd: walletRoot })
     }
     run('pnpm', ['add', '--ignore-scripts', PACKAGE_SPEC], { cwd: walletRoot })
 
