@@ -8,13 +8,14 @@ For SatsPath architecture, trust model, and protocol details, see [docs/satspath
 
 ## SatsPath alias lookup (Send)
 
-Choose **Send → Pay with SatsPath** and select the payment method before entering an alias and amount.
+Choose **Send → Pay with SatsPath**, enter an alias and amount, and let the wallet compare eligible verified routes with real wallet quotes. No manual payment-method or public-key entry is needed in **Send**.
 
-- **On-chain Bitcoin** supports BIP-353 DNSSEC or a signed profile with an independent identity key.
-- **Lightning** requests a BOLT11 invoice after explicit approval. It requires independently obtained identity and receiver public keys.
-- **Arkade** uses BIP-353 DNSSEC, a trusted HTTPS operator and its independent public key on Bitcoin mainnet (`ark1`) and supported test networks (`tark1`). Direct Arkade address payments are unaffected.
+- **Lowest-fee selection** checks **On-chain Bitcoin**, **Lightning**, and **Arkade** concurrently via the SatsPath SDK and picks the lowest verified fee.
+- **DNSSEC profile commitment** discovers identity and Lightning receiver keys from a signed well-known profile only when a DNSSEC `sp-profile-hash` record commits to it.
+- **Lightning invoice consent** requires explicit consent before requesting a BOLT11 invoice, and carries that exact quote through confirmation.
+- **Arkade** verifies a direct DNSSEC address against the active HTTPS operator and its signer key on Bitcoin mainnet (`ark1`) and supported test networks (`tark1`). Direct Arkade payments are unaffected.
 
-Review the verified destination, exact amount and wallet fees before signing. See the [network matrix and verification steps](./docs/satspath.md).
+Review the verified route, destination, amount, fees, and expiry before signing. See the [network matrix and verification steps](./docs/satspath.md).
 
 The wallet bundles the pinned [SatsPath SDK](https://github.com/satspath/satspath-sdk) as `@satspath/wasm`. See [Refreshing the dependency](#refreshing-satspathwasm).
 

@@ -37,6 +37,8 @@ import type { RouteQuote } from '@arkade-os/sdk'
 import { lnurlQuoteMeta } from '@arkade-os/lnurl-client/arkade'
 import { LimitsContext } from '../../../providers/limits'
 import { FeesContext } from '../../../providers/fees'
+import { ConfigContext } from '../../../providers/config'
+import { Unit } from '../../../lib/types'
 import { buildTransactionAmountDisplay } from '../../../lib/transactionAmountDisplay'
 import { useAmountDisplayContext } from '../../../hooks/useTransactionAmountDisplay'
 import TransactionAmountSummary from '../../../components/TransactionAmountSummary'
@@ -46,18 +48,26 @@ import { useTranslation } from '../../../providers/language'
 import { readContacts, rememberSentDestination } from '../../../lib/contacts'
 import { BackupContext } from '../../../providers/backup'
 import {
+  consumeSatspathApproval,
+  isSatspathApprovalConsumed,
   matchesArkOperator,
+  satspathQuoteDeadline,
   satspathRailLabel,
+  satspathWalletSession,
   scheduleProofExpiry,
   translateSatspathError,
   validateSatspathBinding,
+  type SatspathVerification,
 } from '../../../lib/satspath'
+
+class SafeSatspathError extends Error {}
 
 export default function SendDetails() {
   const displayContext = useAmountDisplayContext()
-  const { navigate } = useContext(NavigationContext)
+  const { navigate, replace } = useContext(NavigationContext)
   const { appIntent, sendInfo, setAppIntent, setSendInfo } = useContext(FlowContext)
   const { calcOnchainOutputFee, intentFee } = useContext(FeesContext)
+  const { config, useFiat } = useContext(ConfigContext)
   const isAssetSend = Boolean(sendInfo.account || sendInfo.assets?.length)
   const { utxoTxsAllowed, vtxoTxsAllowed } = useContext(LimitsContext)
   const {
@@ -97,6 +107,7 @@ export default function SendDetails() {
   const lnurlRoute = Boolean(lnUrl && pendingLnSend && isLnurlRail(pendingLnSend.railId))
 
   const mounted = useRef(false)
+  const inFlightRef = useRef(false)
   useEffect(() => {
     mounted.current = true
     return () => {
@@ -119,9 +130,10 @@ export default function SendDetails() {
   const liveContextRef = useRef(liveContext)
   liveContextRef.current = liveContext
 
-  const quoteDeadline = satspath?.rail === 'lightning' ? pendingLnSend?.validUntil : undefined
+  const quoteDeadline =
+    satspath?.rail === 'lightning' && pendingLnSend ? satspathQuoteDeadline(pendingLnSend) : undefined
   useEffect(() => {
-    if (!satspath || satspath.expiresAt === null) return
+    if (!satspath || satspath.expiresAt === null || isSatspathApprovalConsumed(satspath)) return
     const deadline = Math.min(satspath.expiresAt, quoteDeadline ?? Infinity)
     if (!Number.isSafeInteger(deadline)) return
     setSatspathNowSec(Math.floor(Date.now() / 1000))
@@ -132,6 +144,11 @@ export default function SendDetails() {
     if (!satspath) return null
     const live = liveContextRef.current
     if (live.svcWallet !== svcWallet || live.satspath !== satspath) return 'invalid_binding'
+    if (
+      satspath.autoWalletSession !== undefined &&
+      satspath.autoWalletSession !== satspathWalletSession(live.svcWallet)
+    )
+      return 'invalid_binding'
     const failure = validateSatspathBinding(satspath, live, now)
     if (failure) return failure
     if (!details || details.destination !== satspath.address || details.satoshis !== satspath.amountSats)
@@ -145,6 +162,11 @@ export default function SendDetails() {
     )
       return 'invalid_quote'
     if (satspath.rail === 'ark' && details.total !== satspath.amountSats) return 'amount_mismatch'
+    if (
+      satspath.autoFeeSats !== undefined &&
+      (details.fees !== satspath.autoFeeSats || details.total !== satspath.amountSats + satspath.autoFeeSats)
+    )
+      return 'invalid_quote'
     return null
   }
   const satspathBindingCode = checkApproval(satspathNowSec)
@@ -225,6 +247,29 @@ export default function SendDetails() {
             ? t('send.payingToMainnet')
             : ''
 
+    if (satspath?.autoFeeSats !== undefined) {
+      const autoTotal = satspath.amountSats + satspath.autoFeeSats
+      const validAuto =
+        Number.isSafeInteger(satspath.autoFeeSats) &&
+        satspath.autoFeeSats >= 0 &&
+        Number.isSafeInteger(autoTotal) &&
+        (satspath.rail !== 'ark' || satspath.autoFeeSats === 0)
+      setPricing(false)
+      if (!validAuto) {
+        setDetails(undefined)
+        setError(translateSatspathError('invalid_quote', t))
+        return
+      }
+      setDetails({
+        destination,
+        direction,
+        fees: satspath.autoFeeSats,
+        satoshis: satspath.amountSats,
+        total: autoTotal,
+      })
+      offerToSign(autoTotal)
+      return
+    }
     // The RFQ lockup carries exactly the invoice amount (exact-out, fee_bps
     // from the card; 0 today), so total == satoshis on the Lightning path.
     // Onchain, the amount typed arrives and the output fee goes on top; send-max pays it out of the amount.
@@ -251,7 +296,7 @@ export default function SendDetails() {
   }, [sendInfo])
 
   useEffect(() => {
-    if (!pricing || !details?.destination || !details.satoshis) return
+    if (!pricing || !details?.destination || !details.satoshis || satspath?.autoFeeSats !== undefined) return
     let live = true
     const asked = details.satoshis
     type Priced = { cost: Pick<RouteQuote, 'amount' | 'fee' | 'total'>; most?: number }
@@ -315,7 +360,25 @@ export default function SendDetails() {
     // back the txid, so its cache is already current — and the metadata saved
     // just above is what the refreshed history grafts onto this row.
     reloadWallet().catch(consoleError)
-    setSendInfo({ ...sendInfo, total: details?.total, txid })
+    setSendInfo(
+      satspath?.autoFeeSats !== undefined
+        ? {
+            ...sendInfo,
+            address: undefined,
+            arkAddress: satspath.address,
+            invoice: undefined,
+            lnUrl: undefined,
+            pendingLnSend: undefined,
+            recipient: undefined,
+            satoshis: satspath.amountSats,
+            total: satspath.amountSats,
+            txid,
+            railId: undefined,
+            swapId: undefined,
+            satspath,
+          }
+        : { ...sendInfo, total: details?.total, txid },
+    )
     setSendDone(true)
   }
 
@@ -348,19 +411,48 @@ export default function SendDetails() {
     ) {
       setAppIntent({ ...appIntent, committedOnchain: { swapId, fundingTxid: txid } })
     }
-    setSendInfo({ ...sendInfo, total, txid, railId, swapId })
+    setSendInfo(
+      satspath?.autoFeeSats !== undefined
+        ? {
+            ...sendInfo,
+            address: satspath.rail === 'onchain' ? satspath.address : undefined,
+            arkAddress: undefined,
+            invoice: satspath.rail === 'lightning' ? satspath.address : undefined,
+            lnUrl: undefined,
+            pendingLnSend: undefined,
+            recipient: undefined,
+            satoshis: satspath.amountSats,
+            total,
+            txid,
+            railId,
+            swapId,
+            satspath,
+          }
+        : { ...sendInfo, total, txid, railId, swapId },
+    )
     setSendDone(true)
   }
 
   const handleExitComplete = () => {
-    if (error) return setSending(false)
-    else navigate(Pages.SendSuccess)
+    if (error) {
+      inFlightRef.current = false
+      return setSending(false)
+    }
+    if (satspath?.autoFeeSats !== undefined) {
+      replace(Pages.SendSuccess, Pages.Wallet)
+    } else {
+      navigate(Pages.SendSuccess)
+    }
   }
 
   const handleError = (err: any) => {
-    if (satspath && satspath.rail !== 'onchain') {
-      // A provider may include the invoice or discovery response in its exception.
-      setError(t('send.errorSendingTransaction'))
+    if (satspath && (satspath.rail !== 'onchain' || satspath.autoFeeSats !== undefined)) {
+      if (satspath.autoFeeSats !== undefined && err instanceof SafeSatspathError) {
+        setError(err.message)
+      } else {
+        // A provider may include the destination, invoice, or quote details in its exception.
+        setError(t('send.errorSendingTransaction'))
+      }
     } else {
       consoleError(err, 'error sending payment')
       setError(extractError(err))
@@ -374,8 +466,19 @@ export default function SendDetails() {
    *  outlives this screen. An on-chain send must still claim its L1 HTLC, which
    *  is why the success copy says "on the way" for both rails. The invoice is
    *  re-checked because the quote came from the previous screen. */
-  const payLightning = async (quote: RouteQuote, shownInvoice: string) => {
+  const payLightning = async (
+    quote: RouteQuote,
+    shownInvoice: string,
+    shownAmount: number | undefined,
+    capturedSatspath?: SatspathVerification,
+  ) => {
     if (!quoteIsForThisInvoice(quote, shownInvoice)) return handleError(t('send.quoteForDifferentInvoice'))
+    if (shownAmount === undefined || quote.amount !== shownAmount) {
+      return handleError(t('send.quoteForDifferentPayment'))
+    }
+    if (capturedSatspath?.autoFeeSats !== undefined && !consumeSatspathApproval(capturedSatspath)) {
+      return handleError(new SafeSatspathError(translateSatspathError('invalid_binding', t)))
+    }
     const result = await fundedResult(await quote.send())
     handleSent(result?.txid, quote.total, quote.fee, quote.railId, result?.swapId)
   }
@@ -416,42 +519,122 @@ export default function SendDetails() {
    *  what THIS screen is showing — at the moment of the spend, so no carried
    *  quote exists to go stale. A rail that cannot quote is skipped. */
   const payOnchain = async (address: string, shown: DetailsProps, capturedSatspath = satspath): Promise<void> => {
-    const assertSatspathLive = (targetAmount: number | undefined, quoteTotal?: number) => {
+    const approvedTotal =
+      capturedSatspath?.autoFeeSats !== undefined
+        ? capturedSatspath.amountSats + capturedSatspath.autoFeeSats
+        : undefined
+    const assertSatspathLive = (targetAmount: number | undefined, quoteTotal?: number, nowSec?: number) => {
       if (!capturedSatspath) return
       const live = liveContextRef.current
       if (!mounted.current || live.svcWallet !== svcWallet || live.satspath !== capturedSatspath) {
-        throw new Error(translateSatspathError('invalid_binding', t))
+        throw new SafeSatspathError(translateSatspathError('invalid_binding', t))
       }
-      const failure = validateSatspathBinding(capturedSatspath, live)
-      if (address !== live.address || targetAmount !== live.satoshis) throw new Error(t('satspath.errorAmountMismatch'))
-      if (failure) throw new Error(translateSatspathError(failure, t))
+      if (
+        capturedSatspath.autoWalletSession !== undefined &&
+        capturedSatspath.autoWalletSession !== satspathWalletSession(live.svcWallet)
+      ) {
+        throw new SafeSatspathError(translateSatspathError('invalid_binding', t))
+      }
+      const failure = validateSatspathBinding(capturedSatspath, live, nowSec)
+      if (address !== live.address || targetAmount !== live.satoshis) {
+        throw new SafeSatspathError(t('satspath.errorAmountMismatch'))
+      }
+      if (failure) throw new SafeSatspathError(translateSatspathError(failure, t))
+      if (
+        approvedTotal !== undefined &&
+        (shown.destination !== capturedSatspath.address ||
+          shown.satoshis !== capturedSatspath.amountSats ||
+          shown.fees !== capturedSatspath.autoFeeSats ||
+          shown.total !== approvedTotal)
+      ) {
+        throw new SafeSatspathError(translateSatspathError('invalid_quote', t))
+      }
       if (quoteTotal !== undefined && live.availableBalance < quoteTotal) {
-        throw new Error(t('send.insufficientFundsDetail', { balance: prettyNumber(live.availableBalance) }))
+        throw new SafeSatspathError(t('send.insufficientFundsDetail', { balance: prettyNumber(live.availableBalance) }))
       }
     }
+    const matchesAutoQuoteShape = (
+      quote: RouteQuote,
+      optionRailId: string,
+      expectedRailId: string | undefined,
+      expectedAmount: number,
+      nowSec: number,
+    ): boolean => {
+      const deadline = satspathQuoteDeadline(quote)
+      return (
+        quote.railId === optionRailId &&
+        optionRailId === expectedRailId &&
+        (optionRailId === WALLET_EXIT_RAIL || optionRailId === ONCHAIN_SWAP_RAIL) &&
+        typeof quote.send === 'function' &&
+        !quote.assets &&
+        Number.isSafeInteger(quote.amount) &&
+        quote.amount === expectedAmount &&
+        Number.isSafeInteger(quote.fee) &&
+        quote.fee >= 0 &&
+        Number.isSafeInteger(quote.total) &&
+        quote.total === quote.amount + quote.fee &&
+        (deadline === undefined || deadline > nowSec)
+      )
+    }
 
-    const router = await sendRouter({ outputFee: calcOnchainOutputFee, intentFee })
+    const router = await sendRouter(
+      approvedTotal !== undefined
+        ? { outputFee: calcOnchainOutputFee, intentFee, satspathExact: true }
+        : { outputFee: calcOnchainOutputFee, intentFee },
+    )
     assertSatspathLive(shown.satoshis)
     // Receiver-exact: `details` shows what arrives.
     const options = await router.options({ raw: address, amount: shown.satoshis! })
     assertSatspathLive(shown.satoshis)
     let repriced: RouteQuote | undefined
+    let invalidAutoQuote = false
     let insufficient = false
     let otherwiseRefused = false
 
     for (const option of options) {
+      if (capturedSatspath && approvedTotal !== undefined && option.railId !== capturedSatspath.autoOnchainRailId) {
+        continue
+      }
       let quote
       try {
         quote = await option.quote()
       } catch (err) {
-        consoleError(err, `${ONCHAIN_ROUTE_LOG} ${option.railId} could not quote`)
+        if (approvedTotal !== undefined) {
+          consoleLog(`${ONCHAIN_ROUTE_LOG} ${option.railId} could not quote`)
+        } else {
+          consoleError(err, `${ONCHAIN_ROUTE_LOG} ${option.railId} could not quote`)
+        }
         if (err instanceof InsufficientFundsError) insufficient = true
         else otherwiseRefused = true
+        if (approvedTotal !== undefined) break
         continue
       }
       // Abort immediately if proof expired or network/provider changed while quoting.
-      assertSatspathLive(shown.satoshis)
-      if (!quoteIsForThisSend(quote, shown, address)) {
+      const quoteNowSec = Math.floor(Date.now() / 1000)
+      assertSatspathLive(shown.satoshis, undefined, quoteNowSec)
+      if (capturedSatspath && approvedTotal !== undefined) {
+        const validShape = matchesAutoQuoteShape(
+          quote,
+          option.railId,
+          capturedSatspath.autoOnchainRailId,
+          capturedSatspath.amountSats,
+          quoteNowSec,
+        )
+        if (!validShape || quote.fee !== capturedSatspath.autoFeeSats || quote.total !== approvedTotal) {
+          if (validShape && quoteIsForThisSend({ ...quote, total: shown.total ?? 0 }, shown, address)) {
+            repriced ??= quote
+          } else {
+            invalidAutoQuote = true
+            otherwiseRefused = true
+          }
+          consoleLog(
+            validShape
+              ? `${ONCHAIN_ROUTE_LOG} ${option.railId} refused: quote changed from approved price`
+              : `${ONCHAIN_ROUTE_LOG} ${option.railId} refused: invalid quote`,
+          )
+          break
+        }
+      } else if (!quoteIsForThisSend(quote, shown, address)) {
         if (quoteIsForThisSend({ ...quote, total: shown.total ?? 0 }, shown, address)) repriced ??= quote
         else otherwiseRefused = true
         consoleLog(
@@ -460,7 +643,10 @@ export default function SendDetails() {
         )
         continue
       }
-      assertSatspathLive(quote.amount, quote.total)
+      assertSatspathLive(quote.amount, quote.total, quoteNowSec)
+      if (capturedSatspath && approvedTotal !== undefined && !consumeSatspathApproval(capturedSatspath)) {
+        throw new SafeSatspathError(translateSatspathError('invalid_binding', t))
+      }
       consoleLog(`${ONCHAIN_ROUTE_LOG} paying via ${option.railId}`)
       // Deliberately NOT caught, and the funding is why: this reaches
       // `ServiceWorkerWallet.send`, whose worker submits the Ark tx and only
@@ -469,9 +655,15 @@ export default function SendDetails() {
       const result = await fundedResult(await quote.send())
       return handleSent(result?.txid, quote.total, quote.fee, option.railId, result?.swapId)
     }
-    if (repriced) return askToSignAgain(repriced)
-    if (insufficient && !otherwiseRefused) throw new Error(t('send.insufficientFunds'))
-    throw new Error('No route for this payment')
+    if (repriced) {
+      if (approvedTotal !== undefined) throw new SafeSatspathError(t('satspath.invalidQuote'))
+      return askToSignAgain(repriced)
+    }
+    if (insufficient && !otherwiseRefused && !invalidAutoQuote) {
+      throw new SafeSatspathError(t('send.insufficientFunds'))
+    }
+    if (approvedTotal !== undefined) throw new SafeSatspathError(t('satspath.invalidQuote'))
+    throw new SafeSatspathError('No route for this payment')
   }
 
   /** A rail that now costs more is shown, never paid: the new total needs its own tap. */
@@ -479,11 +671,12 @@ export default function SendDetails() {
     setDetails((prev) => (prev ? { ...prev, fees: fee, total } : prev))
     setNotice(t('send.feeChanged'))
     offerToSign(total)
+    inFlightRef.current = false
     setSending(false)
   }
 
   const handleContinue = async () => {
-    if (!details || !svcWallet || pricing || operatorError || satspathError) return
+    if (sending || inFlightRef.current || !details || !svcWallet || pricing || operatorError || satspathError) return
     if (!isAssetSend && (!details.total || !details.satoshis)) return
     if (isAssetSend && !arkAddress) {
       setError(t('send.assetsOnlyToArkade'))
@@ -492,17 +685,22 @@ export default function SendDetails() {
 
     if (satspath) {
       const freshFailure = checkApproval()
-      if (satspath.rail !== 'onchain' && details.total && availableBalance < details.total) {
-        setError(t('send.insufficientFundsDetail', { balance: prettyNumber(availableBalance) }))
-        return
-      }
       if (freshFailure) {
         setError(translateSatspathError(freshFailure, t))
+        return
+      }
+      if (
+        (satspath.rail !== 'onchain' || satspath.autoFeeSats !== undefined) &&
+        details.total &&
+        availableBalance < details.total
+      ) {
+        setError(t('send.insufficientFundsDetail', { balance: prettyNumber(availableBalance) }))
         return
       }
     }
 
     setNotice('')
+    inFlightRef.current = true
     setSending(true)
 
     if (isAssetSend && arkAddress) {
@@ -527,12 +725,19 @@ export default function SendDetails() {
           !satspath.operatorPin ||
           !matchesArkOperator(ownAddress, satspath.operatorPin, satspath.network)
         ) {
+          inFlightRef.current = false
           setSending(false)
           return setError(translateSatspathError(failure ?? 'invalid_operator_pin', t))
         }
         if (liveContextRef.current.availableBalance < satspath.amountSats) {
+          inFlightRef.current = false
           setSending(false)
           return setError(t('send.insufficientFunds'))
+        }
+        if (satspath.autoFeeSats !== undefined && !consumeSatspathApproval(satspath)) {
+          inFlightRef.current = false
+          setSending(false)
+          return setError(translateSatspathError('invalid_binding', t))
         }
       }
       sendOffChain(svcWallet, details.total, arkAddress)
@@ -542,7 +747,7 @@ export default function SendDetails() {
       // RFQ Lightning send. The address the rail funds is the wallet's OWN
       // derivation of the lockup covenant (the client refuses a mismatched
       // quote), so funding it IS the acceptance — no further message exists.
-      payLightning(pendingLnSend, invoice).catch(handleError)
+      payLightning(pendingLnSend, invoice, details.satoshis, satspath).catch(handleError)
     } else if (address) {
       if (!details.total) return handleError(t('send.missingTotalAmount'))
       if (!details.satoshis) return handleError(t('send.missingSatoshisAmount'))
@@ -577,7 +782,12 @@ export default function SendDetails() {
               <div role='status'>
                 <ErrorMessage
                   error={Boolean(operatorError || satspathError || error || notice)}
-                  text={operatorError || satspathError || error || notice}
+                  text={
+                    operatorError ||
+                    (satspath && isSatspathApprovalConsumed(satspath) && error ? error : satspathError) ||
+                    error ||
+                    notice
+                  }
                 />
               </div>
               {satspath && !satspathError ? (
@@ -599,7 +809,7 @@ export default function SendDetails() {
                       <dt className='sp-dossier__key'>{t('satspath.railLabel')}</dt>
                       <dd className='sp-dossier__val'>{satspathRailLabel(satspath.rail, t)}</dd>
                     </div>
-                    {satspath.receiverPin || satspath.operatorPin ? (
+                    {satspath.autoFeeSats === undefined && (satspath.receiverPin || satspath.operatorPin) ? (
                       <div className='sp-dossier__row sp-dossier__row--stack'>
                         <dt className='sp-dossier__key'>
                           {satspath.rail === 'ark' ? t('satspath.operatorPinLabel') : t('satspath.receiverPinLabel')}
@@ -619,14 +829,30 @@ export default function SendDetails() {
                           : t('satspath.sourceDnssec')}
                       </dd>
                     </div>
-                    <div className='sp-dossier__row sp-dossier__row--stack'>
-                      <dt className='sp-dossier__key'>
-                        {satspath.proofSource === 'signed_profile'
-                          ? t('satspath.identityPinLabel')
-                          : t('satspath.dnsNameLabel')}
-                      </dt>
-                      <dd className='sp-dossier__val'>{satspath.proofSubject}</dd>
-                    </div>
+                    {satspath.autoFeeSats === undefined || satspath.proofSource === 'dnssec' ? (
+                      <div className='sp-dossier__row sp-dossier__row--stack'>
+                        <dt className='sp-dossier__key'>
+                          {satspath.proofSource === 'signed_profile'
+                            ? t('satspath.identityPinLabel')
+                            : t('satspath.dnsNameLabel')}
+                        </dt>
+                        <dd className='sp-dossier__val'>{satspath.proofSubject}</dd>
+                      </div>
+                    ) : null}
+                    {satspath.autoFeeSats !== undefined && (useFiat || config.unit === Unit.BTC) ? (
+                      <>
+                        <div className='sp-dossier__row'>
+                          <dt className='sp-dossier__key'>{t('satspath.feeLabel')}</dt>
+                          <dd className='sp-dossier__val'>{prettyNumber(satspath.autoFeeSats, 0)} sats</dd>
+                        </div>
+                        <div className='sp-dossier__row'>
+                          <dt className='sp-dossier__key'>{t('satspath.totalLabel')}</dt>
+                          <dd className='sp-dossier__val'>
+                            {prettyNumber(satspath.amountSats + satspath.autoFeeSats, 0)} sats
+                          </dd>
+                        </div>
+                      </>
+                    ) : null}
                     <div className='sp-dossier__row'>
                       <dt className='sp-dossier__key'>{t('satspath.expiryLabel')}</dt>
                       <dd className='sp-dossier__val'>

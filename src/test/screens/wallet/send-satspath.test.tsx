@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { ArkAddress, makeHandle, type RouteQuote } from '@arkade-os/sdk'
+import { ArkAddress, makeHandle, type IWallet, type PaymentRouter, type RouteQuote } from '@arkade-os/sdk'
+import type { PrepareRequest } from '@satspath/wasm/wallet'
 import { hex } from '@scure/base'
 import {
   arkDestination,
@@ -20,20 +21,38 @@ vi.mock('../../../lib/swapMarkets', async (original) => ({
   discoverMarkets: async () => [],
 }))
 
-const { brantaVerifyMock, initWasmMock, prepareMock, collaborativeExitMock, consoleErrorMock, consoleLogMock } =
-  vi.hoisted(() => ({
-    brantaVerifyMock: vi.fn(),
-    initWasmMock: vi.fn(async () => undefined),
-    prepareMock: vi.fn(),
-    collaborativeExitMock: vi
-      .fn<(wallet: unknown, total: number, amount: number, address: string) => Promise<string>>()
-      .mockResolvedValue('exit-txid'),
-    consoleErrorMock: vi.fn(),
-    consoleLogMock: vi.fn(),
-  }))
+const {
+  brantaVerifyMock,
+  discoverProfileMock,
+  initWasmMock,
+  prepareMock,
+  collaborativeExitMock,
+  consoleErrorMock,
+  consoleLogMock,
+} = vi.hoisted(() => ({
+  brantaVerifyMock: vi.fn(),
+  discoverProfileMock:
+    vi.fn<
+      (
+        alias: string,
+        amountSats: number,
+      ) => Promise<{ identityPin: string; receiverPin?: string; expiresAt: number } | undefined>
+    >(),
+  initWasmMock: vi.fn(async () => undefined),
+  prepareMock: vi.fn<(request: PrepareRequest) => Promise<unknown>>(),
+  collaborativeExitMock: vi
+    .fn<(wallet: unknown, total: number, amount: number, address: string) => Promise<string>>()
+    .mockResolvedValue('exit-txid'),
+  consoleErrorMock: vi.fn(),
+  consoleLogMock: vi.fn(),
+}))
 
 vi.mock('../../../lib/satspathWasm', () => ({
   initSatsPathWasm: initWasmMock,
+}))
+
+vi.mock('../../../lib/satspathProfile', () => ({
+  discoverSatspathProfile: discoverProfileMock,
 }))
 
 vi.mock('@satspath/wasm/signed-profile', () => ({
@@ -43,11 +62,15 @@ vi.mock('@satspath/wasm/signed-profile', () => ({
   inspect_wallet_receivers: vi.fn(),
 }))
 
-vi.mock('@satspath/wasm/wallet', () => ({
-  createWalletAdapter: () => ({
-    prepare: prepareMock,
-  }),
-}))
+vi.mock('@satspath/wasm/wallet', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@satspath/wasm/wallet')>()
+  return {
+    ...actual,
+    createWalletAdapter: () => ({
+      prepare: prepareMock,
+    }),
+  }
+})
 
 vi.mock('@branta-ops/branta', async () => {
   const actual = await vi.importActual<typeof import('@branta-ops/branta')>('@branta-ops/branta')
@@ -68,6 +91,18 @@ vi.mock('../../../components/SheetModal', () => ({
       </div>
     ) : null,
 }))
+
+vi.mock('../../../components/LoadingLogo', async () => {
+  const { useEffect } = await import('react')
+  return {
+    default: ({ text, done, onExitComplete }: { text?: string; done?: boolean; onExitComplete?: () => void }) => {
+      useEffect(() => {
+        if (done) onExitComplete?.()
+      }, [done, onExitComplete])
+      return <div data-testid='loading-logo'>{text}</div>
+    },
+  }
+})
 
 vi.mock('../../../components/Scanner', () => ({
   default: ({ onData }: { onData: (value: string) => void }) => (
@@ -95,7 +130,7 @@ import { ConfigContext } from '../../../providers/config'
 import { FeesContext } from '../../../providers/fees'
 import { FiatContext } from '../../../providers/fiat'
 import { LimitsContext } from '../../../providers/limits'
-import { NavigationContext } from '../../../providers/navigation'
+import { NavigationContext, Pages } from '../../../providers/navigation'
 import { OptionsContext } from '../../../providers/options'
 import { SwapsContext } from '../../../providers/swaps'
 import { WalletContext } from '../../../providers/wallet'
@@ -103,7 +138,9 @@ import { CashContext } from '../../../providers/cash'
 import { BackupContext } from '../../../providers/backup'
 import fixtures from '../../fixtures.json'
 import { forgetContact, saveContact } from '../../../lib/contacts'
-import type { SatspathVerification } from '../../../lib/satspath'
+import { scheduleProofExpiry, type SatspathRail, type SatspathVerification } from '../../../lib/satspath'
+import { selectSatspathRoute } from '../../../lib/satspathAuto'
+import { ONCHAIN_SWAP_RAIL } from '../../../lib/sendRouter'
 import {
   mockBackupContextValue,
   mockConfigContextValue,
@@ -117,27 +154,65 @@ import {
   mockWalletContextValue,
 } from '../mocks'
 
+const MAINNET_ADDR = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq'
+const SIGNET_ADDR = 'tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx'
 const REGTEST_ADDR = 'bcrt1qv9zftxjdep9x3sq85aguvd3d4n7dj4ytnf4ez7'
 const ARK_ADDR = fixtures.lib.address.ark[0].address
 const ASSET_ID = 'ab'.repeat(34)
 const PIN = '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798'
 
-const regtestHandoff = (expiresOffsetSec = 300) => ({
-  alias: '₿alex@example.com',
-  amount_sats: 21_000,
-  network: 'regtest',
+const formatBtcExact = (sats: number) => {
+  const whole = Math.floor(sats / 100_000_000)
+  const frac = String(sats % 100_000_000).padStart(8, '0')
+  return `${whole}.${frac}`
+}
+
+const dnsNameForAlias = (alias: string) => {
+  const normalized = alias.trim().replace(/^₿/, '').toLowerCase()
+  const at = normalized.indexOf('@')
+  return `${normalized.slice(0, at)}.user._bitcoin-payment.${normalized.slice(at + 1)}`
+}
+
+const onchainHandoff = ({
+  alias = '₿alex@example.com',
+  amountSats = 21_000,
+  network = 'regtest',
+  address = REGTEST_ADDR,
+  expiresOffsetSec = 300,
+}: {
+  alias?: string
+  amountSats?: number
+  network?: 'bitcoin' | 'signet' | 'testnet' | 'regtest'
+  address?: string
+  expiresOffsetSec?: number
+} = {}) => ({
+  alias,
+  amount_sats: amountSats,
+  network,
   rail: 'onchain',
-  payment_uri: `bitcoin:${REGTEST_ADDR}?amount=0.00021000`,
+  payment_uri: `bitcoin:${address}?amount=${formatBtcExact(amountSats)}`,
   proof: {
     source: 'dnssec',
-    dns_name: 'alex.user._bitcoin-payment.example.com',
+    dns_name: dnsNameForAlias(alias),
     expires_at: Math.floor(Date.now() / 1000) + expiresOffsetSec,
   },
 })
 
+const regtestHandoff = (expiresOffsetSec = 300) => onchainHandoff({ expiresOffsetSec })
+
+const mockPrepareByRail = (
+  handlers: Partial<Record<SatspathRail, (request: PrepareRequest) => Promise<unknown> | unknown>>,
+) => {
+  prepareMock.mockImplementation(async (request: PrepareRequest) => {
+    const handler = handlers[request.rail]
+    if (!handler) throw new Error(`No mocked ${request.rail} route`)
+    return handler(request)
+  })
+}
+
 const validVerification = (overrides: Partial<SatspathVerification> = {}): SatspathVerification => {
   const now = Math.floor(Date.now() / 1000)
-  return {
+  const verification: SatspathVerification = {
     rail: 'onchain',
     alias: 'alex@example.com',
     displayAlias: '₿alex@example.com',
@@ -151,17 +226,24 @@ const validVerification = (overrides: Partial<SatspathVerification> = {}): Satsp
     operatorUrl: mockOperatorContextValue.operatorInfo.url,
     ...overrides,
   }
+  return verification.rail === 'onchain' &&
+    verification.autoFeeSats !== undefined &&
+    verification.autoOnchainRailId === undefined
+    ? { ...verification, autoOnchainRailId: 'onchain' }
+    : verification
 }
 
 const deferred = <T,>() => {
   let resolve!: (value: T) => void
-  const promise = new Promise<T>((r) => {
-    resolve = r
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
   })
-  return { promise, resolve }
+  return { promise, resolve, reject }
 }
 
-const flushMicrotasks = async (ticks = 6) => {
+const flushMicrotasks = async (ticks = 16) => {
   for (let i = 0; i < ticks; i += 1) {
     await Promise.resolve()
   }
@@ -175,34 +257,198 @@ const settledHandle = (result: { railId: string; txid: string }) =>
 
 const lastSendError = () => consoleErrorMock.mock.calls.find((call) => call[1] === 'error sending payment')?.[0]
 
+const makeMockWallet = (ownAddress = ARK_ADDR): IWallet =>
+  ({
+    ...mockSvcWallet,
+    getAddress: async () => ownAddress,
+    getBoardingAddress: async () => REGTEST_ADDR,
+  }) as unknown as IWallet
+
+const makeMockRouter =
+  (
+    optionsImpl: (req: { raw: string; amount?: number }) => Promise<unknown[]> | unknown[],
+  ): (() => Promise<PaymentRouter>) =>
+  async () =>
+    ({ options: optionsImpl }) as unknown as PaymentRouter
+
+const isLightningRaw = (raw: string) =>
+  raw
+    .toLowerCase()
+    .replace(/^lightning:/, '')
+    .startsWith('ln')
+
+const buildDefaultRouterOptions =
+  (onchainFee: number, quote?: () => Promise<RouteQuote>) => (req: { raw: string; amount?: number }) => {
+    if (isLightningRaw(req.raw)) {
+      return quote ? [{ railId: lnQuote().railId, quote }] : []
+    }
+    if (req.raw.startsWith('ark1') || req.raw.startsWith('tark1')) {
+      return []
+    }
+    if (!req.amount || req.amount <= 0) return []
+    return [
+      {
+        railId: 'onchain',
+        quote: async () => ({
+          railId: 'onchain',
+          amount: req.amount!,
+          fee: onchainFee,
+          total: req.amount! + onchainFee,
+          send: async () => settledHandle({ railId: 'onchain', txid: 'exit-txid' }),
+        }),
+      },
+    ]
+  }
+
+const getSheet = () => within(screen.getByTestId('sheet-modal'))
+const openSatspathSheet = () => fireEvent.click(screen.getByRole('button', { name: /pay with satspath/i }))
+const openSettledSatspathSheet = async () => {
+  await act(async () => {
+    await flushMicrotasks()
+  })
+  openSatspathSheet()
+}
+const fillAlias = (value: string) => fireEvent.change(getSheet().getByLabelText(/alias/i), { target: { value } })
+const fillAmount = (value: string) => fireEvent.change(getSheet().getByLabelText(/amount/i), { target: { value } })
+const futureSec = (offsetSec = 300) => Math.floor(Date.now() / 1000) + offsetSec
+const lightningProfile = (offsetSec = 300) => ({
+  identityPin: lightning.signed.profile.identity_pubkey,
+  receiverPin: lightning.receiver,
+  expiresAt: futureSec(offsetSec),
+})
+const expectAutoEvidence = async (railLabel: string, alias: string, forbidden: string[] = []) => {
+  const evidence = await screen.findByTestId('satspath-details-evidence')
+  expect(evidence).toHaveTextContent(railLabel)
+  expect(evidence).toHaveTextContent(alias)
+  for (const secret of forbidden) {
+    expect(evidence).not.toHaveTextContent(secret)
+  }
+  return evidence
+}
+
+const renderSatspathSheet = ({
+  isOpen = true,
+  onClose = vi.fn(),
+  onApply = vi.fn<(verification: SatspathVerification, pendingLnSend?: RouteQuote) => void>(),
+  walletNetwork = 'regtest',
+  operatorUrl = 'https://op-a.example',
+  onchainAllowed = true,
+  offchainAllowed = false,
+  wallet = makeMockWallet(),
+  getRouter = makeMockRouter(buildDefaultRouterOptions(500)),
+  availableBalance = 100_000,
+  ownArkAddress = ARK_ADDR,
+  loadAdapter,
+}: Partial<React.ComponentProps<typeof SatspathSheet>> = {}) => {
+  const buildTree = (overrides: Partial<React.ComponentProps<typeof SatspathSheet>> = {}) => (
+    <SatspathSheet
+      isOpen={overrides.isOpen ?? isOpen}
+      onClose={overrides.onClose ?? onClose}
+      onApply={overrides.onApply ?? onApply}
+      walletNetwork={overrides.walletNetwork ?? walletNetwork}
+      operatorUrl={overrides.operatorUrl ?? operatorUrl}
+      onchainAllowed={overrides.onchainAllowed ?? onchainAllowed}
+      offchainAllowed={overrides.offchainAllowed ?? offchainAllowed}
+      wallet={overrides.wallet ?? wallet}
+      getRouter={overrides.getRouter ?? getRouter}
+      availableBalance={overrides.availableBalance ?? availableBalance}
+      ownArkAddress={overrides.ownArkAddress ?? ownArkAddress}
+      loadAdapter={overrides.loadAdapter ?? loadAdapter}
+    />
+  )
+  const rendered = render(buildTree())
+  return {
+    ...rendered,
+    onApply,
+    rerenderSheet: (overrides: Partial<React.ComponentProps<typeof SatspathSheet>>) =>
+      rendered.rerender(buildTree(overrides)),
+  }
+}
+
+const getResolveButton = () => {
+  const sheet = getSheet()
+  return (
+    sheet.queryByTestId('satspath-resolve') ??
+    sheet.getByRole('button', { name: /compare routes|find lowest-fee|resolve|verify/i })
+  )
+}
+
+const getApplyButton = () => {
+  const sheet = getSheet()
+  return sheet.queryByTestId('satspath-use-verified') ?? sheet.getByRole('button', { name: /^(use |apply )/i })
+}
+
+const expectNoManualRailOrKeyFields = () => {
+  const sheet = getSheet()
+  expect(sheet.queryAllByRole('radio')).toHaveLength(0)
+  expect(sheet.queryAllByRole('radiogroup')).toHaveLength(0)
+  expect(sheet.queryByLabelText(/identity public key/i)).not.toBeInTheDocument()
+  expect(sheet.queryByLabelText(/receiver public key/i)).not.toBeInTheDocument()
+  expect(sheet.queryByLabelText(/operator public key/i)).not.toBeInTheDocument()
+}
+
 function renderStatefulSendForm({
   initialSendInfo = emptySendInfo,
   network = 'regtest',
   appIntent,
   balance = 100_000,
+  outputFee = 500,
+  offchainAllowed = true,
+  onchainAllowed = true,
   getAssetDetails,
   operatorUrl = mockOperatorContextValue.operatorInfo.url,
   signerPubkey = mockOperatorContextValue.operatorInfo.signerPubkey,
   ownAddress = ARK_ADDR,
+  send,
+  assetBalances = [],
+  isVerifiedAsset = () => false,
   quote,
+  optionsFor,
 }: {
   operatorUrl?: string
   signerPubkey?: string
   ownAddress?: string
+  send?: (args: { address: string; amount: number }) => Promise<string>
+  assetBalances?: { assetId: string; amount: bigint }[]
+  isVerifiedAsset?: (assetId: string) => boolean
+  outputFee?: number
+  offchainAllowed?: boolean
+  onchainAllowed?: boolean
   quote?: () => Promise<RouteQuote>
+  optionsFor?: (req: { raw: string; amount?: number }) => Promise<unknown[]> | unknown[]
   initialSendInfo?: SendInfo
   network?: string
   appIntent?: typeof mockFlowContextValue.appIntent
   balance?: number
   getAssetDetails?: (assetId: string) => Promise<unknown>
 } = {}) {
-  const options = vi.fn(async () => (quote ? [{ railId: lnQuote().railId, quote }] : []))
+  const navigate = vi.fn()
+  const options = vi.fn(async (req: { raw: string; amount?: number }) =>
+    optionsFor ? optionsFor(req) : buildDefaultRouterOptions(outputFee, quote)(req),
+  )
+  // Keep svcWallet identity stable across Wrapper re-renders so async receivingAddresses updates do not invalidate in-flight comparisons.
+  const svcWallet = {
+    ...mockSvcWallet,
+    getAddress: () => ownAddress,
+    getBoardingAddress: () => Promise.resolve(REGTEST_ADDR),
+    ...(send ? { send } : {}),
+    assetManager: {
+      getAssetDetails: getAssetDetails ?? (async () => undefined),
+    },
+  }
+  const sendRouter = vi.fn(async () => ({ options }))
+  const swapsValue = { sendRouter }
+  const assetMetadataCache = new Map<string, unknown>()
+  const setCacheEntry = (assetId: string, details: unknown) => {
+    assetMetadataCache.set(assetId, details)
+    return details as never
+  }
   let latest: SendInfo = initialSendInfo
   const Wrapper = () => {
     const [sendInfo, setSendInfo] = useState<SendInfo>(initialSendInfo)
     latest = sendInfo
     return (
-      <NavigationContext.Provider value={mockNavigationContextValue}>
+      <NavigationContext.Provider value={{ ...mockNavigationContextValue, navigate }}>
         <OperatorContext.Provider
           value={{
             ...mockOperatorContextValue,
@@ -211,35 +457,43 @@ function renderStatefulSendForm({
         >
           <ConfigContext.Provider value={mockConfigContextValue}>
             <FiatContext.Provider value={mockFiatContextValue}>
-              <OptionsContext.Provider value={mockOptionsContextValue as never}>
-                <FlowContext.Provider value={{ ...mockFlowContextValue, sendInfo, setSendInfo, appIntent }}>
-                  <WalletContext.Provider
-                    value={{
-                      ...mockWalletContextValue,
-                      balance,
-                      availableBalance: balance,
-                      svcWallet: {
-                        ...mockSvcWallet,
-                        getAddress: () => ownAddress,
-                        getBoardingAddress: () => Promise.resolve(REGTEST_ADDR),
-                        assetManager: {
-                          getAssetDetails: getAssetDetails ?? (async () => undefined),
-                        },
-                      } as never,
-                    }}
-                  >
-                    <CashContext.Provider
-                      value={{ setVoucher: vi.fn(), clearVoucher: vi.fn(), pendingToken: {}, voucherId: '' } as never}
+              <FeesContext.Provider
+                value={{ calcOnchainOutputFee: () => outputFee, intentFee: () => undefined } as never}
+              >
+                <OptionsContext.Provider value={mockOptionsContextValue as never}>
+                  <FlowContext.Provider value={{ ...mockFlowContextValue, sendInfo, setSendInfo, appIntent }}>
+                    <WalletContext.Provider
+                      value={{
+                        ...mockWalletContextValue,
+                        balance,
+                        availableBalance: balance,
+                        assetBalances: assetBalances as never,
+                        availableAssetBalances: assetBalances as never,
+                        assetMetadataCache: assetMetadataCache as never,
+                        setCacheEntry,
+                        isVerifiedAsset,
+                        svcWallet: svcWallet as never,
+                      }}
                     >
-                      <SwapsContext.Provider value={{ sendRouter: async () => ({ options }) } as never}>
-                        <LimitsContext.Provider value={mockLimitsContextValue}>
-                          <SendForm />
-                        </LimitsContext.Provider>
-                      </SwapsContext.Provider>
-                    </CashContext.Provider>
-                  </WalletContext.Provider>
-                </FlowContext.Provider>
-              </OptionsContext.Provider>
+                      <CashContext.Provider
+                        value={{ setVoucher: vi.fn(), clearVoucher: vi.fn(), pendingToken: {}, voucherId: '' } as never}
+                      >
+                        <SwapsContext.Provider value={swapsValue as never}>
+                          <LimitsContext.Provider
+                            value={{
+                              ...mockLimitsContextValue,
+                              utxoTxsAllowed: () => onchainAllowed,
+                              vtxoTxsAllowed: () => offchainAllowed,
+                            }}
+                          >
+                            <SendForm />
+                          </LimitsContext.Provider>
+                        </SwapsContext.Provider>
+                      </CashContext.Provider>
+                    </WalletContext.Provider>
+                  </FlowContext.Provider>
+                </OptionsContext.Provider>
+              </FeesContext.Provider>
             </FiatContext.Provider>
           </ConfigContext.Provider>
         </OperatorContext.Provider>
@@ -247,7 +501,7 @@ function renderStatefulSendForm({
     )
   }
 
-  return { ...render(<Wrapper />), getSendInfo: () => latest, options }
+  return { ...render(<Wrapper />), getSendInfo: () => latest, options, navigate, sendRouter, svcWallet }
 }
 
 function renderSendDetails(
@@ -274,7 +528,9 @@ function renderSendDetails(
     optionsFor?: (req: { raw: string; amount: number }) => unknown[]
   } = {},
 ) {
-  const sendRouter = async () => ({
+  const navigate = vi.fn()
+  const replace = vi.fn()
+  const sendRouter = vi.fn(async () => ({
     options: async (req: { raw: string; amount: number }) =>
       optionsFor
         ? optionsFor(req)
@@ -294,10 +550,10 @@ function renderSendDetails(
               }),
             },
           ],
-  })
+  }))
 
   const tree = (nextNetwork = network, nextOperatorUrl = operatorUrl, nextAvailableBalance = availableBalance) => (
-    <NavigationContext.Provider value={mockNavigationContextValue}>
+    <NavigationContext.Provider value={{ ...mockNavigationContextValue, navigate, replace }}>
       <ConfigContext.Provider value={mockConfigContextValue}>
         <FiatContext.Provider value={mockFiatContextValue}>
           <OperatorContext.Provider
@@ -342,6 +598,9 @@ function renderSendDetails(
   const rendered = render(tree())
   return {
     ...rendered,
+    navigate,
+    replace,
+    sendRouter,
     rerenderContext: (next: { network?: string; operatorUrl?: string; availableBalance?: number }) =>
       rendered.rerender(
         tree(next.network ?? network, next.operatorUrl ?? operatorUrl, next.availableBalance ?? availableBalance),
@@ -352,6 +611,7 @@ function renderSendDetails(
 describe('SendForm SatsPath integration', () => {
   beforeEach(() => {
     brantaVerifyMock.mockClear()
+    discoverProfileMock.mockReset().mockResolvedValue(undefined)
     initWasmMock.mockClear()
     prepareMock.mockReset()
     collaborativeExitMock.mockClear()
@@ -389,9 +649,10 @@ describe('SendForm SatsPath integration', () => {
     'never leaks typed alias to LNURL/Branta or resolves while typing, replaces a stale $kind invoice, and blocks Continue during edit debounce',
     async ({ invoice }) => {
       const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected fetch'))
-      prepareMock.mockResolvedValueOnce(regtestHandoff())
+      mockPrepareByRail({ onchain: () => regtestHandoff() })
 
-      const { getSendInfo } = renderStatefulSendForm({
+      const { getSendInfo, options, sendRouter } = renderStatefulSendForm({
+        outputFee: 500,
         initialSendInfo: {
           ...emptySendInfo,
           lnUrl: 'stale@pay.example',
@@ -401,20 +662,32 @@ describe('SendForm SatsPath integration', () => {
         },
       })
 
-      fireEvent.click(screen.getByRole('button', { name: 'Pay with SatsPath' }))
-      fireEvent.change(screen.getByLabelText('Payment alias'), { target: { value: 'alex@example.com' } })
-      fireEvent.change(screen.getByLabelText('Amount (sats)'), { target: { value: '21000' } })
+      await openSettledSatspathSheet()
+      expectNoManualRailOrKeyFields()
+      // Initial mount may resolve the pre-existing stale@pay.example LNURL fixture.
+      for (const [url] of fetchSpy.mock.calls) {
+        expect(String(url)).toBe('https://pay.example/.well-known/lnurlp/stale')
+      }
+      fetchSpy.mockClear()
+
+      fillAlias('alex@example.com')
+      fillAmount('21000')
 
       expect(prepareMock).not.toHaveBeenCalled()
+      expect(discoverProfileMock).not.toHaveBeenCalled()
       expect(brantaVerifyMock).not.toHaveBeenCalled()
       expect(fetchSpy).not.toHaveBeenCalled()
 
-      fireEvent.click(screen.getByRole('button', { name: 'Resolve & verify' }))
+      fireEvent.click(getResolveButton())
 
       expect(await screen.findByTestId('satspath-verified-address')).toHaveTextContent(REGTEST_ADDR)
       expect(screen.getByTestId('satspath-verified-review')).toHaveTextContent('alex.user._bitcoin-payment.example.com')
+      expect(screen.getByTestId('satspath-verified-fee')).toHaveTextContent('500 sats')
+      expect(screen.getByTestId('satspath-verified-total')).toHaveTextContent('21,500 sats')
+      expect(options).toHaveBeenCalledWith({ raw: REGTEST_ADDR, amount: 21_000 })
+      expect(sendRouter).toHaveBeenCalledWith(expect.objectContaining({ satspathExact: true }))
 
-      fireEvent.click(screen.getByRole('button', { name: 'Use verified address' }))
+      fireEvent.click(getApplyButton())
 
       await waitFor(() => {
         const next = getSendInfo()
@@ -422,14 +695,16 @@ describe('SendForm SatsPath integration', () => {
         expect(next.recipient).toBe(REGTEST_ADDR)
         expect(next.satoshis).toBe(21_000)
         expect(next.satspath?.alias).toBe('alex@example.com')
+        expect(next.satspath?.autoFeeSats).toBe(500)
         expect(next.lnUrl).toBeUndefined()
         expect(next.arkAddress).toBeUndefined()
         expect(next.invoice).toBeUndefined()
+        expect(next.pendingLnSend).toBeUndefined()
         expect(next.saveAsContact).toBeUndefined()
       })
 
       expect(screen.getByRole('spinbutton')).toHaveValue(21_000)
-      expect(screen.getByRole('spinbutton')).not.toHaveAttribute('readonly')
+      expect(screen.getByRole('spinbutton')).toHaveAttribute('readonly')
       expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled()
 
       // Editing recipient immediately clears both binding and stale address and keeps Continue disabled during debounce.
@@ -485,7 +760,7 @@ describe('SendForm SatsPath integration', () => {
 
   it('drops a stale BIP-21 asset metadata lookup that finishes after SatsPath handoff', async () => {
     const assetDetails = deferred<unknown>()
-    prepareMock.mockResolvedValueOnce(regtestHandoff())
+    mockPrepareByRail({ onchain: () => regtestHandoff() })
 
     const { getSendInfo } = renderStatefulSendForm({
       initialSendInfo: {
@@ -495,12 +770,12 @@ describe('SendForm SatsPath integration', () => {
       getAssetDetails: () => assetDetails.promise,
     })
 
-    fireEvent.click(screen.getByRole('button', { name: 'Pay with SatsPath' }))
-    fireEvent.change(screen.getByLabelText('Payment alias'), { target: { value: 'alex@example.com' } })
-    fireEvent.change(screen.getByLabelText('Amount (sats)'), { target: { value: '21000' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Resolve & verify' }))
+    await openSettledSatspathSheet()
+    fillAlias('alex@example.com')
+    fillAmount('21000')
+    fireEvent.click(getResolveButton())
     await screen.findByTestId('satspath-verified-address')
-    fireEvent.click(screen.getByRole('button', { name: 'Use verified address' }))
+    fireEvent.click(getApplyButton())
 
     await waitFor(() => expect(getSendInfo().satspath?.address).toBe(REGTEST_ADDR))
 
@@ -519,11 +794,67 @@ describe('SendForm SatsPath integration', () => {
     expect(getSendInfo().satspath?.alias).toBe('alex@example.com')
   })
 
+  it('clears verified Lightning target and quote when switching to an asset', async () => {
+    discoverProfileMock.mockResolvedValueOnce(lightningProfile())
+    mockPrepareByRail({
+      lightning: () => lnHandoff(futureSec()),
+      onchain: () =>
+        onchainHandoff({
+          alias: lightning.signed.profile.alias,
+          amountSats: 2500,
+          network: 'signet',
+          address: SIGNET_ADDR,
+        }),
+    })
+    const issuedQuote: RouteQuote = { ...lnQuote(), send: vi.fn() }
+    const form = renderStatefulSendForm({
+      network: 'signet',
+      operatorUrl: aspOrigin,
+      outputFee: 500,
+      quote: async () => issuedQuote,
+      assetBalances: [{ assetId: ASSET_ID, amount: 100n }],
+      isVerifiedAsset: () => true,
+      getAssetDetails: async () => ({
+        assetId: ASSET_ID,
+        supply: 1_000n,
+        metadata: { name: 'Test USD', ticker: 'USD', decimals: 2 },
+      }),
+    })
+
+    const selector = await screen.findByTestId('asset-selector')
+    await openSettledSatspathSheet()
+    fillAlias(lightning.signed.profile.alias)
+    fillAmount('2500')
+    fireEvent.click(getResolveButton())
+    expect(await screen.findByTestId('satspath-verified-address')).toHaveTextContent(lightning.invoice)
+    fireEvent.click(getApplyButton())
+    await waitFor(() => expect(form.getSendInfo().pendingLnSend).toBe(issuedQuote))
+    expect(screen.getByRole('spinbutton')).toHaveAttribute('readonly')
+
+    // Base UI Menu.Trigger opens on mousedown rather than click.
+    fireEvent.mouseDown(selector, { button: 0 })
+    fireEvent.click(await screen.findByTestId('asset-usd-option'))
+
+    await waitFor(() => {
+      const next = form.getSendInfo()
+      expect(next.satspath).toBeUndefined()
+      expect(next.pendingLnSend).toBeUndefined()
+      expect(next.invoice).toBeUndefined()
+      expect(next.address).toBeUndefined()
+      expect(next.arkAddress).toBeUndefined()
+      expect(next.lnUrl).toBeUndefined()
+      expect(next.recipient).toBeUndefined()
+      expect(next.assets).toEqual([{ assetId: ASSET_ID, amount: 0n }])
+    })
+    expect(screen.getByRole('spinbutton')).not.toHaveAttribute('readonly')
+  })
+
   it('clears the send-max fee deduction warning when applying SatsPath to an unchanged full-balance send', async () => {
-    prepareMock.mockResolvedValueOnce(regtestHandoff())
+    mockPrepareByRail({ onchain: () => regtestHandoff() })
 
     const { getSendInfo } = renderStatefulSendForm({
       balance: 21_000,
+      outputFee: 0,
       initialSendInfo: {
         ...emptySendInfo,
         address: REGTEST_ADDR,
@@ -534,12 +865,12 @@ describe('SendForm SatsPath integration', () => {
 
     expect(await screen.findByText(/Fees will be deducted from the amount sent/i)).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Pay with SatsPath' }))
-    fireEvent.change(screen.getByLabelText('Payment alias'), { target: { value: 'alex@example.com' } })
-    fireEvent.change(screen.getByLabelText('Amount (sats)'), { target: { value: '21000' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Resolve & verify' }))
+    await openSettledSatspathSheet()
+    fillAlias('alex@example.com')
+    fillAmount('21000')
+    fireEvent.click(getResolveButton())
     await screen.findByTestId('satspath-verified-address')
-    fireEvent.click(screen.getByRole('button', { name: 'Use verified address' }))
+    fireEvent.click(getApplyButton())
 
     await waitFor(() => expect(getSendInfo().satspath?.amountSats).toBe(21_000))
     await waitFor(() =>
@@ -547,119 +878,119 @@ describe('SendForm SatsPath integration', () => {
     )
   })
 
-  it('requires a valid compressed key in signed profile mode and clears it when switching back to DNSSEC', async () => {
+  it('rejects an auto route when spendable balance cannot cover amount plus quoted fee', async () => {
+    mockPrepareByRail({ onchain: () => regtestHandoff() })
+
+    const { getSendInfo } = renderStatefulSendForm({
+      balance: 21_000,
+      outputFee: 500,
+    })
+
+    await openSettledSatspathSheet()
+    fillAlias('alex@example.com')
+    fillAmount('21000')
+    fireEvent.click(getResolveButton())
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/insufficient funds/i)
+    expect(screen.queryByTestId('satspath-verified-review')).not.toBeInTheDocument()
+    expect(getSendInfo().satspath).toBeUndefined()
+  })
+
+  it('exposes no manual rail selector or public key fields in the Send sheet', () => {
     renderStatefulSendForm()
-    fireEvent.click(screen.getByRole('button', { name: 'Pay with SatsPath' }))
+    openSatspathSheet()
+    expectNoManualRailOrKeyFields()
 
-    fireEvent.click(screen.getByRole('radio', { name: 'Signed profile' }))
-    fireEvent.change(screen.getByLabelText('Payment alias'), { target: { value: 'alex@example.com' } })
-    fireEvent.change(screen.getByLabelText('Amount (sats)'), { target: { value: '21000' } })
-    expect(screen.getByRole('button', { name: 'Resolve & verify' })).toBeDisabled()
-
-    fireEvent.change(screen.getByLabelText('Identity public key'), { target: { value: PIN } })
-    expect(screen.getByRole('button', { name: 'Resolve & verify' })).toBeEnabled()
-
-    fireEvent.click(screen.getByRole('radio', { name: 'DNSSEC record (BIP-353)' }))
-    expect(screen.queryByLabelText('Identity public key')).not.toBeInTheDocument()
+    fillAlias('alex@example.com')
+    fillAmount('21000')
+    expect(prepareMock).not.toHaveBeenCalled()
+    expect(discoverProfileMock).not.toHaveBeenCalled()
+    expect(getResolveButton()).toBeEnabled()
   })
 
-  it('fails closed and disables resolution on unsupported networks like mutinynet', () => {
-    renderStatefulSendForm({ network: 'mutinynet' })
-    fireEvent.click(screen.getByRole('button', { name: 'Pay with SatsPath' }))
-    expect(screen.getByRole('alert')).toHaveTextContent(/not available on this network/i)
-    expect(screen.getByRole('button', { name: 'Resolve & verify' })).toBeDisabled()
+  it('fails closed and disables resolution on unsupported networks and unavailable mutinynet', () => {
+    const unsupported = renderStatefulSendForm({ network: 'testnet4' })
+    openSatspathSheet()
+    expect(getSheet().getByRole('alert')).toHaveTextContent(/not available on this network/i)
+    expect(getResolveButton()).toBeDisabled()
+    unsupported.unmount()
+
+    renderStatefulSendForm({ network: 'mutinynet', onchainAllowed: true, offchainAllowed: false })
+    openSatspathSheet()
+    expect(getSheet().getByRole('alert')).toHaveTextContent(/cannot send off-chain/i)
+    expect(getResolveButton()).toBeDisabled()
   })
 
-  it('ignores stale async results across edits, close, and network/provider changes', async () => {
+  it('ignores stale async results across edits, operator/network changes, and close', async () => {
     const first = deferred<unknown>()
-    const loadAdapter = vi.fn(async () => ({ prepare: () => first.promise }))
-    const onApply = vi.fn()
-    const onClose = vi.fn()
+    const loadAdapter = vi.fn(async () => ({
+      prepare: (req: PrepareRequest) => (req.rail === 'onchain' ? first.promise : Promise.reject(new Error('skip'))),
+    }))
+    const { onApply, rerenderSheet } = renderSatspathSheet({ loadAdapter })
 
-    const { rerender } = render(
-      <SatspathSheet
-        isOpen
-        onClose={onClose}
-        onApply={onApply}
-        walletNetwork='regtest'
-        operatorUrl='https://op-a.example'
-        onchainAllowed
-        loadAdapter={loadAdapter}
-      />,
-    )
+    fillAlias('alex@example.com')
+    fillAmount('21000')
+    fireEvent.click(getResolveButton())
 
-    fireEvent.change(screen.getByLabelText('Payment alias'), { target: { value: 'alex@example.com' } })
-    fireEvent.change(screen.getByLabelText('Amount (sats)'), { target: { value: '21000' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Resolve & verify' }))
-
-    fireEvent.change(screen.getByLabelText('Payment alias'), { target: { value: 'bob@example.com' } })
+    fillAlias('bob@example.com')
     await act(async () => {
       first.resolve(regtestHandoff())
+      await flushMicrotasks()
     })
     expect(screen.queryByTestId('satspath-verified-review')).not.toBeInTheDocument()
 
     const second = deferred<unknown>()
-    loadAdapter.mockImplementationOnce(async () => ({ prepare: () => second.promise }))
-    fireEvent.change(screen.getByLabelText('Payment alias'), { target: { value: 'alex@example.com' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Resolve & verify' }))
+    loadAdapter.mockImplementationOnce(async () => ({
+      prepare: (req: PrepareRequest) => (req.rail === 'onchain' ? second.promise : Promise.reject(new Error('skip'))),
+    }))
+    fillAlias('alex@example.com')
+    fireEvent.click(getResolveButton())
 
-    rerender(
-      <SatspathSheet
-        isOpen
-        onClose={onClose}
-        onApply={onApply}
-        walletNetwork='regtest'
-        operatorUrl='https://op-b.example'
-        onchainAllowed
-        loadAdapter={loadAdapter}
-      />,
-    )
+    rerenderSheet({ operatorUrl: 'https://op-b.example' })
     await act(async () => {
       second.resolve(regtestHandoff())
+      await flushMicrotasks()
     })
     expect(screen.queryByTestId('satspath-verified-review')).not.toBeInTheDocument()
 
     const third = deferred<unknown>()
-    loadAdapter.mockImplementationOnce(async () => ({ prepare: () => third.promise }))
-    fireEvent.click(screen.getByRole('button', { name: 'Resolve & verify' }))
-    rerender(
-      <SatspathSheet
-        isOpen={false}
-        onClose={onClose}
-        onApply={onApply}
-        walletNetwork='regtest'
-        operatorUrl='https://op-b.example'
-        onchainAllowed
-        loadAdapter={loadAdapter}
-      />,
-    )
+    loadAdapter.mockImplementationOnce(async () => ({
+      prepare: (req: PrepareRequest) => (req.rail === 'onchain' ? third.promise : Promise.reject(new Error('skip'))),
+    }))
+    fireEvent.click(getResolveButton())
+    rerenderSheet({ walletNetwork: 'signet', operatorUrl: 'https://op-b.example' })
     await act(async () => {
       third.resolve(regtestHandoff())
+      await flushMicrotasks()
+    })
+    expect(screen.queryByTestId('satspath-verified-review')).not.toBeInTheDocument()
+
+    const fourth = deferred<unknown>()
+    loadAdapter.mockImplementationOnce(async () => ({
+      prepare: (req: PrepareRequest) => (req.rail === 'onchain' ? fourth.promise : Promise.reject(new Error('skip'))),
+    }))
+    fireEvent.click(getResolveButton())
+    rerenderSheet({ isOpen: false, walletNetwork: 'signet', operatorUrl: 'https://op-b.example' })
+    await act(async () => {
+      fourth.resolve(onchainHandoff({ network: 'signet', address: SIGNET_ADDR }))
+      await flushMicrotasks()
     })
     expect(onApply).not.toHaveBeenCalled()
   })
 
-  it('chains timers so long-lived proofs (>24.85 days) do not expire prematurely', async () => {
+  it('caps auto route prices at 60 seconds and clears the review when expired', async () => {
     vi.useFakeTimers()
     try {
-      const thirtyDaysSec = 30 * 86_400
-      const loadAdapter = vi.fn(async () => ({ prepare: async () => regtestHandoff(thirtyDaysSec) }))
+      const startSec = Math.floor(Date.now() / 1000)
+      const loadAdapter = vi.fn(async () => ({
+        prepare: async (req: PrepareRequest) =>
+          req.rail === 'onchain' ? regtestHandoff(300) : Promise.reject(new Error('skip')),
+      }))
+      const { onApply } = renderSatspathSheet({ loadAdapter })
 
-      render(
-        <SatspathSheet
-          isOpen
-          onClose={vi.fn()}
-          onApply={vi.fn()}
-          walletNetwork='regtest'
-          operatorUrl='https://op-a.example'
-          onchainAllowed
-          loadAdapter={loadAdapter}
-        />,
-      )
-
-      fireEvent.change(screen.getByLabelText('Payment alias'), { target: { value: 'alex@example.com' } })
-      fireEvent.change(screen.getByLabelText('Amount (sats)'), { target: { value: '21000' } })
-      fireEvent.click(screen.getByRole('button', { name: 'Resolve & verify' }))
+      fillAlias('alex@example.com')
+      fillAmount('21000')
+      fireEvent.click(getResolveButton())
 
       await act(async () => {
         await flushMicrotasks()
@@ -667,15 +998,39 @@ describe('SendForm SatsPath integration', () => {
       expect(screen.getByTestId('satspath-verified-review')).toBeInTheDocument()
 
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(2_147_483_647)
+        await vi.advanceTimersByTimeAsync(59_000)
       })
       expect(screen.getByTestId('satspath-verified-review')).toBeInTheDocument()
 
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(thirtyDaysSec * 1000 - 2_147_483_647 + 1_000)
+        await vi.advanceTimersByTimeAsync(2_000)
       })
       expect(screen.queryByTestId('satspath-verified-review')).not.toBeInTheDocument()
-      expect(screen.getByRole('alert')).toHaveTextContent(/proof expired/i)
+      expect(getSheet().getByRole('alert')).toHaveTextContent(/quote expired|proof expired/i)
+      expect(onApply).not.toHaveBeenCalled()
+      expect(Math.floor(Date.now() / 1000) - startSec).toBe(61)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('chains timers in scheduleProofExpiry so long-lived proofs (>24.85 days) do not expire prematurely', async () => {
+    vi.useFakeTimers()
+    try {
+      const thirtyDaysSec = 30 * 86_400
+      const onExpire = vi.fn()
+      const cancel = scheduleProofExpiry(Math.floor(Date.now() / 1000) + thirtyDaysSec, onExpire)
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_147_483_647)
+      })
+      expect(onExpire).not.toHaveBeenCalled()
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(thirtyDaysSec * 1000 - 2_147_483_647 + 1_000)
+      })
+      expect(onExpire).toHaveBeenCalledTimes(1)
+      cancel()
     } finally {
       vi.useRealTimers()
     }
@@ -690,11 +1045,11 @@ describe('SendDetails SatsPath confirmation guards', () => {
   })
 
   it('shows destination evidence and executes a mocked exact-amount on-chain sign', async () => {
-    renderSendDetails({
+    const details = renderSendDetails({
       address: REGTEST_ADDR,
       recipient: REGTEST_ADDR,
       satoshis: 21_000,
-      satspath: validVerification(),
+      satspath: validVerification({ autoFeeSats: 500 }),
     })
 
     expect(await screen.findByTestId('satspath-details-evidence')).toHaveTextContent(
@@ -707,6 +1062,7 @@ describe('SendDetails SatsPath confirmation guards', () => {
     await waitFor(() =>
       expect(collaborativeExitMock).toHaveBeenCalledWith(expect.anything(), 21_500, 21_000, REGTEST_ADDR),
     )
+    expect(details.sendRouter).toHaveBeenCalledWith(expect.objectContaining({ satspathExact: true }))
     expect(lastSendError()).toBeUndefined()
   })
 
@@ -770,6 +1126,102 @@ describe('SendDetails SatsPath confirmation guards', () => {
     expect(screen.getByRole('button', { name: 'Insufficient funds' })).toBeDisabled()
     expect(screen.queryByText(/deducted from the amount/i)).not.toBeInTheDocument()
     expect(collaborativeExitMock).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    {
+      label: 'higher fee',
+      optionRailId: 'onchain',
+      quote: (amount: number) => ({ railId: 'onchain', amount, fee: 650, total: amount + 650 }),
+      expectedQuotes: 1,
+      expectedError: /expired or changed/i,
+    },
+    {
+      label: 'lower fee',
+      optionRailId: 'onchain',
+      quote: (amount: number) => ({ railId: 'onchain', amount, fee: 400, total: amount + 400 }),
+      expectedQuotes: 1,
+      expectedError: /expired or changed/i,
+    },
+    {
+      label: 'different option subrail',
+      optionRailId: ONCHAIN_SWAP_RAIL,
+      quote: (amount: number) => ({ railId: ONCHAIN_SWAP_RAIL, amount, fee: 500, total: amount + 500 }),
+      expectedQuotes: 0,
+      expectedError: /expired or changed/i,
+    },
+    {
+      label: 'spoofed quote railId',
+      optionRailId: 'onchain',
+      quote: (amount: number) => ({ railId: ONCHAIN_SWAP_RAIL, amount, fee: 500, total: amount + 500 }),
+      expectedQuotes: 1,
+      expectedError: /expired or changed/i,
+    },
+    {
+      label: 'different amount',
+      optionRailId: 'onchain',
+      quote: (amount: number) => ({ railId: 'onchain', amount: amount - 1, fee: 500, total: amount + 499 }),
+      expectedQuotes: 1,
+      expectedError: /expired or changed/i,
+    },
+  ])(
+    'refuses an auto-selected on-chain re-quote with $label without sending',
+    async ({ optionRailId, quote, expectedQuotes, expectedError }) => {
+      const sendFn = vi.fn(async () => settledHandle({ railId: optionRailId, txid: 'should-not-send' }))
+      let quoteCalls = 0
+
+      renderSendDetails(
+        {
+          address: REGTEST_ADDR,
+          recipient: REGTEST_ADDR,
+          satoshis: 21_000,
+          satspath: validVerification({ autoFeeSats: 500, autoOnchainRailId: 'onchain' }),
+        },
+        {
+          optionsFor: (req) => [
+            {
+              railId: optionRailId,
+              quote: async () => {
+                quoteCalls += 1
+                return { ...quote(req.amount), send: sendFn }
+              },
+            },
+          ],
+        },
+      )
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Tap to Sign' }))
+      expect(await screen.findByText(expectedError)).toBeInTheDocument()
+      expect(quoteCalls).toBe(expectedQuotes)
+      expect(sendFn).not.toHaveBeenCalled()
+      expect(collaborativeExitMock).not.toHaveBeenCalled()
+    },
+  )
+
+  it('blocks signing when an auto-priced verification expires on the details screen', async () => {
+    vi.useFakeTimers()
+    try {
+      renderSendDetails({
+        address: REGTEST_ADDR,
+        recipient: REGTEST_ADDR,
+        satoshis: 21_000,
+        satspath: validVerification({ autoFeeSats: 500, expiresAt: Math.floor(Date.now() / 1000) + 30 }),
+      })
+
+      await act(async () => {
+        await flushMicrotasks()
+      })
+      expect(screen.getByRole('button', { name: 'Tap to Sign' })).toBeEnabled()
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(31_000)
+      })
+      expect(screen.getByText(/proof expired/i)).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Tap to Sign' })).toBeDisabled()
+      expect(collaborativeExitMock).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('aborts funding if the proof expires while waiting on an async rail quote', async () => {
@@ -937,43 +1389,106 @@ describe('SendDetails SatsPath confirmation guards', () => {
     expect(screen.getByRole('button', { name: 'Tap to Sign' })).toBeDisabled()
     expect(collaborativeExitMock).not.toHaveBeenCalled()
   })
+
+  it('handles sign failures once without succeeding or leaking sensitive off-chain errors', async () => {
+    collaborativeExitMock.mockRejectedValueOnce(new Error('exit boom'))
+    const onchainView = renderSendDetails({
+      address: REGTEST_ADDR,
+      recipient: REGTEST_ADDR,
+      satoshis: 21_000,
+      satspath: validVerification({ autoFeeSats: 500 }),
+    })
+    fireEvent.click(await screen.findByRole('button', { name: 'Tap to Sign' }))
+    expect(await screen.findByTestId('error-message')).toHaveTextContent(/exit boom|error sending transaction/i)
+    expect(collaborativeExitMock).toHaveBeenCalledTimes(1)
+    expect(onchainView.navigate).not.toHaveBeenCalledWith(Pages.SendSuccess)
+    expect(screen.getByRole('button', { name: 'Tap to Sign' })).toBeDisabled()
+    onchainView.unmount()
+
+    const lnSend = vi.fn().mockRejectedValueOnce(new Error('secret-ln-invoice'))
+    const lnQuoteWithFail: RouteQuote = { ...lnQuote(), send: lnSend }
+    const lnView = renderSendDetails(
+      {
+        recipient: lightning.invoice,
+        invoice: lightning.invoice,
+        satoshis: 2500,
+        pendingLnSend: lnQuoteWithFail,
+        satspath: validVerification({
+          rail: 'lightning',
+          network: 'signet',
+          operatorUrl: aspOrigin,
+          amountSats: 2500,
+          autoFeeSats: 8,
+          alias: lightning.signed.profile.alias,
+          displayAlias: lightning.signed.profile.alias,
+          address: lightning.invoice,
+          proofSource: 'signed_profile',
+          proofSubject: lightning.signed.profile.identity_pubkey,
+          receiverPin: lightning.receiver,
+        }),
+      },
+      { network: 'signet', operatorUrl: aspOrigin },
+    )
+    fireEvent.click(await screen.findByRole('button', { name: 'Tap to Sign' }))
+    expect(await screen.findByText(/Error sending transaction/i)).toBeInTheDocument()
+    expect(screen.queryByText(/secret-ln-invoice/)).not.toBeInTheDocument()
+    expect(lnSend).toHaveBeenCalledTimes(1)
+    expect(lnView.navigate).not.toHaveBeenCalledWith(Pages.SendSuccess)
+    expect(screen.getByRole('button', { name: 'Tap to Sign' })).toBeDisabled()
+    lnView.unmount()
+
+    const arkSend = vi.fn().mockRejectedValueOnce(new Error('secret-ark-token'))
+    const ownAddress = new ArkAddress(hex.decode(operatorPin.slice(2)), hex.decode(PIN.slice(2)), 'tark').encode()
+    const arkView = renderSendDetails(
+      {
+        arkAddress: arkDestination,
+        recipient: arkDestination,
+        satoshis: 21_000,
+        satspath: validVerification({
+          rail: 'ark',
+          address: arkDestination,
+          network: 'mutinynet',
+          operatorUrl: aspOrigin,
+          operatorPin,
+          autoFeeSats: 0,
+        }),
+      },
+      {
+        network: 'mutinynet',
+        operatorUrl: aspOrigin,
+        signerPubkey: operatorPin,
+        wallet: { getAddress: async () => ownAddress, send: arkSend },
+      },
+    )
+    fireEvent.click(await screen.findByRole('button', { name: 'Tap to Sign' }))
+    expect(await screen.findByText(/Error sending transaction/i)).toBeInTheDocument()
+    expect(screen.queryByText(/secret-ark-token/)).not.toBeInTheDocument()
+    expect(arkSend).toHaveBeenCalledTimes(1)
+    expect(arkView.navigate).not.toHaveBeenCalledWith(Pages.SendSuccess)
+    expect(screen.getByRole('button', { name: 'Tap to Sign' })).toBeDisabled()
+  })
 })
 
-describe('SatsPath off-chain payment flow', () => {
+describe('SatsPath auto-route off-chain and lowest-fee flow', () => {
   const ownAddress = new ArkAddress(hex.decode(operatorPin.slice(2)), hex.decode(PIN.slice(2)), 'tark').encode()
   const mainnetOwnAddress = new ArkAddress(hex.decode(operatorPin.slice(2)), hex.decode(PIN.slice(2)), 'ark').encode()
   const arkOperator = { network: 'mutinynet', operatorUrl: aspOrigin, signerPubkey: operatorPin }
   const mainnetArkOperator = { network: 'bitcoin', operatorUrl: aspOrigin, signerPubkey: operatorPin }
   const lnOperator = { network: 'signet', operatorUrl: aspOrigin }
-  const future = () => Math.floor(Date.now() / 1000) + 300
-  const input = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
+  const future = (offsetSec = 300) => Math.floor(Date.now() / 1000) + offsetSec
   const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
-  const pick = (name: string) => fireEvent.click(screen.getByRole('radio', { name }))
-  const fillLightning = () => {
-    click('Pay with SatsPath')
-    pick('Lightning')
-    input('Payment alias', lightning.signed.profile.alias)
-    input('Amount (sats)', '2500')
-    input('Identity public key', lightning.signed.profile.identity_pubkey)
-    input('Receiver public key', lightning.receiver)
-  }
-  const applyLightning = async () => {
-    fillLightning()
-    expect(prepareMock).not.toHaveBeenCalled()
-    click('Request & verify invoice')
-    await screen.findByTestId('satspath-verified-review')
-    click('Use verified invoice')
-  }
+
   const arkPayment = (): SendInfo => ({
     arkAddress: arkDestination,
     recipient: arkDestination,
-    satoshis: 21000,
+    satoshis: 21_000,
     satspath: validVerification({
       rail: 'ark',
       address: arkDestination,
       network: 'mutinynet',
       operatorUrl: aspOrigin,
       operatorPin,
+      autoFeeSats: 0,
     }),
   })
   const mainnetArkPayment = (overrides: Partial<SatspathVerification> = {}): SendInfo => {
@@ -983,6 +1498,7 @@ describe('SatsPath off-chain payment flow', () => {
       network: 'bitcoin',
       operatorUrl: aspOrigin,
       operatorPin,
+      autoFeeSats: 0,
       ...overrides,
     })
     return {
@@ -992,7 +1508,7 @@ describe('SatsPath off-chain payment flow', () => {
       satspath,
     }
   }
-  const lightningPayment = (pendingLnSend: RouteQuote): SendInfo => ({
+  const lightningPayment = (pendingLnSend: RouteQuote, overrides: Partial<SatspathVerification> = {}): SendInfo => ({
     recipient: lightning.invoice,
     invoice: lightning.invoice,
     satoshis: 2500,
@@ -1002,95 +1518,294 @@ describe('SatsPath off-chain payment flow', () => {
       network: 'signet',
       operatorUrl: aspOrigin,
       amountSats: 2500,
+      autoFeeSats: pendingLnSend.fee,
       alias: lightning.signed.profile.alias,
       displayAlias: lightning.signed.profile.alias,
       address: lightning.invoice,
       proofSource: 'signed_profile',
       proofSubject: lightning.signed.profile.identity_pubkey,
       receiverPin: lightning.receiver,
+      ...overrides,
     }),
   })
 
+  const signetOnchainHandoff = () =>
+    onchainHandoff({
+      alias: lightning.signed.profile.alias,
+      amountSats: 2500,
+      network: 'signet',
+      address: SIGNET_ADDR,
+      expiresOffsetSec: 300,
+    })
+
   beforeEach(() => {
-    prepareMock.mockReset().mockResolvedValue(lnHandoff(future()))
+    discoverProfileMock.mockReset().mockResolvedValue(undefined)
+    prepareMock.mockReset()
     brantaVerifyMock.mockClear()
     collaborativeExitMock.mockClear()
+    consoleErrorMock.mockClear()
   })
 
-  it('requests a single pinned invoice, negotiates its exact native quote and waits for confirmation', async () => {
-    const send = vi.fn(async () => settledHandle({ railId: lnQuote().railId, txid: 'ln-txid' }))
-    const quote = vi.fn(async () => ({ ...lnQuote(), send }))
-    const form = renderStatefulSendForm({ ...lnOperator, quote })
-    await applyLightning()
-    expect(prepareMock).toHaveBeenCalledTimes(1)
-    expect(prepareMock).toHaveBeenCalledWith(
-      expect.objectContaining({ rail: 'lightning', requestInvoice: true, receiverPin: lightning.receiver }),
-    )
-    expect(form.getSendInfo()).toMatchObject({
-      invoice: lightning.invoice,
-      satoshis: 2500,
-      satspath: { rail: 'lightning' },
+  it('concurrently compares on-chain, Lightning, and Arkade, picks lowest-fee mainnet Arkade using wallet operator, and waits for explicit sign', async () => {
+    discoverProfileMock.mockResolvedValueOnce(lightningProfile())
+
+    const arkPending = deferred<unknown>()
+    const lnPending = deferred<unknown>()
+    const onchainPending = deferred<unknown>()
+    mockPrepareByRail({
+      ark: () => arkPending.promise,
+      lightning: () => lnPending.promise,
+      onchain: () => onchainPending.promise,
     })
-    expect(form.getSendInfo().lnUrl).toBeUndefined()
-    expect(screen.getByRole('spinbutton')).toHaveAttribute('readonly')
-    expect(quote).not.toHaveBeenCalled()
-    click('Continue')
-    await waitFor(() => expect(form.getSendInfo().pendingLnSend).toBeDefined())
-    expect(form.options).toHaveBeenCalledWith({ raw: lightning.invoice })
-    expect(quote).toHaveBeenCalledTimes(1)
-    expect(brantaVerifyMock).not.toHaveBeenCalled()
+
+    const send = vi.fn(async () => 'mainnet-ark-txid')
+    const form = renderStatefulSendForm({
+      ...mainnetArkOperator,
+      ownAddress: mainnetOwnAddress,
+      outputFee: 500,
+      send,
+      initialSendInfo: { invoice: lightning.invoice },
+    })
+
+    await openSettledSatspathSheet()
+    expectNoManualRailOrKeyFields()
+    expect(getSheet().getByTestId('satspath-network')).toHaveTextContent('mainnet (bitcoin)')
+    expect(getSheet().getByTestId('satspath-lightning-notice')).toBeInTheDocument()
+    fillAlias('alice@example.com')
+    fillAmount('21000')
+    expect(prepareMock).not.toHaveBeenCalled()
+    expect(discoverProfileMock).not.toHaveBeenCalled()
+
+    fireEvent.click(getResolveButton())
+
+    await waitFor(() => {
+      const rails = prepareMock.mock.calls.map(([req]) => req.rail)
+      expect(rails).toContain('ark')
+      expect(rails).toContain('lightning')
+      expect(rails).toContain('onchain')
+    })
+    // All three rails are in-flight concurrently before any resolves.
+    expect(screen.queryByTestId('satspath-verified-review')).not.toBeInTheDocument()
+    expect(prepareMock).toHaveBeenCalledWith({
+      rail: 'ark',
+      network: 'mainnet',
+      alias: 'alice@example.com',
+      amountSats: 21_000,
+      aspOrigin,
+      operatorPin,
+    })
+
+    await act(async () => {
+      arkPending.resolve(mainnetArkHandoff(future()))
+      onchainPending.resolve(
+        onchainHandoff({
+          alias: 'alice@example.com',
+          amountSats: 21_000,
+          network: 'bitcoin',
+          address: MAINNET_ADDR,
+        }),
+      )
+      lnPending.reject(new Error('no mainnet ln route'))
+      await flushMicrotasks()
+    })
+
+    expect(await screen.findByTestId('satspath-verified-address')).toHaveTextContent(mainnetArkDestination)
+    expect(screen.getByTestId('satspath-verified-fee')).toHaveTextContent('0 sats')
+    expect(screen.getByTestId('satspath-compared-rails')).toHaveTextContent('Arkade')
+    expect(screen.getByTestId('satspath-compared-rails')).toHaveTextContent('On-chain')
+
+    fireEvent.click(getApplyButton())
+    await waitFor(() => expect(form.getSendInfo().satspath?.network).toBe('bitcoin'))
     const imported = form.getSendInfo()
+    expect(imported.arkAddress).toBe(mainnetArkDestination)
+    expect(imported.address).toBeUndefined()
+    expect(imported.invoice).toBeUndefined()
+    expect(imported.pendingLnSend).toBeUndefined()
+    expect(imported.satoshis).toBe(21_000)
+    expect(imported.satspath?.autoFeeSats).toBe(0)
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled()
     form.unmount()
-    renderSendDetails(imported, lnOperator)
-    expect(await screen.findByTestId('satspath-details-evidence')).toHaveTextContent(lightning.receiver)
+
+    renderSendDetails(imported, {
+      ...mainnetArkOperator,
+      wallet: form.svcWallet,
+    })
+    await expectAutoEvidence('Arkade', 'alice@example.com', [operatorPin])
     expect(send).not.toHaveBeenCalled()
     click('Tap to Sign')
-    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(send).toHaveBeenCalledWith({ address: mainnetArkDestination, amount: 21_000 }))
+    expect(send).toHaveBeenCalledTimes(1)
     expect(collaborativeExitMock).not.toHaveBeenCalled()
   })
 
-  it('discards an in-flight Lightning response on switching to Arkade', async () => {
-    const pending = deferred<unknown>()
-    prepareMock.mockReturnValueOnce(pending.promise)
+  it('picks Lightning when lowest fee, quotes RFQ before apply, and carries the exact quote through approval with no second request', async () => {
+    discoverProfileMock.mockResolvedValueOnce(lightningProfile())
+    mockPrepareByRail({
+      lightning: () => lnHandoff(future()),
+      onchain: () => signetOnchainHandoff(),
+    })
+
+    const send = vi.fn(async () => settledHandle({ railId: lnQuote().railId, txid: 'ln-txid' }))
+    const issuedQuote: RouteQuote = { ...lnQuote(), send }
+    const quote = vi.fn(async () => issuedQuote)
+    const form = renderStatefulSendForm({ ...lnOperator, outputFee: 500, quote })
+
+    await openSettledSatspathSheet()
+    expectNoManualRailOrKeyFields()
+    expect(getSheet().getByTestId('satspath-lightning-notice')).toBeInTheDocument()
+    fillAlias(lightning.signed.profile.alias)
+    fillAmount('2500')
+    expect(prepareMock).not.toHaveBeenCalled()
+    expect(discoverProfileMock).not.toHaveBeenCalled()
+    expect(quote).not.toHaveBeenCalled()
+
+    fireEvent.click(getResolveButton())
+
+    expect(await screen.findByTestId('satspath-verified-address')).toHaveTextContent(lightning.invoice)
+    expect(screen.getByTestId('satspath-verified-fee')).toHaveTextContent('8 sats')
+    expect(screen.getByTestId('satspath-compared-rails')).toHaveTextContent('Lightning')
+    expect(screen.getByTestId('satspath-compared-rails')).toHaveTextContent('On-chain')
+    expect(prepareMock.mock.calls.filter(([req]) => req.rail === 'lightning')).toHaveLength(1)
+    expect(prepareMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        rail: 'lightning',
+        requestInvoice: true,
+        identityPin: lightning.signed.profile.identity_pubkey,
+        receiverPin: lightning.receiver,
+      }),
+    )
+    // Exact Lightning RFQ is quoted before applying to SendForm, and never auto-sent.
+    expect(quote).toHaveBeenCalledTimes(1)
+    expect(send).not.toHaveBeenCalled()
+
+    fireEvent.click(getApplyButton())
+    await waitFor(() => expect(form.getSendInfo().satspath?.rail).toBe('lightning'))
+    expect(form.getSendInfo()).toMatchObject({
+      invoice: lightning.invoice,
+      satoshis: 2500,
+      satspath: { rail: 'lightning', autoFeeSats: 8 },
+    })
+    expect(form.getSendInfo().pendingLnSend).toBe(issuedQuote)
+    expect(form.getSendInfo().lnUrl).toBeUndefined()
+    expect(screen.getByRole('spinbutton')).toHaveAttribute('readonly')
+
+    click('Continue')
+    await waitFor(() => expect(form.navigate).toHaveBeenCalledWith(Pages.SendDetails))
+    // No second invoice request or RFQ negotiation on Continue.
+    expect(prepareMock.mock.calls.filter(([req]) => req.rail === 'lightning')).toHaveLength(1)
+    expect(quote).toHaveBeenCalledTimes(1)
+    expect(brantaVerifyMock).not.toHaveBeenCalled()
+
+    const imported = form.getSendInfo()
+    form.unmount()
+    renderSendDetails(imported, { ...lnOperator, wallet: form.svcWallet })
+    await expectAutoEvidence('Lightning', lightning.signed.profile.alias, [
+      lightning.receiver,
+      lightning.signed.profile.identity_pubkey,
+    ])
+    expect(send).not.toHaveBeenCalled()
+    click('Tap to Sign')
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    expect(quote).toHaveBeenCalledTimes(1)
+    expect(collaborativeExitMock).not.toHaveBeenCalled()
+  })
+
+  it('selects on-chain when its real router quote has a lower fee than Lightning', async () => {
+    discoverProfileMock.mockResolvedValueOnce(lightningProfile())
+    mockPrepareByRail({
+      lightning: () => lnHandoff(future()),
+      onchain: () => signetOnchainHandoff(),
+    })
+
+    const expensiveLnQuote = vi.fn(async () => ({ ...lnQuote(), fee: 400, total: 2900 }))
+    const form = renderStatefulSendForm({ ...lnOperator, outputFee: 120, quote: expensiveLnQuote })
+
+    await openSettledSatspathSheet()
+    fillAlias(lightning.signed.profile.alias)
+    fillAmount('2500')
+    fireEvent.click(getResolveButton())
+
+    expect(await screen.findByTestId('satspath-verified-address')).toHaveTextContent(SIGNET_ADDR)
+    expect(screen.getByTestId('satspath-verified-fee')).toHaveTextContent('120 sats')
+    expect(expensiveLnQuote).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(getApplyButton())
+    await waitFor(() => expect(form.getSendInfo().satspath?.rail).toBe('onchain'))
+    expect(form.getSendInfo().address).toBe(SIGNET_ADDR)
+    expect(form.getSendInfo().pendingLnSend).toBeUndefined()
+    expect(form.getSendInfo().satspath?.autoFeeSats).toBe(120)
+  })
+
+  it('never requests a Lightning invoice when off-chain sends are disabled or requestInvoice consent is false', async () => {
+    discoverProfileMock.mockResolvedValue(lightningProfile())
+    mockPrepareByRail({
+      lightning: () => lnHandoff(future()),
+      onchain: () => signetOnchainHandoff(),
+    })
+
+    const quote = vi.fn(async () => lnQuote())
+    const form = renderStatefulSendForm({ ...lnOperator, offchainAllowed: false, outputFee: 200, quote })
+
+    await openSettledSatspathSheet()
+    expect(getSheet().queryByTestId('satspath-lightning-notice')).not.toBeInTheDocument()
+    expect(getResolveButton()).toHaveTextContent(/find lowest-fee route/i)
+    fillAlias(lightning.signed.profile.alias)
+    fillAmount('2500')
+    fireEvent.click(getResolveButton())
+
+    expect(await screen.findByTestId('satspath-verified-address')).toHaveTextContent(SIGNET_ADDR)
+    expect(prepareMock.mock.calls.some(([req]) => req.rail === 'lightning')).toBe(false)
+    expect(discoverProfileMock).not.toHaveBeenCalled()
+    expect(quote).not.toHaveBeenCalled()
+    form.unmount()
+
+    const directResult = await selectSatspathRoute({
+      alias: lightning.signed.profile.alias,
+      amountSatsText: '2500',
+      walletNetwork: 'signet',
+      operatorUrl: aspOrigin,
+      operatorSigner: operatorPin,
+      onchainAllowed: false,
+      offchainAllowed: true,
+      requestInvoice: false,
+      availableBalance: 100_000,
+      ownArkAddress: ownAddress,
+      wallet: makeMockWallet(ownAddress),
+      getRouter: makeMockRouter(buildDefaultRouterOptions(200, quote)),
+      isCurrent: () => true,
+    })
+    expect(directResult.ok).toBe(false)
+    expect(prepareMock.mock.calls.some(([req]) => req.rail === 'lightning')).toBe(false)
+    expect(discoverProfileMock).not.toHaveBeenCalled()
+    expect(quote).not.toHaveBeenCalled()
+  })
+
+  it('discards an in-flight auto Lightning discovery when editing alias', async () => {
+    const profilePending = deferred<{ identityPin: string; receiverPin?: string; expiresAt: number } | undefined>()
+    discoverProfileMock.mockReturnValueOnce(profilePending.promise)
+    const onchainPending = deferred<unknown>()
+    mockPrepareByRail({
+      onchain: () => onchainPending.promise,
+      lightning: () => lnHandoff(future()),
+    })
+
     renderStatefulSendForm(lnOperator)
-    fillLightning()
-    click('Request & verify invoice')
-    await waitFor(() => expect(prepareMock).toHaveBeenCalledTimes(1))
-    pick('Arkade')
-    await act(async () => pending.resolve(lnHandoff(future())))
+    await openSettledSatspathSheet()
+    fillAlias(lightning.signed.profile.alias)
+    fillAmount('2500')
+    fireEvent.click(getResolveButton())
+
+    await waitFor(() => expect(discoverProfileMock).toHaveBeenCalledTimes(1))
+    fillAlias('other@example.com')
+
+    await act(async () => {
+      profilePending.resolve(lightningProfile())
+      onchainPending.resolve(signetOnchainHandoff())
+      await flushMicrotasks()
+    })
+
     expect(screen.queryByTestId('satspath-verified-review')).not.toBeInTheDocument()
-    expect(screen.queryByLabelText('Receiver public key')).not.toBeInTheDocument()
-    expect(screen.getByLabelText('Operator public key')).toHaveValue('')
-  })
-
-  it('does not attach a stale RFQ after clearing the verified recipient', async () => {
-    const pending = deferred<RouteQuote>()
-    const quote = vi.fn(() => pending.promise)
-    const form = renderStatefulSendForm({ ...lnOperator, quote })
-    await applyLightning()
-    click('Continue')
-    await waitFor(() => expect(quote).toHaveBeenCalledTimes(1))
-    click('Remove verification')
-    await act(async () => pending.resolve(lnQuote()))
-    expect(form.getSendInfo().pendingLnSend).toBeUndefined()
-    expect(form.getSendInfo().satspath).toBeUndefined()
-    expect(form.getSendInfo().invoice).toBeUndefined()
-  })
-
-  it('retries a failed quote for the same verified invoice without a second invoice request', async () => {
-    const quote = vi.fn(async () => lnQuote()).mockRejectedValueOnce(new Error('RFQ failed'))
-    const form = renderStatefulSendForm({ ...lnOperator, quote })
-    await applyLightning()
-    click('Continue')
-    expect(await screen.findByText(/quote expired or changed/i)).toBeInTheDocument()
-    expect(form.getSendInfo().pendingLnSend).toBeUndefined()
-    expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled()
-    click('Continue')
-    await waitFor(() => expect(form.getSendInfo().pendingLnSend).toBeDefined())
-    expect(form.getSendInfo().invoice).toBe(lightning.invoice)
-    expect(prepareMock).toHaveBeenCalledTimes(1)
-    expect(quote).toHaveBeenCalledTimes(2)
-    expect(screen.queryByText(/quote expired or changed/i)).not.toBeInTheDocument()
+    expect(prepareMock.mock.calls.some(([req]) => req.rail === 'lightning')).toBe(false)
   })
 
   it('rejects an expired or different quote before invoking payment', async () => {
@@ -1109,6 +1824,50 @@ describe('SatsPath off-chain payment flow', () => {
     expect(send).not.toHaveBeenCalled()
   })
 
+  it('refuses a Lightning quote whose meta.expiresAt expires just before signing', async () => {
+    vi.useFakeTimers()
+    let expiringView: ReturnType<typeof renderSendDetails> | undefined
+    try {
+      const send = vi.fn()
+      const now = Math.floor(Date.now() / 1000)
+      const quote: RouteQuote = {
+        ...lnQuote(),
+        meta: { ...lnQuote().meta, expiresAt: now + 10 },
+        send,
+      }
+      expiringView = renderSendDetails(lightningPayment(quote, { expiresAt: now + 10 }), lnOperator)
+      await act(async () => {
+        await flushMicrotasks()
+      })
+      expect(screen.getByRole('button', { name: 'Tap to Sign' })).toBeEnabled()
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(11_000)
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'Tap to Sign' }))
+      expect(send).not.toHaveBeenCalled()
+      expect(screen.getByRole('button', { name: 'Tap to Sign' })).toBeDisabled()
+      expect(screen.getByText(/expired/i)).toBeInTheDocument()
+    } finally {
+      expiringView?.unmount()
+      vi.useRealTimers()
+    }
+
+    const sendMutated = vi.fn()
+    const deadline = futureSec(60)
+    const mutatedQuote: RouteQuote = {
+      ...lnQuote(),
+      meta: { ...lnQuote().meta, expiresAt: deadline },
+      send: sendMutated,
+    }
+    renderSendDetails(lightningPayment(mutatedQuote, { expiresAt: deadline }), lnOperator)
+    await screen.findByTestId('satspath-details-evidence')
+    mutatedQuote.meta = { ...mutatedQuote.meta, expiresAt: Math.floor(Date.now() / 1000) - 1 }
+    click('Tap to Sign')
+    expect(sendMutated).not.toHaveBeenCalled()
+    expect(await screen.findByText(/quote expired or changed/i)).toBeInTheDocument()
+  })
+
   it('denies a changed quote at signing even without a rerender', async () => {
     const send = vi.fn()
     const quote = { ...lnQuote(), send }
@@ -1121,75 +1880,25 @@ describe('SatsPath off-chain payment flow', () => {
     expect(await screen.findByText(/quote expired or changed/i)).toBeInTheDocument()
   })
 
-  it('completes the verified mainnet Arkade flow with explicit confirmation and exact sats', async () => {
-    prepareMock.mockResolvedValue(mainnetArkHandoff(future()))
-    const form = renderStatefulSendForm({
-      ...mainnetArkOperator,
-      ownAddress: mainnetOwnAddress,
-      initialSendInfo: { invoice: lightning.invoice },
-    })
-    click('Pay with SatsPath')
-    pick('Arkade')
-    expect(screen.getByTestId('satspath-network')).toHaveTextContent('mainnet (bitcoin)')
-    input('Payment alias', 'alice@example.com')
-    input('Amount (sats)', '21000')
-    input('Operator public key', operatorPin)
-    expect(prepareMock).not.toHaveBeenCalled()
-    click('Resolve & verify')
-    expect(await screen.findByTestId('satspath-verified-address')).toHaveTextContent(mainnetArkDestination)
-    expect(prepareMock).toHaveBeenCalledWith({
-      rail: 'ark',
-      network: 'mainnet',
-      alias: 'alice@example.com',
-      amountSats: 21000,
-      aspOrigin,
-      operatorPin,
-    })
-    click('Use verified address')
-    await waitFor(() => expect(form.getSendInfo().satspath?.network).toBe('bitcoin'))
-    const imported = form.getSendInfo()
-    expect(imported.arkAddress).toBe(mainnetArkDestination)
-    expect(imported.address).toBeUndefined()
-    expect(imported.invoice).toBeUndefined()
-    expect(imported.pendingLnSend).toBeUndefined()
-    expect(imported.satoshis).toBe(21000)
-    expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled()
-    form.unmount()
-
-    const send = vi.fn(async () => 'mainnet-ark-txid')
-    renderSendDetails(imported, {
-      ...mainnetArkOperator,
-      wallet: { getAddress: async () => mainnetOwnAddress, send },
-    })
-    expect(await screen.findByTestId('satspath-details-evidence')).toHaveTextContent(operatorPin)
-    expect(send).not.toHaveBeenCalled()
-    click('Tap to Sign')
-    await waitFor(() => expect(send).toHaveBeenCalledWith({ address: mainnetArkDestination, amount: 21000 }))
-    expect(send).toHaveBeenCalledTimes(1)
-    expect(collaborativeExitMock).not.toHaveBeenCalled()
-  })
-
-  it('keeps mainnet Arkade unavailable for non-HTTPS or unpinned operators without downgrading', () => {
+  it('keeps mutinynet Arkade unavailable for non-HTTPS or unpinned operators without downgrading', () => {
     const httpView = renderStatefulSendForm({
-      ...mainnetArkOperator,
+      ...arkOperator,
       operatorUrl: 'http://operator.example',
-      ownAddress: mainnetOwnAddress,
+      ownAddress,
     })
-    click('Pay with SatsPath')
-    pick('Arkade')
-    expect(screen.getByRole('alert')).toHaveTextContent(/public HTTPS origin/i)
-    expect(screen.getByRole('button', { name: 'Resolve & verify' })).toBeDisabled()
+    openSatspathSheet()
+    expect(getSheet().getByRole('alert')).toHaveTextContent(/public HTTPS origin/i)
+    expect(getResolveButton()).toBeDisabled()
     httpView.unmount()
 
     renderStatefulSendForm({
-      ...mainnetArkOperator,
+      ...arkOperator,
       signerPubkey: '',
-      ownAddress: mainnetOwnAddress,
+      ownAddress,
     })
-    click('Pay with SatsPath')
-    pick('Arkade')
-    expect(screen.getByRole('alert')).toHaveTextContent(/match the connected Arkade operator/i)
-    expect(screen.getByRole('button', { name: 'Resolve & verify' })).toBeDisabled()
+    openSatspathSheet()
+    expect(getSheet().getByRole('alert')).toHaveTextContent(/match the connected Arkade operator/i)
+    expect(getResolveButton()).toBeDisabled()
     expect(prepareMock).not.toHaveBeenCalled()
   })
 
@@ -1199,29 +1908,29 @@ describe('SatsPath off-chain payment flow', () => {
       operator: mainnetArkOperator,
       handoff: () => mainnetArkHandoff(future()),
       wrongOwnAddress: ownAddress,
-      expectedAddress: mainnetArkDestination,
+      expectedSheetError: /Could not resolve and verify this alias/i,
     },
     {
       label: 'mutinynet rejects ark1 own address',
       operator: arkOperator,
       handoff: () => arkHandoff(future()),
       wrongOwnAddress: mainnetOwnAddress,
-      expectedAddress: arkDestination,
+      expectedSheetError: /public key must match the connected Arkade operator/i,
     },
-  ])('refuses import and continue when $label', async ({ operator, handoff, wrongOwnAddress, expectedAddress }) => {
-    prepareMock.mockResolvedValue(handoff())
+  ])('refuses import and continue when $label', async ({ operator, handoff, wrongOwnAddress, expectedSheetError }) => {
+    mockPrepareByRail({ ark: () => handoff() })
     const importForm = renderStatefulSendForm({ ...operator, ownAddress: wrongOwnAddress })
-    click('Pay with SatsPath')
-    pick('Arkade')
-    input('Payment alias', 'alice@example.com')
-    input('Amount (sats)', '21000')
-    input('Operator public key', operatorPin)
-    click('Resolve & verify')
-    expect(await screen.findByTestId('satspath-verified-address')).toHaveTextContent(expectedAddress)
-    click('Use verified address')
-    expect(await screen.findByText(/public key must match the connected Arkade operator/i)).toBeInTheDocument()
+    await openSettledSatspathSheet()
+    fillAlias('alice@example.com')
+    fillAmount('21000')
+    fireEvent.click(getResolveButton())
+    expect(await getSheet().findByRole('alert')).toHaveTextContent(expectedSheetError)
+    expect(prepareMock.mock.calls.some(([req]) => req.rail === 'ark')).toBe(false)
+    expect(screen.queryByTestId('satspath-verified-review')).not.toBeInTheDocument()
     expect(importForm.getSendInfo().satspath).toBeUndefined()
-    expect(importForm.getSendInfo().arkAddress).not.toBe(expectedAddress)
+    expect(importForm.getSendInfo().arkAddress).toBeFalsy()
+    expect(importForm.getSendInfo().address).toBeFalsy()
+    expect(importForm.getSendInfo().invoice).toBeFalsy()
     importForm.unmount()
 
     const prefilled = operator.network === 'bitcoin' ? mainnetArkPayment() : arkPayment()
@@ -1335,17 +2044,31 @@ describe('SatsPath off-chain payment flow', () => {
     expect(send).not.toHaveBeenCalled()
   })
 
-  it('imports the bound Ark address only and sends the exact sats once after approval', async () => {
-    prepareMock.mockResolvedValue(arkHandoff(future()))
-    const form = renderStatefulSendForm({ ...arkOperator, ownAddress, initialSendInfo: { invoice: lightning.invoice } })
-    click('Pay with SatsPath')
-    pick('Arkade')
-    input('Payment alias', 'alice@example.com')
-    input('Amount (sats)', '21000')
-    input('Operator public key', operatorPin)
-    click('Resolve & verify')
+  it('imports the bound mutinynet Ark address automatically via wallet operator and sends exact sats once after approval', async () => {
+    mockPrepareByRail({ ark: () => arkHandoff(future()) })
+    const send = vi.fn(async () => 'ark-txid')
+    const form = renderStatefulSendForm({
+      ...arkOperator,
+      ownAddress,
+      send,
+      initialSendInfo: { invoice: lightning.invoice },
+    })
+    await openSettledSatspathSheet()
+    expectNoManualRailOrKeyFields()
+    expect(getSheet().queryByTestId('satspath-lightning-notice')).not.toBeInTheDocument()
+    fillAlias('alice@example.com')
+    fillAmount('21000')
+    fireEvent.click(getResolveButton())
     await screen.findByTestId('satspath-verified-review')
-    click('Use verified address')
+    expect(prepareMock).toHaveBeenCalledWith({
+      rail: 'ark',
+      network: 'mutinynet',
+      alias: 'alice@example.com',
+      amountSats: 21_000,
+      aspOrigin,
+      operatorPin,
+    })
+    fireEvent.click(getApplyButton())
     await waitFor(() => expect(form.getSendInfo().satspath?.rail).toBe('ark'))
     const imported = form.getSendInfo()
     expect(imported.arkAddress).toBe(arkDestination)
@@ -1354,14 +2077,70 @@ describe('SatsPath off-chain payment flow', () => {
     expect(imported.pendingLnSend).toBeUndefined()
     expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled()
     form.unmount()
-    const send = vi.fn(async () => 'ark-txid')
-    renderSendDetails(imported, { ...arkOperator, wallet: { getAddress: async () => ownAddress, send } })
-    expect(await screen.findByTestId('satspath-details-evidence')).toHaveTextContent(operatorPin)
+
+    renderSendDetails(imported, { ...arkOperator, wallet: form.svcWallet })
+    await expectAutoEvidence('Arkade', 'alice@example.com', [operatorPin])
     expect(send).not.toHaveBeenCalled()
     click('Tap to Sign')
-    await waitFor(() => expect(send).toHaveBeenCalledWith({ address: arkDestination, amount: 21000 }))
+    await waitFor(() => expect(send).toHaveBeenCalledWith({ address: arkDestination, amount: 21_000 }))
     expect(send).toHaveBeenCalledTimes(1)
     expect(collaborativeExitMock).not.toHaveBeenCalled()
+  })
+
+  it('consumes an approved auto binding once and blocks re-signing on a fresh Details mount', async () => {
+    mockPrepareByRail({ ark: () => arkHandoff(future()) })
+    const send = vi.fn(async () => 'ark-once-txid')
+    const form = renderStatefulSendForm({ ...arkOperator, ownAddress, send })
+    await openSettledSatspathSheet()
+    fillAlias('alice@example.com')
+    fillAmount('21000')
+    fireEvent.click(getResolveButton())
+    await screen.findByTestId('satspath-verified-review')
+    fireEvent.click(getApplyButton())
+    await waitFor(() => expect(form.getSendInfo().satspath?.rail).toBe('ark'))
+    const imported = form.getSendInfo()
+    expect(imported.satspath?.autoWalletSession).toBeDefined()
+    form.unmount()
+
+    const firstDetails = renderSendDetails(imported, { ...arkOperator, wallet: form.svcWallet })
+    await expectAutoEvidence('Arkade', 'alice@example.com', [operatorPin])
+    click('Tap to Sign')
+    await waitFor(() => expect(send).toHaveBeenCalledWith({ address: arkDestination, amount: 21_000 }))
+    await waitFor(() => expect(firstDetails.replace).toHaveBeenCalledWith(Pages.SendSuccess, Pages.Wallet))
+    expect(send).toHaveBeenCalledTimes(1)
+    firstDetails.unmount()
+
+    const secondDetails = renderSendDetails(imported, { ...arkOperator, wallet: form.svcWallet })
+    expect(await screen.findByTestId('error-message')).toHaveTextContent(/could not verify|expired|changed/i)
+    expect(screen.getByRole('button', { name: 'Tap to Sign' })).toBeDisabled()
+    expect(secondDetails.replace).not.toHaveBeenCalled()
+    expect(send).toHaveBeenCalledTimes(1)
+  })
+
+  it('blocks signing when the wallet instance is replaced after auto verification', async () => {
+    mockPrepareByRail({ ark: () => arkHandoff(future()) })
+    const originalSend = vi.fn(async () => 'original-ark-txid')
+    const form = renderStatefulSendForm({ ...arkOperator, ownAddress, send: originalSend })
+    await openSettledSatspathSheet()
+    fillAlias('alice@example.com')
+    fillAmount('21000')
+    fireEvent.click(getResolveButton())
+    await screen.findByTestId('satspath-verified-review')
+    fireEvent.click(getApplyButton())
+    await waitFor(() => expect(form.getSendInfo().satspath?.rail).toBe('ark'))
+    const imported = form.getSendInfo()
+    expect(imported.satspath?.autoWalletSession).toBeDefined()
+    form.unmount()
+
+    const replacedSend = vi.fn(async () => 'replaced-ark-txid')
+    renderSendDetails(imported, {
+      ...arkOperator,
+      wallet: { ...mockSvcWallet, getAddress: async () => ownAddress, send: replacedSend },
+    })
+    expect(await screen.findByText(/could not verify/i)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Tap to Sign' })).toBeDisabled()
+    expect(originalSend).not.toHaveBeenCalled()
+    expect(replacedSend).not.toHaveBeenCalled()
   })
 
   it('rejects a changed wallet operator after approval and before sending', async () => {

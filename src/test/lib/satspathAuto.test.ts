@@ -1,0 +1,1013 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { IWallet, PaymentOption, PaymentRail, PaymentRouter, RouteQuote } from '@arkade-os/sdk'
+import type { PrepareRequest } from '@satspath/wasm/wallet'
+
+const { discoverProfileMock, chooseLowestFeePreviewSpy, arkRailMock } = vi.hoisted(() => ({
+  discoverProfileMock: vi.fn(),
+  chooseLowestFeePreviewSpy: vi.fn(),
+  arkRailMock: { override: undefined as (() => PaymentRail) | undefined },
+}))
+
+vi.mock('../../lib/satspathProfile', () => ({
+  discoverSatspathProfile: discoverProfileMock,
+}))
+
+vi.mock('@satspath/wasm/wallet', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@satspath/wasm/wallet')>()
+  return {
+    ...actual,
+    chooseLowestFeePreview: (...args: Parameters<typeof actual.chooseLowestFeePreview>) => {
+      chooseLowestFeePreviewSpy(...args)
+      return actual.chooseLowestFeePreview(...args)
+    },
+  }
+})
+
+vi.mock('@arkade-os/sdk', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@arkade-os/sdk')>()
+  return {
+    ...actual,
+    arkRail: () => (arkRailMock.override ? arkRailMock.override() : actual.arkRail()),
+  }
+})
+
+import { selectSatspathRoute, type SatspathAutoInput } from '../../lib/satspathAuto'
+import { SATSPATH_MAX_SATS, type SatspathAdapterLike } from '../../lib/satspath'
+import {
+  ASSET_RAIL,
+  LIGHTNING_RAIL,
+  ONCHAIN_SWAP_RAIL,
+  PRICING_BUDGET_MS,
+  WALLET_EXIT_RAIL,
+} from '../../lib/sendRouter'
+import lightning from '../fixtures/sdk-signed-lightning.json'
+import {
+  arkDestination,
+  arkHandoff,
+  aspOrigin,
+  lnHandoff,
+  lnQuote,
+  mainnetArkDestination,
+  mainnetArkHandoff,
+  operatorPin,
+} from '../fixtures/satspath'
+
+const NOW = 1_750_000_000
+const MAINNET_ADDR = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq'
+const TESTNET_ADDR = 'tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx'
+const REGTEST_ADDR = 'bcrt1qv9zftxjdep9x3sq85aguvd3d4n7dj4ytnf4ez7'
+const REGTEST_OTHER = 'bcrt1pq6gt72nxevsxk5fwl3h2sx56jeah6qfzh98mksxyakkg5l0q65gsa27khh'
+const PIN_A = '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798'
+const PIN_B = '03c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5'
+const LN_ALIAS = lightning.signed.profile.alias
+const LN_DNS_NAME = 'verified-lightning.user._bitcoin-payment.example.com'
+
+const neverSend = async (): Promise<never> => {
+  throw new Error('Unexpected payment attempt')
+}
+
+const makeWallet = (): { wallet: IWallet; sendSpy: ReturnType<typeof vi.fn> } => {
+  const sendSpy = vi.fn(neverSend)
+  return { wallet: { send: sendSpy } as unknown as IWallet, sendSpy }
+}
+
+const makeQuote = (overrides: Partial<RouteQuote> = {}): RouteQuote => ({
+  railId: WALLET_EXIT_RAIL,
+  amount: 2500,
+  fee: 500,
+  total: 3000,
+  send: vi.fn(neverSend),
+  ...overrides,
+})
+
+const makeRouter = (
+  optionsHandler: (req: { raw: string; amount?: number }) => Promise<PaymentOption[]>,
+): PaymentRouter =>
+  ({
+    options: vi.fn(optionsHandler),
+  }) as unknown as PaymentRouter
+
+const optionFor = (railId: string, quote: () => Promise<RouteQuote>): PaymentOption => ({
+  railId,
+  quote: vi.fn(quote),
+})
+
+const signetOnchainHandoff = (expiry = NOW + 300) => ({
+  alias: LN_ALIAS,
+  rail: 'onchain',
+  amount_sats: 2500,
+  network: 'signet',
+  payment_uri: `bitcoin:${TESTNET_ADDR}?amount=0.00002500`,
+  proof: { source: 'dnssec', dns_name: LN_DNS_NAME, expires_at: expiry },
+})
+
+const signetOnchainProfileHandoff = (expiry: number | null = null, identityPubkey = PIN_A) => ({
+  alias: LN_ALIAS,
+  rail: 'onchain',
+  amount_sats: 2500,
+  network: 'signet',
+  payment_uri: `bitcoin:${TESTNET_ADDR}?amount=0.00002500`,
+  proof: { source: 'signed_profile', identity_pubkey: identityPubkey, expires_at: expiry },
+})
+
+const signetArkHandoff = (expiry = NOW + 300) => ({
+  alias: LN_ALIAS,
+  rail: 'ark',
+  amount_sats: 2500,
+  network: 'signet',
+  payment_uri: `bitcoin:?ark=${arkDestination}&amount=0.00002500`,
+  proof: { source: 'dnssec', dns_name: LN_DNS_NAME, expires_at: expiry },
+})
+
+const mainnetOnchainHandoff = (expiry = NOW + 300) => ({
+  alias: 'alice@example.com',
+  rail: 'onchain',
+  amount_sats: 21_000,
+  network: 'bitcoin',
+  payment_uri: `bitcoin:${MAINNET_ADDR}?amount=0.00021000`,
+  proof: { source: 'dnssec', dns_name: 'alice.user._bitcoin-payment.example.com', expires_at: expiry },
+})
+
+const lnProfile = (overrides: Record<string, unknown> = {}) => ({
+  identityPin: lightning.signed.profile.identity_pubkey,
+  receiverPin: lightning.receiver,
+  expiresAt: NOW + 300,
+  ...overrides,
+})
+
+const withProfileAdapter = (profile: Record<string, unknown>, loadAdapter: unknown): Record<string, unknown> => {
+  Object.defineProperty(profile, 'loadAdapter', {
+    value: loadAdapter,
+    enumerable: false,
+    writable: false,
+    configurable: false,
+  })
+  return profile
+}
+
+const makeAdapterLoader = (
+  prepareImpl: (req: PrepareRequest) => Promise<unknown>,
+): { loadAdapter: () => Promise<SatspathAdapterLike>; prepare: ReturnType<typeof vi.fn> } => {
+  const prepare = vi.fn(prepareImpl)
+  return {
+    prepare,
+    loadAdapter: vi.fn(async () => ({ prepare })),
+  }
+}
+
+const baseInput = (overrides: Partial<SatspathAutoInput> = {}): SatspathAutoInput => {
+  const { wallet } = makeWallet()
+  return {
+    alias: LN_ALIAS,
+    amountSatsText: '2500',
+    walletNetwork: 'signet',
+    operatorUrl: aspOrigin,
+    operatorSigner: operatorPin,
+    onchainAllowed: true,
+    offchainAllowed: true,
+    requestInvoice: true,
+    availableBalance: 100_000,
+    ownArkAddress: arkDestination,
+    wallet,
+    getRouter: async () => makeRouter(async () => []),
+    isCurrent: () => true,
+    ...overrides,
+  }
+}
+
+describe('selectSatspathRoute', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(NOW * 1000)
+    discoverProfileMock.mockReset()
+    chooseLowestFeePreviewSpy.mockReset()
+    arkRailMock.override = undefined
+  })
+
+  afterEach(() => {
+    arkRailMock.override = undefined
+    vi.useRealTimers()
+  })
+
+  it('competes Ark, Lightning, and On-chain via real chooseLowestFeePreview with exact msat fees', async () => {
+    discoverProfileMock.mockResolvedValue(lnProfile())
+    const { wallet, sendSpy } = makeWallet()
+    const lnRouteQuote = { ...lnQuote(), send: vi.fn(neverSend) }
+    const onchainSwapQuote = makeQuote({ railId: ONCHAIN_SWAP_RAIL, fee: 400, total: 2900 })
+    const onchainExitQuote = makeQuote({ railId: WALLET_EXIT_RAIL, fee: 500, total: 3000 })
+    const router = makeRouter(async (req) => {
+      if (req.raw === lightning.invoice) return [optionFor(LIGHTNING_RAIL, async () => lnRouteQuote)]
+      if (req.raw === TESTNET_ADDR) {
+        return [
+          optionFor(ONCHAIN_SWAP_RAIL, async () => onchainSwapQuote),
+          optionFor(WALLET_EXIT_RAIL, async () => onchainExitQuote),
+        ]
+      }
+      return []
+    })
+    const { loadAdapter, prepare } = makeAdapterLoader(async (req) => {
+      if (req.rail === 'ark') return signetArkHandoff(NOW + 300)
+      if (req.rail === 'lightning') return lnHandoff(NOW + 300)
+      return signetOnchainHandoff(NOW + 300)
+    })
+
+    const result = await selectSatspathRoute(
+      baseInput({
+        alias: `  ₿${LN_ALIAS.toUpperCase()}.  `,
+        amountSatsText: ' 02500 ',
+        wallet,
+        getRouter: async () => router,
+        loadAdapter,
+      }),
+    )
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.verification).toMatchObject({
+      rail: 'ark',
+      alias: LN_ALIAS,
+      address: arkDestination,
+      amountSats: 2500,
+      network: 'signet',
+      proofSource: 'dnssec',
+      operatorPin,
+      autoFeeSats: 0,
+      expiresAt: NOW + 60,
+    })
+    expect(result.verification.autoOnchainRailId).toBeUndefined()
+    expect(result.pendingLnSend).toBeUndefined()
+    expect(result.comparedRails).toEqual(['ark', 'lightning', 'onchain'])
+    expect(discoverProfileMock).toHaveBeenCalledTimes(1)
+    expect(discoverProfileMock).toHaveBeenCalledWith(LN_ALIAS, 2500, expect.any(Function))
+    expect(prepare).toHaveBeenCalledWith(expect.objectContaining({ rail: 'ark', alias: LN_ALIAS, amountSats: 2500 }))
+    expect(chooseLowestFeePreviewSpy).toHaveBeenCalledWith({
+      amountSats: 2500,
+      recipient: LN_ALIAS,
+      network: 'signet',
+      nowSec: NOW,
+      quotes: [
+        {
+          rail: 'ark',
+          network: 'signet',
+          recipient: LN_ALIAS,
+          amountSats: 2500,
+          senderSupported: true,
+          recipientSupported: true,
+          ownershipCurrent: true,
+          expiresAt: NOW + 60,
+          feeMsat: 0,
+        },
+        {
+          rail: 'lightning',
+          network: 'signet',
+          recipient: LN_ALIAS,
+          amountSats: 2500,
+          senderSupported: true,
+          recipientSupported: true,
+          ownershipCurrent: true,
+          expiresAt: NOW + 60,
+          feeMsat: 8_000,
+        },
+        {
+          rail: 'onchain',
+          network: 'signet',
+          recipient: LN_ALIAS,
+          amountSats: 2500,
+          senderSupported: true,
+          recipientSupported: true,
+          ownershipCurrent: true,
+          expiresAt: NOW + 60,
+          feeMsat: 400_000,
+        },
+      ],
+    })
+    expect(sendSpy).not.toHaveBeenCalled()
+    expect(lnRouteQuote.send).not.toHaveBeenCalled()
+    expect(onchainSwapQuote.send).not.toHaveBeenCalled()
+    expect(onchainExitQuote.send).not.toHaveBeenCalled()
+  })
+
+  it('picks Lightning via lnSendRequest, clips to quote.validUntil, and preserves exact pendingLnSend object', async () => {
+    discoverProfileMock.mockResolvedValue(lnProfile({ expiresAt: NOW + 300 }))
+    const exactLnQuote = { ...lnQuote(), validUntil: NOW + 25, send: vi.fn(neverSend) }
+    const router = makeRouter(async (req) => {
+      if (req.raw === lightning.invoice) {
+        expect(req).toEqual({ raw: lightning.invoice })
+        return [optionFor(LIGHTNING_RAIL, async () => exactLnQuote)]
+      }
+      if (req.raw === TESTNET_ADDR) {
+        return [
+          optionFor(ONCHAIN_SWAP_RAIL, async () => makeQuote({ railId: ONCHAIN_SWAP_RAIL, fee: 300, total: 2800 })),
+          optionFor(WALLET_EXIT_RAIL, async () => makeQuote({ railId: WALLET_EXIT_RAIL, fee: 500, total: 3000 })),
+        ]
+      }
+      return []
+    })
+    const { loadAdapter } = makeAdapterLoader(async (req) => {
+      if (req.rail === 'ark') throw new Error('ark unavailable')
+      if (req.rail === 'lightning') return lnHandoff(NOW + 300)
+      return signetOnchainHandoff(NOW + 300)
+    })
+
+    const result = await selectSatspathRoute(baseInput({ getRouter: async () => router, loadAdapter }))
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.verification).toMatchObject({
+      rail: 'lightning',
+      address: lightning.invoice,
+      amountSats: 2500,
+      autoFeeSats: 8,
+      expiresAt: NOW + 25,
+      receiverPin: lightning.receiver,
+      proofSource: 'signed_profile',
+      proofSubject: lightning.signed.profile.identity_pubkey,
+    })
+    expect(result.verification.autoOnchainRailId).toBeUndefined()
+    expect(result.pendingLnSend).toBe(exactLnQuote)
+    expect(result.comparedRails).toEqual(['lightning', 'onchain'])
+    expect(exactLnQuote.send).not.toHaveBeenCalled()
+  })
+
+  it('evaluates both on-chain rails and picks cheapest valid rather than first', async () => {
+    const { loadAdapter } = makeAdapterLoader(async () => signetOnchainHandoff(NOW + 300))
+
+    // First option (swap) is more expensive than second option (exit).
+    const exitCheaper = makeRouter(async () => [
+      optionFor(ASSET_RAIL, async () => makeQuote({ railId: ASSET_RAIL, fee: 1, total: 2501 })),
+      optionFor(ONCHAIN_SWAP_RAIL, async () => makeQuote({ railId: ONCHAIN_SWAP_RAIL, fee: 700, total: 3200 })),
+      optionFor(WALLET_EXIT_RAIL, async () => makeQuote({ railId: WALLET_EXIT_RAIL, fee: 400, total: 2900 })),
+    ])
+    const res1 = await selectSatspathRoute(
+      baseInput({ offchainAllowed: false, requestInvoice: false, getRouter: async () => exitCheaper, loadAdapter }),
+    )
+    expect(res1.ok).toBe(true)
+    if (res1.ok) {
+      expect(res1.verification.autoFeeSats).toBe(400)
+      expect(res1.verification.autoOnchainRailId).toBe(WALLET_EXIT_RAIL)
+    }
+
+    // First option (swap) is cheaper than second option (exit).
+    const swapCheaper = makeRouter(async () => [
+      optionFor(WALLET_EXIT_RAIL, async () => makeQuote({ railId: WALLET_EXIT_RAIL, fee: 500, total: 3000 })),
+      optionFor(ONCHAIN_SWAP_RAIL, async () => makeQuote({ railId: ONCHAIN_SWAP_RAIL, fee: 250, total: 2750 })),
+    ])
+    const res2 = await selectSatspathRoute(
+      baseInput({ offchainAllowed: false, requestInvoice: false, getRouter: async () => swapCheaper, loadAdapter }),
+    )
+    expect(res2.ok).toBe(true)
+    if (res2.ok) {
+      expect(res2.verification.autoFeeSats).toBe(250)
+      expect(res2.verification.autoOnchainRailId).toBe(ONCHAIN_SWAP_RAIL)
+    }
+
+    // First option (swap) quotes short amount, spoofed railId, or throws; exit wins.
+    for (const badSwapOption of [
+      optionFor(ONCHAIN_SWAP_RAIL, async () =>
+        makeQuote({ railId: ONCHAIN_SWAP_RAIL, amount: 2499, fee: 10, total: 2509 }),
+      ),
+      optionFor(ONCHAIN_SWAP_RAIL, async () => makeQuote({ railId: WALLET_EXIT_RAIL, fee: 10, total: 2510 })),
+      optionFor(ONCHAIN_SWAP_RAIL, async () => Promise.reject(new Error('solver offline'))),
+    ]) {
+      const router = makeRouter(async () => [
+        badSwapOption,
+        optionFor(WALLET_EXIT_RAIL, async () => makeQuote({ railId: WALLET_EXIT_RAIL, fee: 450, total: 2950 })),
+      ])
+      const res = await selectSatspathRoute(
+        baseInput({ offchainAllowed: false, requestInvoice: false, getRouter: async () => router, loadAdapter }),
+      )
+      expect(res.ok).toBe(true)
+      if (res.ok) expect(res.verification.autoFeeSats).toBe(450)
+    }
+  })
+
+  it('maps bitcoin to mainnet for adapter and selector while returning bitcoin verification', async () => {
+    const { loadAdapter, prepare } = makeAdapterLoader(async (req) => {
+      if (req.rail === 'ark') return mainnetArkHandoff(NOW + 300)
+      return mainnetOnchainHandoff(NOW + 300)
+    })
+    const router = makeRouter(async () => [
+      optionFor(WALLET_EXIT_RAIL, async () =>
+        makeQuote({ railId: WALLET_EXIT_RAIL, amount: 21_000, fee: 600, total: 21_600 }),
+      ),
+    ])
+
+    const result = await selectSatspathRoute(
+      baseInput({
+        alias: 'alice@example.com',
+        amountSatsText: '21000',
+        walletNetwork: 'bitcoin',
+        ownArkAddress: mainnetArkDestination,
+        requestInvoice: false,
+        getRouter: async () => router,
+        loadAdapter,
+      }),
+    )
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.verification.rail).toBe('ark')
+    expect(result.verification.network).toBe('bitcoin')
+    expect(result.verification.address).toBe(mainnetArkDestination)
+    expect(prepare).toHaveBeenCalledWith(expect.objectContaining({ rail: 'ark', network: 'mainnet' }))
+    expect(prepare).toHaveBeenCalledWith(expect.objectContaining({ rail: 'onchain', network: 'mainnet' }))
+    expect(chooseLowestFeePreviewSpy).toHaveBeenCalledWith(expect.objectContaining({ network: 'mainnet' }))
+    expect(discoverProfileMock).not.toHaveBeenCalled()
+  })
+
+  it('falls back to DNSSEC-committed signed profile on on-chain DNS failure and clips null expiry', async () => {
+    discoverProfileMock.mockResolvedValue({ identityPin: PIN_A, expiresAt: NOW + 42 })
+    const { loadAdapter, prepare } = makeAdapterLoader(async (req) => {
+      if (req.rail === 'onchain' && !req.identityPin) throw new Error('dnssec failed')
+      if (req.rail === 'onchain' && req.identityPin === PIN_A) return signetOnchainProfileHandoff(null, PIN_A)
+      throw new Error('unexpected rail')
+    })
+    const router = makeRouter(async () => [
+      optionFor(WALLET_EXIT_RAIL, async () => makeQuote({ railId: WALLET_EXIT_RAIL, fee: 350, total: 2850 })),
+    ])
+
+    const result = await selectSatspathRoute(
+      baseInput({ offchainAllowed: false, requestInvoice: false, getRouter: async () => router, loadAdapter }),
+    )
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.verification).toMatchObject({
+      rail: 'onchain',
+      proofSource: 'signed_profile',
+      proofSubject: PIN_A,
+      autoFeeSats: 350,
+      expiresAt: NOW + 42,
+    })
+    expect(prepare).toHaveBeenCalledWith(expect.objectContaining({ rail: 'onchain', identityPin: PIN_A }))
+  })
+
+  it('skips signed on-chain fallback when DNSSEC-committed profile is stale', async () => {
+    discoverProfileMock.mockResolvedValue({ identityPin: PIN_A, expiresAt: NOW })
+    const { loadAdapter, prepare } = makeAdapterLoader(async () => {
+      throw new Error('dnssec failed')
+    })
+
+    const result = await selectSatspathRoute(baseInput({ offchainAllowed: false, requestInvoice: false, loadAdapter }))
+
+    expect(result).toEqual({ ok: false, code: 'resolution_failed' })
+    expect(prepare).toHaveBeenCalledTimes(1)
+  })
+
+  it('skips profile discovery when requestInvoice is false and DNSSEC succeeds', async () => {
+    const { loadAdapter } = makeAdapterLoader(async (req) => {
+      if (req.rail === 'onchain') return signetOnchainHandoff(NOW + 300)
+      throw new Error('ark down')
+    })
+    const router = makeRouter(async () => [
+      optionFor(WALLET_EXIT_RAIL, async () => makeQuote({ railId: WALLET_EXIT_RAIL, fee: 300, total: 2800 })),
+    ])
+
+    const result = await selectSatspathRoute(
+      baseInput({ requestInvoice: false, getRouter: async () => router, loadAdapter }),
+    )
+
+    expect(result.ok).toBe(true)
+    expect(discoverProfileMock).not.toHaveBeenCalled()
+  })
+
+  it('refuses LN invoice requests without consent, network support, offchain permission, or fresh pins', async () => {
+    const { loadAdapter, prepare } = makeAdapterLoader(async (req) => {
+      if (req.rail === 'onchain') {
+        return { ...signetOnchainHandoff(NOW + 300), network: req.network === 'mainnet' ? 'bitcoin' : req.network }
+      }
+      if (req.rail === 'ark') throw new Error('ark down')
+      return lnHandoff(NOW + 300)
+    })
+    const router = makeRouter(async () => [
+      optionFor(WALLET_EXIT_RAIL, async () => makeQuote({ railId: WALLET_EXIT_RAIL, fee: 300, total: 2800 })),
+    ])
+
+    // No invoice consent, offchain disallowed, or testnet (no LN solver discovery).
+    for (const override of [{ requestInvoice: false }, { offchainAllowed: false }, { walletNetwork: 'testnet' }]) {
+      prepare.mockClear()
+      discoverProfileMock.mockClear()
+      const res = await selectSatspathRoute(baseInput({ ...override, getRouter: async () => router, loadAdapter }))
+      expect(res.ok).toBe(true)
+      expect(prepare.mock.calls.some(([req]) => req.rail === 'lightning')).toBe(false)
+      expect(discoverProfileMock).not.toHaveBeenCalled()
+    }
+
+    // Absent, missing receiverPin, stale, or sub-60s DNSSEC commitment expiry.
+    for (const profile of [
+      undefined,
+      { identityPin: lightning.signed.profile.identity_pubkey, expiresAt: NOW + 300 },
+      lnProfile({ expiresAt: NOW }),
+      lnProfile({ expiresAt: NOW + 59 }),
+      lnProfile({ receiverPin: 'not-a-pin' }),
+    ]) {
+      prepare.mockClear()
+      discoverProfileMock.mockResolvedValueOnce(profile)
+      const res = await selectSatspathRoute(baseInput({ getRouter: async () => router, loadAdapter }))
+      expect(res.ok).toBe(true)
+      expect(prepare.mock.calls.some(([req]) => req.rail === 'lightning')).toBe(false)
+    }
+  })
+
+  it('enforces compressed vs x-only operatorSigner, HTTPS origin, ownArkAddress, and zero-fee Ark quotes', async () => {
+    // Compressed signer tries only that exact key.
+    const compressedLoader = makeAdapterLoader(async (req) => {
+      if (req.rail === 'ark') {
+        expect(req.operatorPin).toBe(operatorPin)
+        return signetArkHandoff(NOW + 300)
+      }
+      throw new Error('other down')
+    })
+    const compressedRes = await selectSatspathRoute(
+      baseInput({ onchainAllowed: false, requestInvoice: false, loadAdapter: compressedLoader.loadAdapter }),
+    )
+    expect(compressedRes.ok).toBe(true)
+    expect(compressedLoader.prepare).toHaveBeenCalledTimes(1)
+
+    // X-only signer tries 02 prefix first, then succeeds with 03 prefix under SDK verification.
+    const xOnlyLoader = makeAdapterLoader(async (req) => {
+      if (req.rail === 'ark') {
+        if (req.operatorPin === `02${operatorPin.slice(2)}`) throw new Error('wrong parity')
+        if (req.operatorPin === operatorPin) return signetArkHandoff(NOW + 300)
+      }
+      throw new Error('unexpected')
+    })
+    const xOnlyRes = await selectSatspathRoute(
+      baseInput({
+        operatorSigner: operatorPin.slice(2),
+        onchainAllowed: false,
+        requestInvoice: false,
+        loadAdapter: xOnlyLoader.loadAdapter,
+      }),
+    )
+    expect(xOnlyRes.ok).toBe(true)
+    if (xOnlyRes.ok) expect(xOnlyRes.verification.operatorPin).toBe(operatorPin)
+    expect(xOnlyLoader.prepare.mock.calls.map(([req]) => (req as { operatorPin: string }).operatorPin)).toEqual([
+      `02${operatorPin.slice(2)}`,
+      operatorPin,
+    ])
+
+    // Missing ownArkAddress, wrong-operator ownArkAddress, wrong-network ownArkAddress, HTTP URL.
+    const { loadAdapter, prepare } = makeAdapterLoader(async (req) => {
+      if (req.rail === 'onchain') return signetOnchainHandoff(NOW + 300)
+      return signetArkHandoff(NOW + 300)
+    })
+    const onchainRouter = makeRouter(async () => [
+      optionFor(WALLET_EXIT_RAIL, async () => makeQuote({ railId: WALLET_EXIT_RAIL, fee: 300, total: 2800 })),
+    ])
+    for (const badArkInput of [
+      { ownArkAddress: undefined },
+      { ownArkAddress: mainnetArkDestination },
+      { operatorUrl: 'http://operator.example' },
+      { operatorUrl: `${aspOrigin}/path` },
+      { operatorSigner: PIN_B },
+      { operatorSigner: 'bad-signer' },
+    ]) {
+      prepare.mockClear()
+      const res = await selectSatspathRoute(
+        baseInput({
+          ...badArkInput,
+          requestInvoice: false,
+          getRouter: async () => onchainRouter,
+          loadAdapter,
+        }),
+      )
+      expect(res.ok).toBe(true)
+      if (res.ok) expect(res.verification.rail).toBe('onchain')
+      expect(prepare.mock.calls.some(([req]) => req.rail === 'ark')).toBe(false)
+    }
+
+    // Non-zero Ark fee is rejected (direct transfer supports zero extra fees only).
+    arkRailMock.override = () => ({
+      id: 'ark',
+      match: () => true,
+      available: () => true,
+      quote: async (req) => ({
+        railId: 'ark',
+        amount: req.amount!,
+        fee: 1,
+        total: req.amount! + 1,
+        send: vi.fn(neverSend),
+      }),
+    })
+    const nonZeroRes = await selectSatspathRoute(
+      baseInput({ requestInvoice: false, getRouter: async () => onchainRouter, loadAdapter }),
+    )
+    expect(nonZeroRes.ok).toBe(true)
+    if (nonZeroRes.ok) expect(nonZeroRes.verification.rail).toBe('onchain')
+  })
+
+  it('breaks equal-fee ties deterministically across rails and within on-chain options', async () => {
+    discoverProfileMock.mockResolvedValue(lnProfile())
+    const zeroLnQuote = { ...lnQuote(), fee: 0, total: 2500 }
+    const { loadAdapter } = makeAdapterLoader(async (req) => {
+      if (req.rail === 'ark') {
+        await new Promise((resolve) => setTimeout(resolve, 25))
+        return signetArkHandoff(NOW + 300)
+      }
+      if (req.rail === 'lightning') return lnHandoff(NOW + 300)
+      throw new Error('onchain down')
+    })
+    const router = makeRouter(async () => [optionFor(LIGHTNING_RAIL, async () => zeroLnQuote)])
+
+    const promise = selectSatspathRoute(baseInput({ getRouter: async () => router, loadAdapter }))
+    await vi.advanceTimersByTimeAsync(25)
+    const tieRes = await promise
+    expect(tieRes.ok).toBe(true)
+    if (tieRes.ok) {
+      expect(tieRes.verification.rail).toBe('ark')
+      expect(tieRes.comparedRails).toEqual(['ark', 'lightning'])
+    }
+
+    // Equal on-chain fee prefers longer expiry, then WALLET_EXIT_RAIL over ONCHAIN_SWAP_RAIL.
+    const onchainLoader = makeAdapterLoader(async () => signetOnchainHandoff(NOW + 300))
+    const onchainTieRouter = makeRouter(async () => [
+      optionFor(ONCHAIN_SWAP_RAIL, async () =>
+        makeQuote({ railId: ONCHAIN_SWAP_RAIL, fee: 300, total: 2800, validUntil: NOW + 20 }),
+      ),
+      optionFor(WALLET_EXIT_RAIL, async () =>
+        makeQuote({ railId: WALLET_EXIT_RAIL, fee: 300, total: 2800, validUntil: NOW + 45 }),
+      ),
+    ])
+    const onchainTieRes = await selectSatspathRoute(
+      baseInput({
+        offchainAllowed: false,
+        requestInvoice: false,
+        getRouter: async () => onchainTieRouter,
+        loadAdapter: onchainLoader.loadAdapter,
+      }),
+    )
+    expect(onchainTieRes.ok).toBe(true)
+    if (onchainTieRes.ok) expect(onchainTieRes.verification.expiresAt).toBe(NOW + 45)
+
+    // meta.expiresAt alone and conflicting with validUntil cap expiresAt to the earliest valid value.
+    for (const [quoteMeta, expectedExpiry] of [
+      [{ meta: { expiresAt: NOW + 18 } }, NOW + 18],
+      [{ validUntil: NOW + 45, meta: { expiresAt: NOW + 18 } }, NOW + 18],
+      [{ validUntil: NOW + 15, meta: { expiresAt: NOW + 45 } }, NOW + 15],
+      [{ validUntil: NOW + 120, meta: { expiresAt: NOW + 90 } }, NOW + 60],
+    ] as const) {
+      const router = makeRouter(async () => [
+        optionFor(WALLET_EXIT_RAIL, async () =>
+          makeQuote({ railId: WALLET_EXIT_RAIL, fee: 350, total: 2850, ...quoteMeta }),
+        ),
+      ])
+      const res = await selectSatspathRoute(
+        baseInput({
+          offchainAllowed: false,
+          requestInvoice: false,
+          getRouter: async () => router,
+          loadAdapter: onchainLoader.loadAdapter,
+        }),
+      )
+      expect(res.ok).toBe(true)
+      if (res.ok) expect(res.verification.expiresAt).toBe(expectedExpiry)
+    }
+
+    // Invalid or expired meta.expiresAt is rejected.
+    for (const badMeta of [
+      { expiresAt: NOW },
+      { expiresAt: NOW - 5 },
+      { expiresAt: NOW + 10.5 },
+      { expiresAt: 'invalid' },
+      { expiresAt: null },
+    ]) {
+      const router = makeRouter(async () => [
+        optionFor(WALLET_EXIT_RAIL, async () =>
+          makeQuote({ railId: WALLET_EXIT_RAIL, fee: 350, total: 2850, meta: badMeta }),
+        ),
+      ])
+      const res = await selectSatspathRoute(
+        baseInput({
+          offchainAllowed: false,
+          requestInvoice: false,
+          getRouter: async () => router,
+          loadAdapter: onchainLoader.loadAdapter,
+        }),
+      )
+      expect(res).toEqual({ ok: false, code: 'invalid_quote' })
+    }
+  })
+
+  it('rejects invalid quotes, paymentHash mismatches, and insufficient funds', async () => {
+    discoverProfileMock.mockResolvedValue(lnProfile())
+    const { loadAdapter } = makeAdapterLoader(async (req) => {
+      if (req.rail === 'lightning') return lnHandoff(NOW + 300)
+      throw new Error('other down')
+    })
+
+    // Isolate LN by omitting operatorSigner so Ark is ineligible.
+    for (const badQuote of [
+      { ...lnQuote(), send: vi.fn(neverSend), meta: { paymentHash: 'ff'.repeat(32) } },
+      { ...lnQuote(), send: vi.fn(neverSend), railId: WALLET_EXIT_RAIL },
+      { ...lnQuote(), send: vi.fn(neverSend), total: 2509 },
+      { ...lnQuote(), send: vi.fn(neverSend), fee: -1, total: 2499 },
+      { ...lnQuote(), send: vi.fn(neverSend), fee: 10_000_000_000_000, total: 10_000_000_002_500 },
+      { ...lnQuote(), send: vi.fn(neverSend), fee: Number.MAX_SAFE_INTEGER, total: Number.MAX_SAFE_INTEGER },
+      { ...lnQuote(), send: vi.fn(neverSend), validUntil: NOW },
+      { ...lnQuote(), send: vi.fn(neverSend), meta: { ...lnQuote().meta, expiresAt: NOW } },
+      { ...lnQuote(), send: vi.fn(neverSend), meta: { ...lnQuote().meta, expiresAt: 'bad' } },
+      {
+        ...lnQuote(),
+        send: vi.fn(neverSend),
+        assets: { delivered: { assetId: 'a', amount: 1n }, spent: { assetId: 'b', amount: 1n } },
+      },
+    ]) {
+      const router = makeRouter(async () => [optionFor(LIGHTNING_RAIL, async () => badQuote as unknown as RouteQuote)])
+      const res = await selectSatspathRoute(
+        baseInput({ onchainAllowed: false, operatorSigner: undefined, getRouter: async () => router, loadAdapter }),
+      )
+      expect(res).toEqual({ ok: false, code: 'invalid_quote' })
+    }
+
+    // Balance below amountSats fails early with insufficient_funds and zero calls.
+    const untouchedLoad = vi.fn()
+    const untouchedRouter = vi.fn()
+    expect(
+      await selectSatspathRoute(
+        baseInput({ availableBalance: 2499, getRouter: untouchedRouter, loadAdapter: untouchedLoad }),
+      ),
+    ).toEqual({ ok: false, code: 'insufficient_funds' })
+    expect(untouchedLoad).not.toHaveBeenCalled()
+    expect(untouchedRouter).not.toHaveBeenCalled()
+
+    // Balance fits Ark (2500) but not LN (2508) or On-chain (2900).
+    const multiLoader = makeAdapterLoader(async (req) => {
+      if (req.rail === 'ark') return signetArkHandoff(NOW + 300)
+      if (req.rail === 'lightning') return lnHandoff(NOW + 300)
+      return signetOnchainHandoff(NOW + 300)
+    })
+    const multiRouter = makeRouter(async (req) => {
+      if (req.raw === lightning.invoice) return [optionFor(LIGHTNING_RAIL, async () => lnQuote())]
+      return [optionFor(WALLET_EXIT_RAIL, async () => makeQuote({ fee: 400, total: 2900 }))]
+    })
+    const exactArkRes = await selectSatspathRoute(
+      baseInput({ availableBalance: 2500, getRouter: async () => multiRouter, loadAdapter: multiLoader.loadAdapter }),
+    )
+    expect(exactArkRes.ok).toBe(true)
+    if (exactArkRes.ok) {
+      expect(exactArkRes.verification.rail).toBe('ark')
+      expect(exactArkRes.comparedRails).toEqual(['ark'])
+    }
+
+    // insufficient_funds is prioritized over unrelated unavailable errors (Ark and on-chain down).
+    const unaffordableRes = await selectSatspathRoute(
+      baseInput({ availableBalance: 2505, getRouter: async () => multiRouter, loadAdapter }),
+    )
+    expect(unaffordableRes).toEqual({ ok: false, code: 'insufficient_funds' })
+  })
+
+  it('uses fresh completion time in resolveSatspath rather than a pre-await timestamp', async () => {
+    const { loadAdapter } = makeAdapterLoader(async () => {
+      // Proof appears live before await, but expires before prepare resolves.
+      const handoff = signetOnchainHandoff(NOW + 5)
+      vi.setSystemTime((NOW + 10) * 1000)
+      return handoff
+    })
+    const res = await selectSatspathRoute(baseInput({ offchainAllowed: false, requestInvoice: false, loadAdapter }))
+    expect(res).toEqual({ ok: false, code: 'expired_proof' })
+  })
+
+  it('uses DNSSEC-committed profile loadAdapter for signed routes and ordinary loadAdapter for DNS routes', async () => {
+    const pinnedOnchain = makeAdapterLoader(async (req) => {
+      if (req.rail === 'onchain' && req.identityPin === PIN_A) {
+        return {
+          alias: LN_ALIAS,
+          rail: 'onchain',
+          amount_sats: 2500,
+          network: 'regtest',
+          payment_uri: `bitcoin:${REGTEST_ADDR}?amount=0.00002500`,
+          proof: { source: 'signed_profile', identity_pubkey: PIN_A, expires_at: null },
+        }
+      }
+      throw new Error('unexpected pinned call')
+    })
+    const ordinaryOnchain = makeAdapterLoader(async (req) => {
+      if (req.rail === 'onchain' && !req.identityPin) throw new Error('dnssec failed')
+      if (req.rail === 'onchain' && req.identityPin === PIN_A) {
+        // Different valid destination signed with the same key must NOT be used.
+        return {
+          alias: LN_ALIAS,
+          rail: 'onchain',
+          amount_sats: 2500,
+          network: 'regtest',
+          payment_uri: `bitcoin:${REGTEST_OTHER}?amount=0.00002500`,
+          proof: { source: 'signed_profile', identity_pubkey: PIN_A, expires_at: null },
+        }
+      }
+      throw new Error('ark down')
+    })
+    discoverProfileMock.mockResolvedValueOnce(
+      withProfileAdapter({ identityPin: PIN_A, expiresAt: NOW + 120 }, pinnedOnchain.loadAdapter),
+    )
+    const regtestRouter = makeRouter(async (req) => {
+      if (req.raw === REGTEST_ADDR) {
+        return [optionFor(WALLET_EXIT_RAIL, async () => makeQuote({ railId: WALLET_EXIT_RAIL, fee: 320, total: 2820 }))]
+      }
+      return [optionFor(WALLET_EXIT_RAIL, async () => makeQuote({ railId: WALLET_EXIT_RAIL, fee: 1, total: 2501 }))]
+    })
+    const onchainRes = await selectSatspathRoute(
+      baseInput({
+        walletNetwork: 'regtest',
+        offchainAllowed: false,
+        requestInvoice: false,
+        getRouter: async () => regtestRouter,
+        loadAdapter: ordinaryOnchain.loadAdapter,
+      }),
+    )
+    expect(onchainRes.ok).toBe(true)
+    if (onchainRes.ok) {
+      expect(onchainRes.verification).toMatchObject({
+        rail: 'onchain',
+        address: REGTEST_ADDR,
+        proofSource: 'signed_profile',
+        autoFeeSats: 320,
+        autoOnchainRailId: WALLET_EXIT_RAIL,
+        expiresAt: NOW + 60,
+      })
+    }
+    expect(pinnedOnchain.prepare).toHaveBeenCalledTimes(1)
+    expect(ordinaryOnchain.prepare.mock.calls.some(([req]) => req.rail === 'onchain' && Boolean(req.identityPin))).toBe(
+      false,
+    )
+
+    // Lightning uses profile.loadAdapter; direct DNS Ark and DNS on-chain keep input.loadAdapter.
+    const pinnedLn = makeAdapterLoader(async (req) => {
+      if (req.rail === 'lightning') return lnHandoff(NOW + 300)
+      throw new Error('pinned adapter must not handle DNS routes')
+    })
+    const ordinaryMulti = makeAdapterLoader(async (req) => {
+      if (req.rail === 'ark') return signetArkHandoff(NOW + 300)
+      if (req.rail === 'onchain' && !req.identityPin) return signetOnchainHandoff(NOW + 300)
+      throw new Error('ordinary adapter must not handle signed LN route')
+    })
+    discoverProfileMock.mockResolvedValueOnce(withProfileAdapter(lnProfile(), pinnedLn.loadAdapter))
+    const multiRouter = makeRouter(async (req) => {
+      if (req.raw === lightning.invoice) {
+        return [optionFor(LIGHTNING_RAIL, async () => ({ ...lnQuote(), send: vi.fn(neverSend) }))]
+      }
+      return [optionFor(WALLET_EXIT_RAIL, async () => makeQuote({ railId: WALLET_EXIT_RAIL, fee: 400, total: 2900 }))]
+    })
+    const multiRes = await selectSatspathRoute(
+      baseInput({ getRouter: async () => multiRouter, loadAdapter: ordinaryMulti.loadAdapter }),
+    )
+    expect(multiRes.ok).toBe(true)
+    if (multiRes.ok) {
+      expect(multiRes.verification.rail).toBe('ark')
+      expect(multiRes.comparedRails).toEqual(['ark', 'lightning', 'onchain'])
+    }
+    expect(pinnedLn.prepare.mock.calls.map(([req]) => req.rail)).toEqual(['lightning'])
+    expect(ordinaryMulti.prepare.mock.calls.some(([req]) => req.rail === 'ark')).toBe(true)
+    expect(ordinaryMulti.prepare.mock.calls.some(([req]) => req.rail === 'onchain' && !req.identityPin)).toBe(true)
+    expect(ordinaryMulti.prepare.mock.calls.some(([req]) => req.rail === 'lightning')).toBe(false)
+
+    // Non-function loadAdapter on profile fails validation.
+    discoverProfileMock.mockResolvedValueOnce(withProfileAdapter(lnProfile(), 'not-a-function'))
+    const badProfileRes = await selectSatspathRoute(
+      baseInput({ onchainAllowed: false, operatorSigner: undefined, loadAdapter: ordinaryMulti.loadAdapter }),
+    )
+    expect(badProfileRes).toEqual({ ok: false, code: 'resolution_failed' })
+  })
+
+  it('bounds hanging rails independently and stops later requests after cancellation without logging', async () => {
+    const logSpy = vi.spyOn(console, 'log')
+    const warnSpy = vi.spyOn(console, 'warn')
+    const errorSpy = vi.spyOn(console, 'error')
+
+    // Hanging LN discovery and hanging on-chain quote cannot block Ark from winning.
+    let profileIsActive: (() => boolean) | undefined
+    discoverProfileMock.mockImplementation((_alias, _amount, isActive?: () => boolean) => {
+      profileIsActive = isActive
+      return new Promise(() => {})
+    })
+    const { loadAdapter } = makeAdapterLoader(async (req) => {
+      if (req.rail === 'ark') return signetArkHandoff(NOW + 300)
+      if (req.rail === 'onchain') return signetOnchainHandoff(NOW + 300)
+      return lnHandoff(NOW + 300)
+    })
+    const hangingRouter = makeRouter(async () => [optionFor(WALLET_EXIT_RAIL, () => new Promise<RouteQuote>(() => {}))])
+    const pending = selectSatspathRoute(baseInput({ getRouter: async () => hangingRouter, loadAdapter }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(profileIsActive?.()).toBe(true)
+    await vi.advanceTimersByTimeAsync(PRICING_BUDGET_MS)
+    expect(profileIsActive?.()).toBe(false)
+    const result = await pending
+    expect(result.ok).toBe(true)
+    if (result.ok) {
+      expect(result.verification.rail).toBe('ark')
+      expect(result.comparedRails).toEqual(['ark'])
+    }
+
+    // Delayed loadAdapter that resolves after timeout must not invoke prepare().
+    const latePrepare = vi.fn(async () => signetOnchainHandoff(NOW + 300))
+    let resolveLateAdapter: ((adapter: SatspathAdapterLike) => void) | undefined
+    const lateLoadAdapter = () =>
+      new Promise<SatspathAdapterLike>((resolve) => {
+        resolveLateAdapter = resolve
+      })
+    const latePending = selectSatspathRoute(
+      baseInput({ offchainAllowed: false, requestInvoice: false, loadAdapter: lateLoadAdapter }),
+    )
+    await vi.advanceTimersByTimeAsync(PRICING_BUDGET_MS)
+    expect(await latePending).toEqual({ ok: false, code: 'resolution_failed' })
+    resolveLateAdapter?.({ prepare: latePrepare })
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(latePrepare).not.toHaveBeenCalled()
+
+    // Synchronous throw in discoverSatspathProfile is isolated so Ark and on-chain still succeed.
+    discoverProfileMock.mockImplementation(() => {
+      throw new Error('sync discovery boom')
+    })
+    const fastRouter = makeRouter(async () => [
+      optionFor(WALLET_EXIT_RAIL, async () => makeQuote({ railId: WALLET_EXIT_RAIL, fee: 400, total: 2900 })),
+    ])
+    const isolatedRes = await selectSatspathRoute(baseInput({ getRouter: async () => fastRouter, loadAdapter }))
+    expect(isolatedRes.ok).toBe(true)
+    if (isolatedRes.ok) {
+      expect(isolatedRes.verification.rail).toBe('ark')
+      expect(isolatedRes.comparedRails).toEqual(['ark', 'onchain'])
+    }
+
+    // Cancellation during failed DNSSEC prevents profile discovery and getRouter calls.
+    discoverProfileMock.mockClear()
+    let current = true
+    const getRouterSpy = vi.fn(async () => hangingRouter)
+    const cancelLoader = makeAdapterLoader(async () => {
+      current = false
+      throw new Error('dns failed secret-user@example.com')
+    })
+    const cancelledRes = await selectSatspathRoute(
+      baseInput({
+        offchainAllowed: false,
+        requestInvoice: false,
+        isCurrent: () => current,
+        getRouter: getRouterSpy,
+        loadAdapter: cancelLoader.loadAdapter,
+      }),
+    )
+    expect(cancelledRes).toEqual({ ok: false, code: 'resolution_failed' })
+    expect(discoverProfileMock).not.toHaveBeenCalled()
+    expect(getRouterSpy).not.toHaveBeenCalled()
+
+    // Already cancelled at entry makes zero calls.
+    const zeroCalls = vi.fn()
+    expect(
+      await selectSatspathRoute(baseInput({ isCurrent: () => false, getRouter: zeroCalls, loadAdapter: zeroCalls })),
+    ).toEqual({ ok: false, code: 'resolution_failed' })
+    expect(zeroCalls).not.toHaveBeenCalled()
+
+    expect(logSpy).not.toHaveBeenCalled()
+    expect(warnSpy).not.toHaveBeenCalled()
+    expect(errorSpy).not.toHaveBeenCalled()
+  })
+
+  it('rejects invalid inputs, unsupported networks, and supports mutinynet Ark-only auto routing', async () => {
+    const loadSpy = vi.fn()
+    expect(await selectSatspathRoute(baseInput({ alias: 'bad-alias', loadAdapter: loadSpy }))).toEqual({
+      ok: false,
+      code: 'invalid_alias',
+    })
+    for (const badAmount of ['', '0', '-5', '1.5', String(SATSPATH_MAX_SATS + 1)]) {
+      expect(await selectSatspathRoute(baseInput({ amountSatsText: badAmount, loadAdapter: loadSpy }))).toEqual({
+        ok: false,
+        code: 'invalid_amount',
+      })
+    }
+    for (const net of ['testnet4', 'mainnet', undefined]) {
+      expect(await selectSatspathRoute(baseInput({ walletNetwork: net, loadAdapter: loadSpy }))).toEqual({
+        ok: false,
+        code: 'unsupported_network',
+      })
+    }
+    expect(
+      await selectSatspathRoute(baseInput({ onchainAllowed: false, offchainAllowed: false, loadAdapter: loadSpy })),
+    ).toEqual({ ok: false, code: 'onchain_not_allowed' })
+    expect(
+      await selectSatspathRoute(
+        baseInput({ walletNetwork: 'mutinynet', onchainAllowed: true, offchainAllowed: false, loadAdapter: loadSpy }),
+      ),
+    ).toEqual({ ok: false, code: 'offchain_not_allowed' })
+    expect(loadSpy).not.toHaveBeenCalled()
+
+    // Mutinynet runs Ark only (no on-chain or LN discovery).
+    const mutinyLoader = makeAdapterLoader(async () => arkHandoff(NOW + 300))
+    const mutinyRes = await selectSatspathRoute(
+      baseInput({
+        alias: 'alice@example.com',
+        amountSatsText: '21000',
+        walletNetwork: 'mutinynet',
+        ownArkAddress: arkDestination,
+        loadAdapter: mutinyLoader.loadAdapter,
+      }),
+    )
+    expect(mutinyRes.ok).toBe(true)
+    if (mutinyRes.ok) {
+      expect(mutinyRes.verification.rail).toBe('ark')
+      expect(mutinyRes.verification.network).toBe('mutinynet')
+      expect(mutinyRes.comparedRails).toEqual(['ark'])
+    }
+    expect(mutinyLoader.prepare).toHaveBeenCalledTimes(1)
+    expect(discoverProfileMock).not.toHaveBeenCalled()
+  })
+})

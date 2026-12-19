@@ -9,6 +9,8 @@ import {
   PaymentRouter,
   arkRail,
   arkTarget,
+  assertNoAssets,
+  assetsOf,
   btcTarget,
   invoiceTarget,
   makeHandle,
@@ -26,6 +28,9 @@ import {
   ONCHAIN_SWAP_RAIL,
   lightningRail,
   onchainSwapRail,
+  railAvailable,
+  receiverExact,
+  swapHandle,
   type Outcome,
   type SwapRailClient,
 } from '@arkade-os/swap'
@@ -110,6 +115,76 @@ export const assetRail = (deps: { assets: Asset[] }): PaymentRail => ({
   }),
 })
 
+const isPositiveSafeInt = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value > 0
+
+/** Receiver-exact on-chain swap rail for SatsPath against the v2 client.
+ *  `@arkade-os/swap@0.1.26`'s `onchainSwapRail` doubles the claim fee on top of
+ *  `client.quote(..., { amountOn: 'take' })`, which already grosses up and returns net `take`. */
+const satspathOnchainSwapRail = (client: SwapRailClient): PaymentRail => ({
+  id: ONCHAIN_SWAP_RAIL,
+  match: (req) => btcTarget(req.raw) !== undefined,
+  // Check solver availability inside quote() so a slow solver never stalls options() or collaborative exit.
+  available: (req) => assetsOf(req).length === 0 && btcTarget(req.raw) !== undefined && isPositiveSafeInt(req.amount),
+  quote: async (req) => {
+    const address = btcTarget(req.raw)
+    if (address === undefined) {
+      throw new Error(`${ONCHAIN_SWAP_RAIL}: the request carries no bitcoin address`)
+    }
+    assertNoAssets(ONCHAIN_SWAP_RAIL, req)
+    if (!isPositiveSafeInt(req.amount)) {
+      throw new Error(`${ONCHAIN_SWAP_RAIL}: amount must be a positive safe integer`)
+    }
+    const input = { to: address, amount: BigInt(req.amount), amountOn: 'take' as const }
+    if (!(await railAvailable(client, input))) {
+      throw new Error(`${ONCHAIN_SWAP_RAIL}: no solver route available`)
+    }
+    const quote = await client.quote(input)
+    const takeInstrument = quote.route?.take?.instrument
+    if (
+      quote.route?.give?.corridor !== 'arkade' ||
+      quote.route?.take?.corridor !== 'onchain' ||
+      takeInstrument?.kind !== 'address' ||
+      takeInstrument.address !== address ||
+      (takeInstrument.amount !== undefined && takeInstrument.amount !== input.amount)
+    ) {
+      throw new Error(`${ONCHAIN_SWAP_RAIL}: quote destination does not match request`)
+    }
+    if (
+      typeof quote.take?.amount !== 'bigint' ||
+      typeof quote.fee?.amount !== 'bigint' ||
+      typeof quote.give?.amount !== 'bigint'
+    ) {
+      throw new Error(`${ONCHAIN_SWAP_RAIL}: quote amounts are invalid`)
+    }
+    if (quote.take.amount !== input.amount) {
+      throw new Error(`${ONCHAIN_SWAP_RAIL}: quoted net amount does not match request`)
+    }
+    const nowSec = Math.floor(Date.now() / 1000)
+    if (!isPositiveSafeInt(quote.expiresAt) || quote.expiresAt <= nowSec) {
+      throw new Error(`${ONCHAIN_SWAP_RAIL}: quote has expired`)
+    }
+    const amounts = receiverExact(ONCHAIN_SWAP_RAIL, {
+      amount: quote.take.amount,
+      fee: quote.fee.amount,
+      total: quote.give.amount,
+    })
+    return {
+      railId: ONCHAIN_SWAP_RAIL,
+      ...amounts,
+      meta: {
+        quoteId: quote.id,
+        expiresAt: quote.expiresAt,
+        ...(quote.refundLocktime === undefined ? {} : { refundLocktime: quote.refundLocktime }),
+        ...(quote.solver === undefined ? {} : { solver: quote.solver }),
+        ...(quote.lock === undefined ? {} : { paymentHash: quote.lock.hash }),
+        ...(quote.market?.kind === 'card' ? { market: quote.market.key } : {}),
+      },
+      send: () => swapHandle(ONCHAIN_SWAP_RAIL, client, quote),
+    }
+  },
+})
+
 /** Optional per-rail deps: a rail whose deps are absent is not registered,
  *  which is the drop `available()` performs, one step earlier. */
 export interface SendRouterDeps {
@@ -118,6 +193,8 @@ export interface SendRouterDeps {
   client?: SwapRailClient
   /** sat/vB the L1 claim is priced at; it comes out of the recipient's payout. */
   claimFeeRateSatVb?: number
+  /** Use the v2 client's receiver-exact on-chain quote directly for SatsPath. */
+  satspathExact?: boolean
   outputFee?: () => number
   /** The operator's programs, which price each coin the exit spends. */
   intentFee?: () => IntentFeeConfig | undefined
@@ -142,8 +219,12 @@ export const createSendRouter = (deps: SendRouterDeps): PaymentRouter => {
     },
   })
 
-  if (deps.client && deps.claimFeeRateSatVb) {
-    router.use(onchainSwapRail(deps.client, { claimFeeRateSatVb: deps.claimFeeRateSatVb }))
+  if (deps.client) {
+    if (deps.satspathExact) {
+      router.use(satspathOnchainSwapRail(deps.client))
+    } else if (deps.claimFeeRateSatVb) {
+      router.use(onchainSwapRail(deps.client, { claimFeeRateSatVb: deps.claimFeeRateSatVb }))
+    }
   }
   if (deps.outputFee) {
     // Refused at wiring rather than dropped: without them an exit underpays or emits a change arkd refuses.

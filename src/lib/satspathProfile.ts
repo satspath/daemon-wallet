@@ -1,0 +1,559 @@
+import { secp256k1 } from '@noble/curves/secp256k1.js'
+import { sha256 } from '@noble/hashes/sha2.js'
+import { concatBytes } from '@noble/hashes/utils.js'
+import { hex } from '@scure/base'
+import type { PrepareRequest, WalletAdapterSdk } from '@satspath/wasm/wallet'
+import { canonicalizeSatspathAlias, SATSPATH_MAX_SATS, type SatspathAdapterLike } from './satspath'
+import { initSatsPathWasm } from './satspathWasm'
+
+export interface SatspathProfileDiscovery {
+  readonly identityPin: string
+  readonly receiverPin?: string
+  readonly expiresAt: number
+  readonly loadAdapter?: () => Promise<SatspathAdapterLike>
+}
+
+type ProfileSdk = WalletAdapterSdk &
+  Pick<typeof import('@satspath/wasm/signed-profile'), 'verify_signed_profile' | 'canonical_profile_json'>
+
+const MAX_DNSSEC_TTL_SECONDS = 86_400
+const MAX_CLOCK_SKEW_SECONDS = 60
+const MAX_DNS_RESOLUTION_BYTES = 64 * 1024
+const MAX_SIGNED_PROFILE_BYTES = 128 * 1024
+
+const ASCII_NO_WS_CTRL_RE = /^[\x21-\x7e]+$/
+const ALPHANUMERIC_RE = /^[a-zA-Z0-9]+$/
+const URI_PARAM_KEY_RE = /^[a-zA-Z0-9._-]+$/
+const BTC_DECIMAL_RE = /^([0-9]+)(?:\.([0-9]{1,8}))?$/
+const HEX_32_RE = /^[0-9a-f]{64}$/i
+const HEX_64_RE = /^[0-9a-f]{128}$/i
+const COMPRESSED_PUBKEY_RE = /^(02|03)[0-9a-f]{64}$/i
+
+const BIP353_RESOLUTION_KEYS = new Set([
+  'name',
+  'bitcoin_uri',
+  'dnssec_validated',
+  'ttl_seconds',
+  'resolved_at',
+  'warnings',
+])
+const BIP353_NAME_KEYS = new Set(['user', 'domain', 'dns_name', 'display'])
+const ENVELOPE_KEYS = new Set(['profile', 'signature', 'hybrid_signature'])
+const PROFILE_KEYS = new Set([
+  'alias',
+  'identity_pubkey',
+  'methods',
+  'updated_at',
+  'expires_at',
+  'sequence',
+  'preferences',
+  'nonce',
+  'rotation',
+  'method_verifications',
+  'hybrid_pubkey',
+  'pqc_required',
+  'revoked',
+  'recovery_policy',
+  'recovery',
+])
+const LIGHTNING_METHOD_KEYS = new Set(['type', 'label', 'lightning_address', 'lnurl', 'bolt12', 'receiver_pubkey'])
+
+const utf8Encoder = new TextEncoder()
+const ENVELOPE_PREFIX = utf8Encoder.encode('{"profile":')
+const ENVELOPE_MIDDLE = utf8Encoder.encode(',"signature":')
+const ENVELOPE_SUFFIX = utf8Encoder.encode('}')
+
+let sdkPromise: Promise<ProfileSdk> | undefined
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> => {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
+  const proto = Object.getPrototypeOf(value)
+  return proto === Object.prototype || proto === null
+}
+
+const hasOwn = (obj: object, key: string): boolean => Object.prototype.hasOwnProperty.call(obj, key)
+
+const hasOnlyAllowedKeys = (obj: Record<string, unknown>, allowed: ReadonlySet<string>): boolean =>
+  Object.keys(obj).every((key) => allowed.has(key))
+
+const hasExactKeys = (obj: Record<string, unknown>, expected: ReadonlySet<string>): boolean =>
+  Object.keys(obj).length === expected.size && hasOnlyAllowedKeys(obj, expected)
+
+const hasControlChar = (value: string): boolean => {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i)
+    if (code <= 0x1f || code === 0x7f) return true
+  }
+  return false
+}
+
+const isUint8Array = (value: unknown): value is Uint8Array =>
+  value instanceof Uint8Array || Object.prototype.toString.call(value) === '[object Uint8Array]'
+
+const isIntInRange = (value: unknown, min: number, max = Number.MAX_SAFE_INTEGER): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max
+
+const currentUnixSec = (): number => Math.floor(Date.now() / 1000)
+
+const assertUnexpired = (expiresAt: number): void => {
+  const nowSec = currentUnixSec()
+  if (!isIntInRange(nowSec, 1) || nowSec >= expiresAt) {
+    throw new Error('Committed SatsPath profile expired')
+  }
+}
+
+const isValidCompressedPubkey = (value: unknown): value is string => {
+  if (typeof value !== 'string' || !COMPRESSED_PUBKEY_RE.test(value)) return false
+  try {
+    return secp256k1.utils.isValidPublicKey(hex.decode(value), true)
+  } catch {
+    return false
+  }
+}
+
+const constantTimeHexEqual = (a: string, b: string): boolean => {
+  if (a.length !== b.length) return false
+  let diff = 0
+  for (let i = 0; i < a.length; i += 1) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i)
+  }
+  return diff === 0
+}
+
+const parseExactBtcAmountSats = (value: string): number | null => {
+  const match = BTC_DECIMAL_RE.exec(value)
+  if (!match) return null
+  const whole = match[1]
+  const frac = (match[2] ?? '').padEnd(8, '0')
+  try {
+    const sats = BigInt(whole) * 100_000_000n + BigInt(frac)
+    if (sats < 1n || sats > BigInt(SATSPATH_MAX_SATS)) return null
+    return Number(sats)
+  } catch {
+    return null
+  }
+}
+
+const dnsNameMatchesAlias = (dnsName: unknown, user: string, domain: string): boolean => {
+  if (typeof dnsName !== 'string' || !dnsName || !ASCII_NO_WS_CTRL_RE.test(dnsName)) return false
+  const stripped = dnsName.endsWith('.') ? dnsName.slice(0, -1) : dnsName
+  return stripped.toLowerCase() === `${user}.user._bitcoin-payment.${domain}`
+}
+
+const freeQuietly = (resource: unknown): void => {
+  try {
+    if (resource && typeof resource === 'object' && 'free' in resource && typeof resource.free === 'function') {
+      resource.free()
+    }
+  } catch {
+    // Never surface WASM disposal failures or resolver state.
+  }
+}
+
+const loadProfileSdk = async (): Promise<ProfileSdk> => {
+  if (!sdkPromise) {
+    sdkPromise = (async () => {
+      const sdk = await import('@satspath/wasm/signed-profile')
+      await initSatsPathWasm(sdk)
+      if (
+        typeof sdk.Bip353Resolver !== 'function' ||
+        typeof sdk.ChainResolver !== 'function' ||
+        typeof sdk.inspect_wallet_receivers !== 'function' ||
+        typeof sdk.verify_signed_profile !== 'function' ||
+        typeof sdk.canonical_profile_json !== 'function'
+      ) {
+        throw new Error('Missing SatsPath signed-profile exports')
+      }
+      return sdk
+    })().catch((err) => {
+      sdkPromise = undefined
+      throw err
+    })
+  }
+  return sdkPromise
+}
+
+/**
+ * Parses a DNSSEC-validated BIP-353 `bitcoin:` URI strictly and extracts the required
+ * `sp-profile-hash` SHA-256 commitment. Rejects required (`req-*`), duplicate, malformed,
+ * mismatched amount, and non-well-known `sp-profile` parameters.
+ */
+const parseCommittedBitcoinUri = (
+  uri: string,
+  expectedAmountSats: number,
+  user: string,
+  domain: string,
+): string | null => {
+  if (typeof uri !== 'string' || !uri || !ASCII_NO_WS_CTRL_RE.test(uri)) return null
+  if (uri.includes('#')) return null
+  if (uri.slice(0, 8).toLowerCase() !== 'bitcoin:') return null
+
+  const body = uri.slice(8)
+  if (body.startsWith('//')) return null
+
+  const queryIndex = body.indexOf('?')
+  if (queryIndex === -1 || queryIndex !== body.lastIndexOf('?')) return null
+
+  const address = body.slice(0, queryIndex)
+  const query = body.slice(queryIndex + 1)
+  if ((address !== '' && !ALPHANUMERIC_RE.test(address)) || !query) return null
+
+  const allowedProfileUrls = new Set([
+    `https://${domain}/.well-known/satspath/${user}`,
+    `https://${domain}/.well-known/satspath/${user}.json`,
+  ])
+
+  const seenKeys = new Set<string>()
+  let profileHash: string | null = null
+
+  for (const part of query.split('&')) {
+    if (!part) return null
+    const eq = part.indexOf('=')
+    if (eq <= 0 || eq !== part.lastIndexOf('=')) return null
+
+    const rawKey = part.slice(0, eq)
+    const rawValue = part.slice(eq + 1)
+    if (!URI_PARAM_KEY_RE.test(rawKey) || !rawValue) return null
+
+    const key = rawKey.toLowerCase()
+    if (key.startsWith('req-') || seenKeys.has(key)) return null
+    seenKeys.add(key)
+
+    let decodedValue: string
+    try {
+      decodedValue = decodeURIComponent(rawValue)
+    } catch {
+      return null
+    }
+    if (!decodedValue || hasControlChar(decodedValue)) return null
+
+    if (key === 'amount') {
+      if (rawValue.includes('%') || parseExactBtcAmountSats(rawValue) !== expectedAmountSats) return null
+    } else if (key === 'sp-profile-hash') {
+      if (rawValue.includes('%') || !HEX_32_RE.test(rawValue)) return null
+      profileHash = rawValue.toLowerCase()
+    } else if (key === 'sp-profile') {
+      if (!allowedProfileUrls.has(decodedValue)) return null
+    }
+  }
+
+  return profileHash
+}
+
+const parseDnssecCommitment = (
+  rawDns: unknown,
+  canonicalAlias: string,
+  user: string,
+  domain: string,
+  expectedAmountSats: number,
+  afterDnsSec: number,
+): { readonly profileHash: string; readonly dnsExpiresAt: number } | null => {
+  if (typeof rawDns !== 'string' || !rawDns || rawDns.length > MAX_DNS_RESOLUTION_BYTES) return null
+
+  let resolution: unknown
+  try {
+    resolution = JSON.parse(rawDns)
+  } catch {
+    return null
+  }
+
+  if (!isPlainObject(resolution) || !hasExactKeys(resolution, BIP353_RESOLUTION_KEYS)) return null
+  if (resolution.dnssec_validated !== true) return null
+  if (!Array.isArray(resolution.warnings) || resolution.warnings.length !== 0) return null
+
+  const { name, bitcoin_uri: bitcoinUri, ttl_seconds: ttlSeconds, resolved_at: resolvedAt } = resolution
+  if (!isPlainObject(name) || !hasExactKeys(name, BIP353_NAME_KEYS)) return null
+  if (name.user !== user || name.domain !== domain) return null
+  if (!dnsNameMatchesAlias(name.dns_name, user, domain)) return null
+  if (typeof name.display !== 'string' || canonicalizeSatspathAlias(name.display) !== canonicalAlias) return null
+
+  if (!isIntInRange(resolvedAt, 1, afterDnsSec)) return null
+  if (!isIntInRange(ttlSeconds, 1, MAX_DNSSEC_TTL_SECONDS)) return null
+
+  const dnsExpiresAt = resolvedAt + ttlSeconds
+  if (!Number.isSafeInteger(dnsExpiresAt) || dnsExpiresAt <= afterDnsSec) return null
+
+  if (typeof bitcoinUri !== 'string') return null
+  const profileHash = parseCommittedBitcoinUri(bitcoinUri, expectedAmountSats, user, domain)
+  if (!profileHash) return null
+
+  return { profileHash, dnsExpiresAt }
+}
+
+const matchesProfileCommitment = (
+  canonicalProfileBytes: Uint8Array,
+  signature: string,
+  isTwoFieldEnvelope: boolean,
+  expectedHash: string,
+): boolean => {
+  const profileDigest = hex.encode(sha256(canonicalProfileBytes))
+  if (constantTimeHexEqual(profileDigest, expectedHash)) return true
+
+  // Match core bip353.rs: only accept the canonical two-field envelope literal in sorted key order.
+  if (!isTwoFieldEnvelope) return false
+
+  const signatureBytes = utf8Encoder.encode(JSON.stringify(signature))
+  const envelopeBytes = concatBytes(
+    ENVELOPE_PREFIX,
+    canonicalProfileBytes,
+    ENVELOPE_MIDDLE,
+    signatureBytes,
+    ENVELOPE_SUFFIX,
+  )
+  const envelopeDigest = hex.encode(sha256(envelopeBytes))
+  return constantTimeHexEqual(envelopeDigest, expectedHash)
+}
+
+const extractSingleReceiverPin = (methods: readonly unknown[]): string | undefined => {
+  const lnAddressMethods: Record<string, unknown>[] = []
+  for (const method of methods) {
+    if (!isPlainObject(method) || method.type !== 'Lightning') continue
+    if (method.lightning_address !== undefined && method.lightning_address !== null) {
+      lnAddressMethods.push(method)
+    }
+  }
+
+  if (lnAddressMethods.length !== 1) return undefined
+  const method = lnAddressMethods[0]
+  if (!hasOnlyAllowedKeys(method, LIGHTNING_METHOD_KEYS)) return undefined
+  if (typeof method.label !== 'string') return undefined
+  if (method.lnurl !== undefined && method.lnurl !== null) return undefined
+  if (method.bolt12 !== undefined && method.bolt12 !== null) return undefined
+
+  const lnAddress = method.lightning_address
+  if (
+    typeof lnAddress !== 'string' ||
+    lnAddress !== lnAddress.trim() ||
+    lnAddress.startsWith('₿') ||
+    canonicalizeSatspathAlias(lnAddress) === null
+  ) {
+    return undefined
+  }
+
+  if (!isValidCompressedPubkey(method.receiver_pubkey)) return undefined
+  return method.receiver_pubkey.toLowerCase()
+}
+
+const validateSignedProfileFields = (
+  profile: unknown,
+  canonicalAlias: string,
+  nowSec: number,
+): {
+  readonly profile: Record<string, unknown>
+  readonly identityPin: string
+  readonly profileExpiresAt?: number
+} | null => {
+  if (!isPlainObject(profile) || !hasOnlyAllowedKeys(profile, PROFILE_KEYS)) return null
+  if (profile.alias !== canonicalAlias) return null
+  if (!isValidCompressedPubkey(profile.identity_pubkey)) return null
+  if (!Array.isArray(profile.methods)) return null
+  for (const method of profile.methods) {
+    if (!isPlainObject(method) || typeof method.type !== 'string' || typeof method.label !== 'string') return null
+  }
+
+  if (profile.revoked !== undefined && typeof profile.revoked !== 'boolean') return null
+  if (profile.revoked === true) return null
+
+  if (profile.pqc_required !== undefined && typeof profile.pqc_required !== 'boolean') return null
+  if (profile.sequence !== undefined && !isIntInRange(profile.sequence, 0)) return null
+  if (
+    profile.preferences !== undefined &&
+    (!Array.isArray(profile.preferences) || !profile.preferences.every((item) => typeof item === 'string'))
+  ) {
+    return null
+  }
+  if (profile.nonce !== undefined && typeof profile.nonce !== 'string') return null
+  if (profile.method_verifications !== undefined && !Array.isArray(profile.method_verifications)) return null
+
+  const updatedAt = profile.updated_at
+  if (!isIntInRange(updatedAt, 1, nowSec + MAX_CLOCK_SKEW_SECONDS)) return null
+
+  let profileExpiresAt: number | undefined
+  if (profile.expires_at !== undefined) {
+    if (!isIntInRange(profile.expires_at, updatedAt) || profile.expires_at <= nowSec) return null
+    profileExpiresAt = profile.expires_at
+  }
+
+  return {
+    profile,
+    identityPin: profile.identity_pubkey.toLowerCase(),
+    profileExpiresAt,
+  }
+}
+
+const createPinnedAdapterLoader = (
+  sdk: ProfileSdk,
+  rawSigned: string,
+  expiresAt: number,
+): (() => Promise<SatspathAdapterLike>) => {
+  // Subclass only for this loader so the shared SDK module and global state stay untouched.
+  class PinnedChainResolver extends sdk.ChainResolver {
+    constructor() {
+      assertUnexpired(expiresAt)
+      super()
+      let registry: unknown
+      try {
+        registry = this.local_registry
+        if (
+          !registry ||
+          typeof registry !== 'object' ||
+          !('add_profile' in registry) ||
+          typeof registry.add_profile !== 'function'
+        ) {
+          throw new Error('Unavailable local registry')
+        }
+        registry.add_profile(rawSigned)
+      } catch (err) {
+        freeQuietly(registry)
+        registry = undefined
+        freeQuietly(this)
+        throw err
+      } finally {
+        freeQuietly(registry)
+      }
+    }
+  }
+
+  return async (): Promise<SatspathAdapterLike> => {
+    assertUnexpired(expiresAt)
+    const { createWalletAdapter } = await import('@satspath/wasm/wallet')
+    assertUnexpired(expiresAt)
+    const scopedSdk: WalletAdapterSdk = {
+      inspect_wallet_receivers: sdk.inspect_wallet_receivers,
+      Bip353Resolver: sdk.Bip353Resolver,
+      ChainResolver: PinnedChainResolver,
+    }
+    const adapter = createWalletAdapter(scopedSdk)
+    return Object.freeze({
+      prepare: async (request: PrepareRequest) => {
+        assertUnexpired(expiresAt)
+        return adapter.prepare(request)
+      },
+    })
+  }
+}
+
+const buildDiscoveryResult = (
+  identityPin: string,
+  expiresAt: number,
+  loadAdapter: () => Promise<SatspathAdapterLike>,
+  receiverPin?: string,
+): SatspathProfileDiscovery => {
+  const result: SatspathProfileDiscovery =
+    receiverPin !== undefined ? { identityPin, receiverPin, expiresAt } : { identityPin, expiresAt }
+  // Keep loadAdapter non-enumerable so JSON.stringify, structuredClone, and object spread never emit it as data.
+  Object.defineProperty(result, 'loadAdapter', {
+    value: loadAdapter,
+    enumerable: false,
+    writable: false,
+    configurable: false,
+  })
+  return Object.freeze(result)
+}
+
+/**
+ * Automatically discovers recipient identity and optional Lightning receiver pins
+ * strictly when BIP-353 DNSSEC independently commits via `sp-profile-hash` to a
+ * valid, non-revoked, unexpired SatsPath signed payment profile.
+ *
+ * Returns a non-enumerable `loadAdapter` closure (valid only until `expiresAt`)
+ * that pins the exact committed signed profile into a fresh scoped `ChainResolver`
+ * local registry without mutating the SDK or persisting state.
+ *
+ * Fails closed and returns `undefined` on any missing commitment, mismatch, expiry,
+ * or SDK error. Never performs TOFU, follows arbitrary URLs, or logs inputs.
+ */
+export async function discoverSatspathProfile(
+  alias: string,
+  amountSats: number,
+  isCurrent: () => boolean = () => true,
+): Promise<SatspathProfileDiscovery | undefined> {
+  const canonicalAlias = canonicalizeSatspathAlias(alias)
+  if (!canonicalAlias || !isIntInRange(amountSats, 1, SATSPATH_MAX_SATS)) return undefined
+
+  const at = canonicalAlias.indexOf('@')
+  if (at <= 0) return undefined
+  const user = canonicalAlias.slice(0, at)
+  const domain = canonicalAlias.slice(at + 1)
+
+  try {
+    if (!isCurrent()) return undefined
+    const sdk = await loadProfileSdk()
+    if (!isCurrent()) return undefined
+
+    const beforeDnsSec = currentUnixSec()
+    let rawDns: unknown
+    const bip353Resolver = new sdk.Bip353Resolver()
+    try {
+      rawDns = await bip353Resolver.resolve_alias_async(canonicalAlias)
+    } finally {
+      freeQuietly(bip353Resolver)
+    }
+    if (!isCurrent()) return undefined
+    const afterDnsSec = currentUnixSec()
+    if (!isIntInRange(beforeDnsSec, 1) || !isIntInRange(afterDnsSec, beforeDnsSec)) {
+      return undefined
+    }
+
+    const commitment = parseDnssecCommitment(rawDns, canonicalAlias, user, domain, amountSats, afterDnsSec)
+    if (!commitment) return undefined
+
+    let rawSigned: unknown
+    const chainResolver = new sdk.ChainResolver()
+    try {
+      rawSigned = await chainResolver.resolve_alias(canonicalAlias)
+    } finally {
+      freeQuietly(chainResolver)
+    }
+    if (!isCurrent()) return undefined
+    const afterProfileSec = currentUnixSec()
+    if (!isIntInRange(afterProfileSec, afterDnsSec) || commitment.dnsExpiresAt <= afterProfileSec) {
+      return undefined
+    }
+
+    if (typeof rawSigned !== 'string' || !rawSigned || rawSigned.length > MAX_SIGNED_PROFILE_BYTES) {
+      return undefined
+    }
+    if (sdk.verify_signed_profile(rawSigned) !== true) return undefined
+
+    const envelope: unknown = JSON.parse(rawSigned)
+    if (
+      !isPlainObject(envelope) ||
+      !hasOnlyAllowedKeys(envelope, ENVELOPE_KEYS) ||
+      !hasOwn(envelope, 'profile') ||
+      !hasOwn(envelope, 'signature')
+    ) {
+      return undefined
+    }
+    if (typeof envelope.signature !== 'string' || !HEX_64_RE.test(envelope.signature)) return undefined
+
+    const validated = validateSignedProfileFields(envelope.profile, canonicalAlias, afterProfileSec)
+    if (!validated) return undefined
+
+    const rawCanonical = sdk.canonical_profile_json(JSON.stringify(validated.profile))
+    if (!isUint8Array(rawCanonical) || rawCanonical.byteLength === 0) return undefined
+    const canonicalProfileBytes = new Uint8Array(rawCanonical)
+
+    const isTwoFieldEnvelope = Object.keys(envelope).length === 2
+    if (
+      !matchesProfileCommitment(canonicalProfileBytes, envelope.signature, isTwoFieldEnvelope, commitment.profileHash)
+    ) {
+      return undefined
+    }
+
+    const finalNowSec = currentUnixSec()
+    const expiresAt =
+      validated.profileExpiresAt !== undefined
+        ? Math.min(commitment.dnsExpiresAt, validated.profileExpiresAt)
+        : commitment.dnsExpiresAt
+    if (!isIntInRange(finalNowSec, afterProfileSec) || !Number.isSafeInteger(expiresAt) || expiresAt <= finalNowSec) {
+      return undefined
+    }
+
+    const receiverPin = extractSingleReceiverPin(validated.profile.methods as readonly unknown[])
+    const loadAdapter = createPinnedAdapterLoader(sdk, rawSigned, expiresAt)
+    return buildDiscoveryResult(validated.identityPin, expiresAt, loadAdapter, receiverPin)
+  } catch {
+    return undefined
+  }
+}

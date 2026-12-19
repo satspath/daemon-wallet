@@ -41,6 +41,10 @@ const EXPECTED_WORKER_CSP = "default-src 'none'; script-src 'wasm-unsafe-eval'"
 const EXPECTED_AMOUNT_SATS = 21_000
 // Public secp256k1 generator point G (non-secret); guaranteed valid pin that does not match the fixture.
 const MISMATCHED_IDENTITY_PIN = '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798'
+// Verified public `sdk-signed-lightning.json` SHA-256 digests (canonical profile and canonical signed envelope).
+const LIGHTNING_PROFILE_HASH = '6301f2e2cce0cfacbb53eb7bd22be1eb60c50de551efd51d385e379c6036e9c2'
+const LIGHTNING_ENVELOPE_HASH = 'f978f8ea422020e53613ebae184807961c55fa09599ddae04cdfe6b85020597b'
+const MISMATCHED_PROFILE_HASH = '0'.repeat(64)
 // Public synthetic Arkade mainnet vector (never pay): Mutinynet fixture receiver re-encoded with the `ark` HRP.
 const MAINNET_ARK_DESTINATION =
   'ark1qqcpq7yq3e8hhsx6ml3fud93m7827qggaurtzu3zwsr4a0qs0gf853a2905g6r4ca0xluklz2tc9mj6fx83jt0q9ym6ggt2excluwj3pjf7v5r'
@@ -188,6 +192,9 @@ async function buildSmokeBundle(tempDir) {
   mkdirSync(tempSrcDir, { recursive: true })
 
   const satspathImport = path.relative(tempSrcDir, path.join(REPO_ROOT, 'src/lib/satspath')).replaceAll('\\', '/')
+  const satspathProfileImport = path
+    .relative(tempSrcDir, path.join(REPO_ROOT, 'src/lib/satspathProfile'))
+    .replaceAll('\\', '/')
 
   writeFileSync(
     path.join(tempSrcDir, 'satspath-smoke.html'),
@@ -211,10 +218,85 @@ async function buildSmokeBundle(tempDir) {
     path.join(tempSrcDir, 'main.js'),
     [
       `import { loadSatspathAdapter, resolveSatspath, resolveSatspathOnchain } from ${JSON.stringify(satspathImport)}`,
+      `import { discoverSatspathProfile } from ${JSON.stringify(satspathProfileImport)}`,
+      '',
+      'let retainedLightningDiscovery = null',
+      '',
+      'const projectDiscoveredPins = (value) => {',
+      '  if (value === undefined) return undefined',
+      '  const { identityPin, receiverPin, expiresAt } = value',
+      '  return receiverPin !== undefined ? { identityPin, receiverPin, expiresAt } : { identityPin, expiresAt }',
+      '}',
       '',
       'window.__satspathSmoke = {',
       '  resolveSatspathOnchain,',
       '  resolveSatspath,',
+      '  discoverLightningProfileWithSimulatedDns: async ({ alias, amountSats, profileHash, retain = false }) => {',
+      "    const sdk = await import('@satspath/wasm/signed-profile')",
+      '    const proto = sdk.Bip353Resolver.prototype',
+      '    const originalResolveAliasAsync = proto.resolve_alias_async',
+      "    const hadOwn = Object.prototype.hasOwnProperty.call(proto, 'resolve_alias_async')",
+      '    const observedAliases = []',
+      '    let resolvedAt = 0',
+      '    // Simulated DNSSEC response in test harness only; HTTPS profile fetch and WASM verification are real.',
+      '    proto.resolve_alias_async = async function (requestedAlias) {',
+      '      observedAliases.push(requestedAlias)',
+      '      resolvedAt = Math.floor(Date.now() / 1000)',
+      '      return JSON.stringify({',
+      '        name: {',
+      "          user: 'verified-lightning',",
+      "          domain: 'example.com',",
+      "          display: '₿verified-lightning@example.com',",
+      "          dns_name: 'verified-lightning.user._bitcoin-payment.example.com',",
+      '        },',
+      '        bitcoin_uri:',
+      "          'bitcoin:?sp-profile=https%3A%2F%2Fexample.com%2F.well-known%2Fsatspath%2Fverified-lightning&sp-profile-hash=' +",
+      '          profileHash,',
+      '        dnssec_validated: true,',
+      '        resolved_at: resolvedAt,',
+      '        ttl_seconds: 240,',
+      '        warnings: [],',
+      '      })',
+      '    }',
+      '    if (retain) retainedLightningDiscovery = null',
+      '    let rawDiscovered',
+      '    try {',
+      '      rawDiscovered = await discoverSatspathProfile(alias, amountSats)',
+      '    } finally {',
+      '      if (hadOwn) {',
+      '        proto.resolve_alias_async = originalResolveAliasAsync',
+      '      } else {',
+      '        delete proto.resolve_alias_async',
+      '      }',
+      '    }',
+      "    const hasLoadAdapter = typeof rawDiscovered?.loadAdapter === 'function'",
+      '    if (retain && rawDiscovered !== undefined && hasLoadAdapter) {',
+      '      retainedLightningDiscovery = rawDiscovered',
+      '    }',
+      '    return {',
+      '      discovered: projectDiscoveredPins(rawDiscovered),',
+      '      hasLoadAdapter,',
+      '      observedAliases,',
+      '      resolvedAt,',
+      '      restored: proto.resolve_alias_async === originalResolveAliasAsync,',
+      '    }',
+      '  },',
+      '  resolveRetainedLightning: async (input) => {',
+      '    const discovery = retainedLightningDiscovery',
+      '    retainedLightningDiscovery = null',
+      "    if (!discovery || typeof discovery.loadAdapter !== 'function') {",
+      "      throw new Error('Missing retained Lightning discovery loadAdapter')",
+      '    }',
+      '    return resolveSatspath(',
+      '      {',
+      '        ...input,',
+      '        identityPin: discovery.identityPin,',
+      '        receiverPin: discovery.receiverPin,',
+      '        requestInvoice: true,',
+      '      },',
+      '      discovery.loadAdapter,',
+      '    )',
+      '  },',
       '  verifyArkMainnetWithMockAdapter: async ({ alias, amountSatsText, operatorPin, operatorUrl, handoff, nowSec }) => {',
       '    const requests = []',
       '    const result = await resolveSatspath(',
@@ -390,6 +472,12 @@ async function run() {
   const expectedPin = fixture.profile.identity_pubkey.toLowerCase()
   const expectedAddress = fixture.profile.methods[0].address
   assert.notEqual(expectedPin, MISMATCHED_IDENTITY_PIN, 'Mismatched pin must differ from fixture pin')
+  assert.notEqual(LIGHTNING_PROFILE_HASH, MISMATCHED_PROFILE_HASH, 'Mismatched profile hash must differ from fixture')
+  assert.notEqual(
+    LIGHTNING_ENVELOPE_HASH,
+    MISMATCHED_PROFILE_HASH,
+    'Mismatched profile hash must differ from fixture envelope',
+  )
 
   const headersForPath = parseCloudflareHeaders(readFileSync(HEADERS_FILE, 'utf8'))
   const { docCsp, workerCsp } = assertStrictCspConfig(headersForPath)
@@ -736,13 +824,88 @@ async function run() {
     }
     assert.equal(interceptedProfileUrls.length, before)
     console.log('PASS SatsPath Arkade mainnet: offline bitcoin<->mainnet mapping, ark1 checks, and real SDK invalid-config denial')
-    const ln = await resolve({ ...lnRequest, requestInvoice: true })
+    // DNSSEC lookup is simulated via temporary prototype interception; HTTPS profile fetch and
+    // signature/canonical-hash verification run through the real initialized WASM/SDK.
+    const lnAlias = lightning.signed.profile.alias
+    const lnIdentityPin = lightning.signed.profile.identity_pubkey.toLowerCase()
+    const lnReceiverPin = lightning.receiver.toLowerCase()
+    const discoverProfile = (profileHash, retain = false) =>
+      smokePage.evaluate(
+        (args) => window.__satspathSmoke.discoverLightningProfileWithSimulatedDns(args),
+        { alias: lnAlias, amountSats: 2500, profileHash, retain },
+      )
+    const profileFetchCount = () =>
+      interceptedProfileUrls.filter((u) => u.endsWith('/.well-known/satspath/verified-lightning')).length
+    const lnurlFetchCount = () => interceptedProfileUrls.filter((u) => u.includes('/.well-known/lnurlp/')).length
+    const invoiceFetchCount = () => interceptedProfileUrls.filter((u) => u.includes('/fetch-fixture-invoice')).length
+
+    const profileFetchesBeforeMismatch = profileFetchCount()
+    const mismatchDiscovery = await discoverProfile(MISMATCHED_PROFILE_HASH)
+    assert.equal(mismatchDiscovery.restored, true, 'Bip353Resolver prototype must be restored after mismatch test')
+    assert.deepEqual(mismatchDiscovery.observedAliases, [lnAlias])
+    assert.equal(
+      mismatchDiscovery.discovered,
+      undefined,
+      `Mismatched sp-profile-hash must return no pins, got: ${JSON.stringify(mismatchDiscovery.discovered)}`,
+    )
+    assert.equal(mismatchDiscovery.hasLoadAdapter, false, 'Mismatched sp-profile-hash must not return loadAdapter')
+    assert.equal(
+      profileFetchCount(),
+      profileFetchesBeforeMismatch + 1,
+      'Expected fixture profile fetch before rejecting mismatched sp-profile-hash',
+    )
+    assert.equal(lnurlFetchCount(), 0, 'Discovery mismatch must not fetch LNURL metadata')
+    assert.equal(invoiceFetchCount(), 0, 'Discovery mismatch must not request an invoice')
+
+    // Check envelope digest first, then retain the canonical profile discovery's loadAdapter for the positive invoice.
+    let discoveredFromProfile
+    for (const [label, profileHash, retain] of [
+      ['canonical signed envelope', LIGHTNING_ENVELOPE_HASH, false],
+      ['canonical profile', LIGHTNING_PROFILE_HASH, true],
+    ]) {
+      const fetchesBefore = profileFetchCount()
+      const outcome = await discoverProfile(profileHash, retain)
+      assert.equal(outcome.restored, true, `Bip353Resolver prototype must be restored after ${label} test`)
+      assert.deepEqual(outcome.observedAliases, [lnAlias])
+      assert.equal(profileFetchCount(), fetchesBefore + 1, `Expected fixture profile fetch for ${label} digest`)
+      assert.equal(outcome.hasLoadAdapter, true, `Expected loadAdapter closure for ${label} digest`)
+      assert.deepEqual(
+        outcome.discovered,
+        {
+          identityPin: lnIdentityPin,
+          receiverPin: lnReceiverPin,
+          expiresAt: outcome.resolvedAt + 240,
+        },
+        `Expected real WASM-verified pins for ${label} digest`,
+      )
+      assert.equal(lnurlFetchCount(), 0, `Discovery (${label}) must not fetch LNURL metadata`)
+      assert.equal(invoiceFetchCount(), 0, `Discovery (${label}) must not request an invoice`)
+      if (retain) discoveredFromProfile = outcome.discovered
+    }
+    assert.ok(discoveredFromProfile, 'Missing discovered Lightning pins from canonical profile digest')
+    console.log(
+      'PASS SatsPath Lightning discovery: simulated DNS sp-profile-hash (envelope + profile digests), real WASM verification, mismatch returns no pins or adapter before invoice',
+    )
+
+    const profileFetchesAfterCommittedDiscovery = profileFetchCount()
+    // Reuse the committed discovery's loadAdapter inside the page so ChainResolver reads its seeded local_registry.
+    const ln = await smokePage.evaluate(
+      (req) => window.__satspathSmoke.resolveRetainedLightning(req),
+      lnRequest,
+    )
     assert.equal(ln.ok, true, 'Signet invoice verification failed: ' + ln.code)
     assert.equal(ln.verification.rail, 'lightning')
     assert.equal(ln.verification.network, 'signet')
     assert.equal(ln.verification.amountSats, 2500)
+    assert.equal(ln.verification.proofSubject, discoveredFromProfile.identityPin)
+    assert.equal(ln.verification.receiverPin, discoveredFromProfile.receiverPin)
     assert.ok(ln.verification.address === lightning.invoice, 'The exact BOLT11 must be preserved')
-    assert.equal(interceptedProfileUrls.filter((u) => u.includes('/fetch-fixture-invoice')).length, 1)
+    assert.equal(
+      profileFetchCount(),
+      profileFetchesAfterCommittedDiscovery,
+      'Committed discovery loadAdapter must not re-fetch the signed profile',
+    )
+    assert.equal(invoiceFetchCount(), 1)
     const wrongReceiver = await resolve({
       ...lnRequest,
       receiverPin: lightning.signed.profile.identity_pubkey,

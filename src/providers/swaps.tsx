@@ -145,12 +145,15 @@ interface SwapsContextProps {
   /** The send path's router. Throws `SwapsHeldElsewhere` rather than dropping
    * the solver rails and offboarding through the costlier exit. `swapsOptional`
    * opts out for a caller with no exit rail to fall to (LNURL): a tab not driving
-   * the swap client gets a router without the solver rails instead. */
+   * the swap client gets a router without the solver rails instead. `satspathExact`
+   * skips the L1 `claimFeeRate()` lookup, uses the v2 client's receiver-exact quote
+   * directly when available, and still returns the exit rail if no client is driving. */
   sendRouter: (deps?: {
     outputFee?: () => number
     intentFee?: () => IntentFeeConfig | undefined
     assets?: Asset[]
     swapsOptional?: boolean
+    satspathExact?: boolean
   }) => Promise<PaymentRouter>
   /** Where a driven swap stands, or undefined when it is not monitored. */
   outcomeOf: (id: string) => Outcome | undefined
@@ -1055,15 +1058,27 @@ export const SwapsProvider = ({ children }: { children: ReactNode }) => {
    *  take leg up by it, so a stale one short-pays the recipient. */
   const sendRouter = async ({
     swapsOptional,
+    satspathExact,
     ...deps
   }: {
     outputFee?: () => number
     intentFee?: () => IntentFeeConfig | undefined
     assets?: Asset[]
     swapsOptional?: boolean
+    satspathExact?: boolean
   } = {}): Promise<PaymentRouter> => {
     if (!held.current && granted.current) {
       await Promise.race([granted.current, new Promise((resolve) => setTimeout(resolve, LOCK_GRACE_MS))])
+    }
+    if (satspathExact) {
+      const client = held.current ? await driving().catch(() => undefined) : undefined
+      return createSendRouter({
+        wallet: svcWallet!,
+        client,
+        dust: () => Number(operatorInfo.dust),
+        satspathExact: true,
+        ...deps,
+      })
     }
     // A router cannot cross to the driving tab, so without the client here it is built without it.
     if (swapsOptional && !held.current) return createSendRouter({ wallet: svcWallet!, ...deps })

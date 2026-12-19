@@ -1,0 +1,923 @@
+import { sha256 } from '@noble/hashes/sha2.js'
+import { hex } from '@scure/base'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const {
+  initWasmMock,
+  sdkDefaultMock,
+  inspectWalletReceiversMock,
+  bip353ResolveMock,
+  bip353FreeMock,
+  chainResolveMock,
+  chainFreeMock,
+  chainAddProfileMock,
+  chainRegistryFreeMock,
+  chainLocalRegistryGetterMock,
+  chainPrepareLightningMock,
+  chainPrepareProfileMock,
+  chainState,
+  verifySignedProfileMock,
+  canonicalProfileJsonMock,
+} = vi.hoisted(() => ({
+  initWasmMock: vi.fn(async () => undefined),
+  sdkDefaultMock: vi.fn(async () => undefined),
+  inspectWalletReceiversMock: vi.fn(),
+  bip353ResolveMock: vi.fn(),
+  bip353FreeMock: vi.fn(),
+  chainResolveMock: vi.fn(),
+  chainFreeMock: vi.fn(),
+  chainAddProfileMock: vi.fn(),
+  chainRegistryFreeMock: vi.fn(),
+  chainLocalRegistryGetterMock: vi.fn(),
+  chainPrepareLightningMock: vi.fn(),
+  chainPrepareProfileMock: vi.fn(),
+  chainState: {
+    nextId: 1,
+    instances: [] as { id: number; profiles: Map<string, string>; freed: boolean }[],
+  },
+  verifySignedProfileMock: vi.fn(),
+  canonicalProfileJsonMock: vi.fn(),
+}))
+
+vi.mock('../../lib/satspathWasm', () => ({
+  initSatsPathWasm: initWasmMock,
+}))
+
+vi.mock('@satspath/wasm/signed-profile', () => ({
+  default: sdkDefaultMock,
+  inspect_wallet_receivers: inspectWalletReceiversMock,
+  Bip353Resolver: class {
+    resolve_alias_async(alias: string) {
+      return bip353ResolveMock(alias)
+    }
+    free() {
+      bip353FreeMock()
+    }
+  },
+  ChainResolver: class {
+    readonly id = chainState.nextId++
+    readonly profiles = new Map<string, string>()
+    freed = false
+
+    constructor() {
+      chainState.instances.push(this)
+    }
+
+    get local_registry() {
+      return chainLocalRegistryGetterMock(this)
+    }
+
+    resolve_alias(alias: string) {
+      return chainResolveMock(alias)
+    }
+
+    prepare_lightning_handoff_async(request: Record<string, unknown>, identityPin: string, receiverPin: string) {
+      return chainPrepareLightningMock(request, identityPin, receiverPin, this.profiles)
+    }
+
+    prepare_profile_handoff_async(request: Record<string, unknown>, identityPin: string) {
+      return chainPrepareProfileMock(request, identityPin, this.profiles)
+    }
+
+    free() {
+      this.freed = true
+      chainFreeMock(this.id)
+    }
+  },
+  verify_signed_profile: verifySignedProfileMock,
+  canonical_profile_json: canonicalProfileJsonMock,
+}))
+
+import * as satspathSdk from '@satspath/wasm/signed-profile'
+import { SATSPATH_MAX_SATS } from '../../lib/satspath'
+import { discoverSatspathProfile } from '../../lib/satspathProfile'
+import lightning from '../fixtures/sdk-signed-lightning.json'
+
+const NOW = 1_750_000_000
+const ALIAS = lightning.signed.profile.alias
+const USER = 'verified-lightning'
+const DOMAIN = 'example.com'
+const DNS_NAME = `${USER}.user._bitcoin-payment.${DOMAIN}`
+const AMOUNT_SATS = 2_500
+const IDENTITY_PIN = lightning.signed.profile.identity_pubkey
+const RECEIVER_PIN = lightning.receiver
+const OTHER_PUBKEY = '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798'
+const VALID_SIG = lightning.signed.signature
+const encoder = new TextEncoder()
+
+const canonicalJson = (value: unknown): string => {
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => canonicalJson(item)).join(',')}]`
+  }
+  if (value !== null && typeof value === 'object') {
+    const record = value as Record<string, unknown>
+    const keys = Object.keys(record)
+      .filter((key) => record[key] !== undefined)
+      .sort()
+    return `{${keys.map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`).join(',')}}`
+  }
+  return JSON.stringify(value)
+}
+
+const sha256Hex = (input: string | Uint8Array): string =>
+  hex.encode(sha256(typeof input === 'string' ? encoder.encode(input) : input))
+
+const makeEnvelopeJson = (profile: Record<string, unknown>, signature = VALID_SIG): string =>
+  `{"profile":${canonicalJson(profile)},"signature":${JSON.stringify(signature)}}`
+
+const cloneProfile = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
+  ...(JSON.parse(JSON.stringify(lightning.signed.profile)) as Record<string, unknown>),
+  ...overrides,
+})
+
+const makeDnsJson = (
+  profileHash: string,
+  overrides: Record<string, unknown> = {},
+  nameOverrides: Record<string, unknown> = {},
+): string =>
+  JSON.stringify({
+    name: {
+      user: USER,
+      domain: DOMAIN,
+      dns_name: DNS_NAME,
+      display: `₿${ALIAS}`,
+      ...nameOverrides,
+    },
+    bitcoin_uri:
+      `bitcoin:?amount=0.00002500&sp-profile=https://${DOMAIN}/.well-known/satspath/${USER}.json` +
+      `&sp-profile-hash=${profileHash}`,
+    dnssec_validated: true,
+    ttl_seconds: 300,
+    resolved_at: NOW,
+    warnings: [],
+    ...overrides,
+  })
+
+const setupFixture = (profile: Record<string, unknown> = cloneProfile(), useEnvelopeHash = false) => {
+  const rawSigned = JSON.stringify({ profile, signature: VALID_SIG })
+  const canonicalBytes = encoder.encode(canonicalJson(profile))
+  const hash = sha256Hex(useEnvelopeHash ? makeEnvelopeJson(profile) : canonicalBytes)
+
+  bip353ResolveMock.mockResolvedValue(makeDnsJson(hash))
+  chainResolveMock.mockResolvedValue(rawSigned)
+  verifySignedProfileMock.mockReturnValue(true)
+  canonicalProfileJsonMock.mockImplementation((raw: string) => encoder.encode(canonicalJson(JSON.parse(raw))))
+
+  return { rawSigned, canonicalBytes, hash }
+}
+
+describe('discoverSatspathProfile', () => {
+  let fetchSpy: ReturnType<typeof vi.spyOn>
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(NOW * 1000)
+
+    initWasmMock.mockClear()
+    sdkDefaultMock.mockClear()
+    inspectWalletReceiversMock.mockReset()
+    bip353ResolveMock.mockReset()
+    bip353FreeMock.mockClear()
+    chainResolveMock.mockReset()
+    chainFreeMock.mockClear()
+    chainAddProfileMock.mockReset()
+    chainRegistryFreeMock.mockReset()
+    chainLocalRegistryGetterMock.mockReset()
+    chainPrepareLightningMock.mockReset()
+    chainPrepareProfileMock.mockReset()
+    chainState.nextId = 1
+    chainState.instances = []
+    verifySignedProfileMock.mockReset()
+    canonicalProfileJsonMock.mockReset()
+
+    chainLocalRegistryGetterMock.mockImplementation((resolver: { id: number; profiles: Map<string, string> }) => ({
+      add_profile: (raw: string) => {
+        chainAddProfileMock(raw, resolver.id)
+        const parsed = JSON.parse(raw) as { profile: { alias: string } }
+        resolver.profiles.set(parsed.profile.alias, raw)
+      },
+      free: () => {
+        chainRegistryFreeMock(resolver.id)
+      },
+    }))
+    canonicalProfileJsonMock.mockImplementation((raw: string) => encoder.encode(canonicalJson(JSON.parse(raw))))
+    verifySignedProfileMock.mockReturnValue(true)
+
+    fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      throw new Error('unexpected direct fetch')
+    })
+  })
+
+  afterEach(() => {
+    fetchSpy.mockRestore()
+    vi.useRealTimers()
+  })
+
+  it('returns frozen committed identity and receiver pins for the valid fixture', async () => {
+    const { rawSigned } = setupFixture()
+
+    const result = await discoverSatspathProfile(`₿${ALIAS.toUpperCase()}.`, AMOUNT_SATS)
+
+    expect(result).toEqual({
+      identityPin: IDENTITY_PIN,
+      receiverPin: RECEIVER_PIN,
+      expiresAt: NOW + 300,
+    })
+    expect(Object.isFrozen(result)).toBe(true)
+    expect(initWasmMock).toHaveBeenCalledTimes(1)
+    expect(sdkDefaultMock).not.toHaveBeenCalled()
+    expect(bip353ResolveMock).toHaveBeenCalledWith(ALIAS)
+    expect(chainResolveMock).toHaveBeenCalledWith(ALIAS)
+    expect(verifySignedProfileMock).toHaveBeenCalledWith(rawSigned)
+    expect(bip353FreeMock).toHaveBeenCalledTimes(1)
+    expect(chainFreeMock).toHaveBeenCalledTimes(1)
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
+  it('accepts a canonical two-field envelope digest regardless of input key order or whitespace', async () => {
+    const profile = cloneProfile()
+    const envelopeHash = sha256Hex(makeEnvelopeJson(profile))
+    const reorderedRaw = `{\n  "signature": "${VALID_SIG}",\n  "profile": ${JSON.stringify(profile, null, 2)}\n}`
+
+    bip353ResolveMock.mockResolvedValue(
+      makeDnsJson(envelopeHash, {
+        bitcoin_uri: `bitcoin:?sp-profile-hash=${envelopeHash.toUpperCase()}`,
+      }),
+    )
+    chainResolveMock.mockResolvedValue(reorderedRaw)
+
+    expect(await discoverSatspathProfile(ALIAS, AMOUNT_SATS)).toEqual({
+      identityPin: IDENTITY_PIN,
+      receiverPin: RECEIVER_PIN,
+      expiresAt: NOW + 300,
+    })
+  })
+
+  it('accepts a Node Buffer returned by canonical_profile_json', async () => {
+    const profile = cloneProfile()
+    const canonicalStr = canonicalJson(profile)
+    bip353ResolveMock.mockResolvedValue(makeDnsJson(sha256Hex(canonicalStr)))
+    chainResolveMock.mockResolvedValue(JSON.stringify({ profile, signature: VALID_SIG }))
+    canonicalProfileJsonMock.mockReturnValue(Buffer.from(canonicalStr, 'utf8'))
+
+    expect(await discoverSatspathProfile(ALIAS, AMOUNT_SATS)).toEqual({
+      identityPin: IDENTITY_PIN,
+      receiverPin: RECEIVER_PIN,
+      expiresAt: NOW + 300,
+    })
+  })
+
+  it('caps expiresAt at the earliest of DNSSEC expiry and profile expiry', async () => {
+    const soonerProfile = cloneProfile({ expires_at: NOW + 120 })
+    setupFixture(soonerProfile)
+    expect(await discoverSatspathProfile(ALIAS, AMOUNT_SATS)).toEqual({
+      identityPin: IDENTITY_PIN,
+      receiverPin: RECEIVER_PIN,
+      expiresAt: NOW + 120,
+    })
+
+    const laterProfile = cloneProfile({ expires_at: NOW + 600 })
+    setupFixture(laterProfile)
+    expect(await discoverSatspathProfile(ALIAS, AMOUNT_SATS)).toEqual({
+      identityPin: IDENTITY_PIN,
+      receiverPin: RECEIVER_PIN,
+      expiresAt: NOW + 300,
+    })
+  })
+
+  it('rejects tampered profile bytes, tampered signatures, and invalid SDK verification', async () => {
+    const profile = cloneProfile()
+    const originalHash = sha256Hex(canonicalJson(profile))
+    const tamperedProfile = cloneProfile({ updated_at: 1_700_000_001 })
+
+    // Profile mutated relative to DNSSEC hash even if SDK signature check returns true.
+    bip353ResolveMock.mockResolvedValue(makeDnsJson(originalHash))
+    chainResolveMock.mockResolvedValue(JSON.stringify({ profile: tamperedProfile, signature: VALID_SIG }))
+    verifySignedProfileMock.mockReturnValue(true)
+    expect(await discoverSatspathProfile(ALIAS, AMOUNT_SATS)).toBeUndefined()
+
+    // Signature mutated relative to envelope hash even if SDK signature check returns true.
+    const envHash = sha256Hex(makeEnvelopeJson(profile))
+    const flippedSig = `${VALID_SIG.slice(0, -1)}${VALID_SIG.endsWith('c') ? 'd' : 'c'}`
+    bip353ResolveMock.mockResolvedValue(makeDnsJson(envHash))
+    chainResolveMock.mockResolvedValue(JSON.stringify({ profile, signature: flippedSig }))
+    expect(await discoverSatspathProfile(ALIAS, AMOUNT_SATS)).toBeUndefined()
+
+    // SDK verify_signed_profile returns false despite matching hash.
+    setupFixture(profile)
+    verifySignedProfileMock.mockReturnValue(false)
+    expect(await discoverSatspathProfile(ALIAS, AMOUNT_SATS)).toBeUndefined()
+
+    // SDK verify_signed_profile throws despite matching hash.
+    verifySignedProfileMock.mockImplementation(() => {
+      throw new Error('bad sig')
+    })
+    expect(await discoverSatspathProfile(ALIAS, AMOUNT_SATS)).toBeUndefined()
+
+    // Empty canonical output or non-Uint8Array output fails closed.
+    verifySignedProfileMock.mockReturnValue(true)
+    canonicalProfileJsonMock.mockReturnValue(new Uint8Array())
+    expect(await discoverSatspathProfile(ALIAS, AMOUNT_SATS)).toBeUndefined()
+    canonicalProfileJsonMock.mockReturnValue('not-bytes')
+    expect(await discoverSatspathProfile(ALIAS, AMOUNT_SATS)).toBeUndefined()
+
+    // Malformed signature hex fails closed.
+    chainResolveMock.mockResolvedValue(JSON.stringify({ profile, signature: 'deadbeef' }))
+    canonicalProfileJsonMock.mockImplementation((raw: string) => encoder.encode(canonicalJson(JSON.parse(raw))))
+    expect(await discoverSatspathProfile(ALIAS, AMOUNT_SATS)).toBeUndefined()
+  })
+
+  it('rejects non-standard envelopes for the second digest and unknown envelope keys outright', async () => {
+    const profile = cloneProfile()
+    const profileHash = sha256Hex(canonicalJson(profile))
+    const twoFieldEnvelopeHash = sha256Hex(makeEnvelopeJson(profile))
+
+    // hybrid_signature envelope must NOT match the two-field envelope digest.
+    for (const hybridValue of [{ scheme: 'ml-dsa', sig: '00' }, null]) {
+      bip353ResolveMock.mockResolvedValue(makeDnsJson(twoFieldEnvelopeHash))
+      chainResolveMock.mockResolvedValue(
+        JSON.stringify({ profile, signature: VALID_SIG, hybrid_signature: hybridValue }),
+      )
+      expect(await discoverSatspathProfile(ALIAS, AMOUNT_SATS)).toBeUndefined()
+    }
+
+    // hybrid_signature envelope CAN match the profile-only canonical digest.
+    bip353ResolveMock.mockResolvedValue(makeDnsJson(profileHash))
+    chainResolveMock.mockResolvedValue(JSON.stringify({ profile, signature: VALID_SIG, hybrid_signature: null }))
+    expect(await discoverSatspathProfile(ALIAS, AMOUNT_SATS)).toEqual({
+      identityPin: IDENTITY_PIN,
+      receiverPin: RECEIVER_PIN,
+      expiresAt: NOW + 300,
+    })
+
+    // Unknown top-level envelope field is rejected even if profile digest matches.
+    bip353ResolveMock.mockResolvedValue(makeDnsJson(profileHash))
+    chainResolveMock.mockResolvedValue(JSON.stringify({ profile, signature: VALID_SIG, extra: true }))
+    expect(await discoverSatspathProfile(ALIAS, AMOUNT_SATS)).toBeUndefined()
+  })
+
+  it('rejects invalid DNSSEC metadata, alias/dns_name mismatches, and stale or unbounded TTLs', async () => {
+    const profile = cloneProfile()
+    const hash = sha256Hex(canonicalJson(profile))
+    chainResolveMock.mockResolvedValue(JSON.stringify({ profile, signature: VALID_SIG }))
+
+    const badDnsResponses = [
+      '',
+      'not-json',
+      makeDnsJson(hash, { dnssec_validated: false }),
+      makeDnsJson(hash, { dnssec_validated: 'true' }),
+      makeDnsJson(hash, { warnings: ['unsigned'] }),
+      makeDnsJson(hash, { extra: true }),
+      makeDnsJson(hash, {}, { user: 'Verified-Lightning' }),
+      makeDnsJson(hash, {}, { user: 'bob' }),
+      makeDnsJson(hash, {}, { domain: 'EXAMPLE.COM' }),
+      makeDnsJson(hash, {}, { domain: 'example.com.' }),
+      makeDnsJson(hash, {}, { display: 'bob@example.com' }),
+      makeDnsJson(hash, {}, { dns_name: `${USER}._bitcoin-payment.${DOMAIN}` }),
+      makeDnsJson(hash, {}, { dns_name: `bob.user._bitcoin-payment.${DOMAIN}` }),
+      makeDnsJson(hash, {}, { dns_name: `${DNS_NAME}..` }),
+      makeDnsJson(hash, { ttl_seconds: 0 }),
+      makeDnsJson(hash, { ttl_seconds: -5 }),
+      makeDnsJson(hash, { ttl_seconds: 1.5 }),
+      makeDnsJson(hash, { ttl_seconds: 86_401 }),
+      makeDnsJson(hash, { ttl_seconds: Number.MAX_SAFE_INTEGER }),
+      makeDnsJson(hash, { ttl_seconds: '300' }),
+      makeDnsJson(hash, { resolved_at: NOW + 1 }),
+      makeDnsJson(hash, { resolved_at: 0 }),
+      makeDnsJson(hash, { resolved_at: NOW - 300, ttl_seconds: 300 }),
+      makeDnsJson(hash, { resolved_at: NOW - 301, ttl_seconds: 300 }),
+    ]
+
+    for (const rawDns of badDnsResponses) {
+      bip353ResolveMock.mockResolvedValueOnce(rawDns)
+      expect(await discoverSatspathProfile(ALIAS, AMOUNT_SATS), rawDns).toBeUndefined()
+    }
+
+    // Trailing single dot on DNS name is accepted.
+    bip353ResolveMock.mockResolvedValueOnce(makeDnsJson(hash, {}, { dns_name: `${DNS_NAME.toUpperCase()}.` }))
+    expect(await discoverSatspathProfile(ALIAS, AMOUNT_SATS)).toEqual({
+      identityPin: IDENTITY_PIN,
+      receiverPin: RECEIVER_PIN,
+      expiresAt: NOW + 300,
+    })
+  })
+
+  it('fails closed when DNSSEC or profile expiry elapses during async resolution', async () => {
+    const profile = cloneProfile({ expires_at: NOW + 20 })
+    const hash = sha256Hex(canonicalJson(profile))
+
+    // DNSSEC expires during BIP-353 resolution itself; ChainResolver must not be called.
+    bip353ResolveMock.mockImplementationOnce(async () => {
+      const json = makeDnsJson(hash, { resolved_at: NOW, ttl_seconds: 5 })
+      vi.setSystemTime((NOW + 5) * 1000)
+      return json
+    })
+    expect(await discoverSatspathProfile(ALIAS, AMOUNT_SATS)).toBeUndefined()
+    expect(chainResolveMock).not.toHaveBeenCalled()
+
+    // DNSSEC expires during profile fetch.
+    vi.setSystemTime(NOW * 1000)
+    bip353ResolveMock.mockResolvedValueOnce(makeDnsJson(hash, { resolved_at: NOW, ttl_seconds: 5 }))
+    chainResolveMock.mockImplementationOnce(async () => {
+      vi.setSystemTime((NOW + 5) * 1000)
+      return JSON.stringify({ profile, signature: VALID_SIG })
+    })
+    expect(await discoverSatspathProfile(ALIAS, AMOUNT_SATS)).toBeUndefined()
+
+    // Profile expires during profile fetch while DNSSEC is still fresh.
+    vi.setSystemTime(NOW * 1000)
+    bip353ResolveMock.mockResolvedValueOnce(makeDnsJson(hash, { resolved_at: NOW, ttl_seconds: 300 }))
+    chainResolveMock.mockImplementationOnce(async () => {
+      vi.setSystemTime((NOW + 20) * 1000)
+      return JSON.stringify({ profile, signature: VALID_SIG })
+    })
+    expect(await discoverSatspathProfile(ALIAS, AMOUNT_SATS)).toBeUndefined()
+  })
+
+  it('validates bitcoin URIs strictly and rejects arbitrary sp-profile URLs', async () => {
+    const profile = cloneProfile()
+    const hash = sha256Hex(canonicalJson(profile))
+    chainResolveMock.mockResolvedValue(JSON.stringify({ profile, signature: VALID_SIG }))
+
+    const validUris = [
+      `bitcoin:?sp-profile-hash=${hash}`,
+      `bitcoin:?amount=0.000025&sp-profile-hash=${hash}`,
+      `bitcoin:bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq?amount=0.00002500&sp-profile=https://${DOMAIN}/.well-known/satspath/${USER}&sp-profile-hash=${hash}`,
+      `bitcoin:?sp-profile=https%3A%2F%2F${DOMAIN}%2F.well-known%2Fsatspath%2F${USER}.json&sp-profile-hash=${hash}&ark=ark1foo&lightning=${ALIAS}`,
+    ]
+    for (const uri of validUris) {
+      bip353ResolveMock.mockResolvedValueOnce(makeDnsJson(hash, { bitcoin_uri: uri }))
+      expect(await discoverSatspathProfile(ALIAS, AMOUNT_SATS), uri).toEqual({
+        identityPin: IDENTITY_PIN,
+        receiverPin: RECEIVER_PIN,
+        expiresAt: NOW + 300,
+      })
+    }
+
+    const badUris = [
+      `bitcoin:?amount=0.00002500`,
+      `bitcoin:?sp-profile=https://${DOMAIN}/.well-known/satspath/${USER}.json`,
+      `bitcoin:?sp-profile-hash=${hash.slice(2)}`,
+      `bitcoin:?sp-profile-hash=${hash}00`,
+      `bitcoin:?sp-profile-hash=0x${hash}`,
+      `bitcoin:?sp-profile-hash=${hash.slice(0, -1)}z`,
+      `bitcoin:?sp-profile-hash=%${hash.slice(2)}`,
+      `bitcoin:?amount=0.00002501&sp-profile-hash=${hash}`,
+      `bitcoin:?amount=0.000025000&sp-profile-hash=${hash}`,
+      `bitcoin:?amount=0.000025%30&sp-profile-hash=${hash}`,
+      `bitcoin:?amount=0&sp-profile-hash=${hash}`,
+      `bitcoin:?amount=1e-5&sp-profile-hash=${hash}`,
+      `bitcoin:?req-unknown=1&sp-profile-hash=${hash}`,
+      `bitcoin:?REQ-unknown=1&sp-profile-hash=${hash}`,
+      `bitcoin:?sp-profile-hash=${hash}&sp-profile-hash=${hash}`,
+      `bitcoin:?sp-profile-hash=${hash}&SP-PROFILE-HASH=${hash}`,
+      `bitcoin:?amount=0.000025&Amount=0.000025&sp-profile-hash=${hash}`,
+      `bitcoin:?flag&sp-profile-hash=${hash}`,
+      `bitcoin:?=val&sp-profile-hash=${hash}`,
+      `bitcoin:?foo=&sp-profile-hash=${hash}`,
+      `bitcoin:?foo=a=b&sp-profile-hash=${hash}`,
+      `bitcoin:?sp-profile-hash=${hash}&`,
+      `bitcoin:?sp-profile-hash=${hash}&&label=hi`,
+      `bitcoin:?sp-profile-hash=${hash}?extra=1`,
+      `bitcoin:?sp-profile-hash=${hash}#frag`,
+      `bitcoin:?label=%ZZ&sp-profile-hash=${hash}`,
+      `bitcoin://addr?sp-profile-hash=${hash}`,
+      `bitcoin:bc1q-bad?sp-profile-hash=${hash}`,
+      `lightning:lnbc1foo?sp-profile-hash=${hash}`,
+      `bitcoin:?sp-profile=http://${DOMAIN}/.well-known/satspath/${USER}.json&sp-profile-hash=${hash}`,
+      `bitcoin:?sp-profile=https://evil.example/.well-known/satspath/${USER}.json&sp-profile-hash=${hash}`,
+      `bitcoin:?sp-profile=https://${DOMAIN}/.well-known/satspath/other.json&sp-profile-hash=${hash}`,
+      `bitcoin:?sp-profile=https://${DOMAIN}/profile.json&sp-profile-hash=${hash}`,
+      `bitcoin:?sp-profile=https://${DOMAIN}/.well-known/satspath/${USER}.json?v=1&sp-profile-hash=${hash}`,
+      `bitcoin:?sp-profile=https://${DOMAIN}/.well-known/satspath/${USER}.json/&sp-profile-hash=${hash}`,
+      `bitcoin:?sp-profile=https://${DOMAIN}:443/.well-known/satspath/${USER}.json&sp-profile-hash=${hash}`,
+      `bitcoin:?sp-profile=https://${DOMAIN}/.well-known/satspath/${USER}%2F..%2Fother.json&sp-profile-hash=${hash}`,
+    ]
+    for (const uri of badUris) {
+      bip353ResolveMock.mockResolvedValueOnce(makeDnsJson(hash, { bitcoin_uri: uri }))
+      expect(await discoverSatspathProfile(ALIAS, AMOUNT_SATS), uri).toBeUndefined()
+    }
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
+  it('rejects revoked, mismatched alias, expired, invalid-key, and malformed profile fields', async () => {
+    const invalidProfiles = [
+      cloneProfile({ revoked: true }),
+      cloneProfile({ revoked: 'false' }),
+      cloneProfile({ revoked: null }),
+      cloneProfile({ alias: 'bob@example.com' }),
+      cloneProfile({ alias: ALIAS.toUpperCase() }),
+      cloneProfile({ alias: `₿${ALIAS}` }),
+      cloneProfile({ alias: ` ${ALIAS} ` }),
+      cloneProfile({ identity_pubkey: `02${'00'.repeat(32)}` }),
+      cloneProfile({ identity_pubkey: `02${'ff'.repeat(32)}` }),
+      cloneProfile({ identity_pubkey: `04${OTHER_PUBKEY.slice(2)}${OTHER_PUBKEY.slice(2)}` }),
+      cloneProfile({ identity_pubkey: OTHER_PUBKEY.slice(2) }),
+      cloneProfile({ expires_at: NOW }),
+      cloneProfile({ expires_at: NOW - 1 }),
+      cloneProfile({ updated_at: NOW + 10, expires_at: NOW + 5 }),
+      cloneProfile({ expires_at: null }),
+      cloneProfile({ updated_at: NOW + 61 }),
+      cloneProfile({ updated_at: 0 }),
+      cloneProfile({ extra_field: true }),
+      cloneProfile({ sequence: -1 }),
+      cloneProfile({ pqc_required: 'no' }),
+      cloneProfile({ preferences: [123] }),
+      cloneProfile({ nonce: 123 }),
+      cloneProfile({ method_verifications: {} }),
+    ]
+
+    for (const profile of invalidProfiles) {
+      setupFixture(profile)
+      expect(await discoverSatspathProfile(ALIAS, AMOUNT_SATS)).toBeUndefined()
+    }
+  })
+
+  it('returns only identityPin when there is no single unambiguous eligible Lightning Address method', async () => {
+    const cases: unknown[][] = [
+      [{ type: 'Onchain', label: 'BTC', network: 'Mainnet', address: 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq' }],
+      [{ type: 'Lightning', label: 'LNURL only', lnurl: 'lnurl1abc', receiver_pubkey: RECEIVER_PIN }],
+      [{ type: 'Lightning', label: 'Missing receiver', lightning_address: ALIAS, receiver_pubkey: null }],
+      [
+        { type: 'Lightning', label: 'LN 1', lightning_address: ALIAS, receiver_pubkey: RECEIVER_PIN },
+        { type: 'Lightning', label: 'LN 2', lightning_address: 'alice@blink.sv', receiver_pubkey: OTHER_PUBKEY },
+      ],
+      [
+        { type: 'Lightning', label: 'LN 1', lightning_address: ALIAS, receiver_pubkey: RECEIVER_PIN },
+        { type: 'Lightning', label: 'LN 2', lightning_address: ALIAS, receiver_pubkey: RECEIVER_PIN },
+      ],
+      [
+        {
+          type: 'Lightning',
+          label: 'Ambiguous lnurl',
+          lightning_address: ALIAS,
+          lnurl: 'lnurl1abc',
+          receiver_pubkey: RECEIVER_PIN,
+        },
+      ],
+      [
+        {
+          type: 'Lightning',
+          label: 'Ambiguous bolt12',
+          lightning_address: ALIAS,
+          bolt12: 'lno1abc',
+          receiver_pubkey: RECEIVER_PIN,
+        },
+      ],
+      [
+        {
+          type: 'Lightning',
+          label: 'Bad receiver key',
+          lightning_address: ALIAS,
+          receiver_pubkey: `02${'ff'.repeat(32)}`,
+        },
+      ],
+      [
+        {
+          type: 'Lightning',
+          label: 'Bad address',
+          lightning_address: 'not-an-address',
+          receiver_pubkey: RECEIVER_PIN,
+        },
+      ],
+      [{ type: 'Lightning', label: 'Extra key', lightning_address: ALIAS, receiver_pubkey: RECEIVER_PIN, extra: 1 }],
+    ]
+
+    for (const methods of cases) {
+      setupFixture(cloneProfile({ methods }))
+      const result = await discoverSatspathProfile(ALIAS, AMOUNT_SATS)
+      expect(result).toEqual({ identityPin: IDENTITY_PIN, expiresAt: NOW + 300 })
+      expect(result && 'receiverPin' in result).toBe(false)
+    }
+
+    // Valid single Lightning Address on a different provider domain with uppercase keys is normalized.
+    setupFixture(
+      cloneProfile({
+        identity_pubkey: IDENTITY_PIN.toUpperCase(),
+        methods: [
+          { type: 'Onchain', label: 'BTC', network: 'Mainnet', address: 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq' },
+          {
+            type: 'Lightning',
+            label: 'Blink',
+            lightning_address: 'alice@blink.sv',
+            lnurl: null,
+            bolt12: null,
+            receiver_pubkey: RECEIVER_PIN.toUpperCase(),
+          },
+        ],
+      }),
+    )
+    expect(await discoverSatspathProfile(ALIAS, AMOUNT_SATS)).toEqual({
+      identityPin: IDENTITY_PIN,
+      receiverPin: RECEIVER_PIN,
+      expiresAt: NOW + 300,
+    })
+  })
+
+  it('rejects invalid inputs before loading WASM and never logs errors from failing resolvers', async () => {
+    for (const badAlias of ['', 'invalid', 'a@localhost']) {
+      expect(await discoverSatspathProfile(badAlias, AMOUNT_SATS)).toBeUndefined()
+    }
+    for (const badAmount of [0, -1, 1.5, Number.NaN, SATSPATH_MAX_SATS + 1]) {
+      expect(await discoverSatspathProfile(ALIAS, badAmount)).toBeUndefined()
+    }
+    expect(initWasmMock).not.toHaveBeenCalled()
+
+    const logSpy = vi.spyOn(console, 'log')
+    const warnSpy = vi.spyOn(console, 'warn')
+    const errorSpy = vi.spyOn(console, 'error')
+
+    bip353ResolveMock.mockRejectedValueOnce(new Error(`boom ${ALIAS} ${IDENTITY_PIN}`))
+    expect(await discoverSatspathProfile(ALIAS, AMOUNT_SATS)).toBeUndefined()
+    expect(bip353FreeMock).toHaveBeenCalledTimes(1)
+
+    const profile = cloneProfile()
+    bip353ResolveMock.mockResolvedValueOnce(makeDnsJson(sha256Hex(canonicalJson(profile))))
+    chainResolveMock.mockRejectedValueOnce(new Error(`boom ${RECEIVER_PIN}`))
+    expect(await discoverSatspathProfile(ALIAS, AMOUNT_SATS)).toBeUndefined()
+    expect(chainFreeMock).toHaveBeenCalledTimes(1)
+
+    expect(logSpy).not.toHaveBeenCalled()
+    expect(warnSpy).not.toHaveBeenCalled()
+    expect(errorSpy).not.toHaveBeenCalled()
+  })
+
+  it('retries SDK initialization after a transient initSatsPathWasm failure', async () => {
+    vi.resetModules()
+    const fresh = await import('../../lib/satspathProfile')
+    const profile = cloneProfile()
+    const hash = sha256Hex(canonicalJson(profile))
+
+    initWasmMock.mockRejectedValueOnce(new Error('transient wasm failure'))
+    expect(await fresh.discoverSatspathProfile(ALIAS, AMOUNT_SATS)).toBeUndefined()
+
+    bip353ResolveMock.mockResolvedValueOnce(makeDnsJson(hash))
+    chainResolveMock.mockResolvedValueOnce(JSON.stringify({ profile, signature: VALID_SIG }))
+    expect(await fresh.discoverSatspathProfile(ALIAS, AMOUNT_SATS)).toEqual({
+      identityPin: IDENTITY_PIN,
+      receiverPin: RECEIVER_PIN,
+      expiresAt: NOW + 300,
+    })
+    expect(initWasmMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('returns a non-enumerable loadAdapter that pins the exact committed profile per fresh resolver', async () => {
+    const originalChainResolver = satspathSdk.ChainResolver
+    const { rawSigned } = setupFixture()
+    const result = await discoverSatspathProfile(ALIAS, AMOUNT_SATS)
+    expect(result).toBeDefined()
+    if (!result?.loadAdapter) throw new Error('expected loadAdapter')
+
+    const expectedPins = { identityPin: IDENTITY_PIN, receiverPin: RECEIVER_PIN, expiresAt: NOW + 300 }
+    expect(Object.isFrozen(result)).toBe(true)
+    expect(Object.keys(result)).toEqual(['identityPin', 'receiverPin', 'expiresAt'])
+    expect(Object.getOwnPropertyDescriptor(result, 'loadAdapter')).toMatchObject({
+      enumerable: false,
+      writable: false,
+      configurable: false,
+    })
+    expect(JSON.parse(JSON.stringify(result))).toEqual(expectedPins)
+    expect(structuredClone(result)).toEqual(expectedPins)
+    expect({ ...result }).toEqual(expectedPins)
+
+    // Simulate a profile swap on any subsequent network re-fetch.
+    const swappedRaw = JSON.stringify({
+      profile: cloneProfile({ updated_at: 1_700_000_099 }),
+      signature: VALID_SIG,
+    })
+    chainResolveMock.mockResolvedValue(swappedRaw)
+
+    const events: string[] = []
+    chainAddProfileMock.mockImplementationOnce((raw: string, id: number) => {
+      events.push(`add:${id}:${raw === rawSigned}`)
+    })
+    chainRegistryFreeMock.mockImplementationOnce((id: number) => {
+      events.push(`regFree:${id}`)
+    })
+    chainFreeMock.mockImplementation((id: number) => {
+      events.push(`resFree:${id}`)
+    })
+    const expectedLnHandoff = {
+      alias: ALIAS,
+      amount_sats: AMOUNT_SATS,
+      network: 'signet',
+      rail: 'lightning',
+      payment_uri: lightning.invoice,
+      proof: { source: 'signed_profile', identity_pubkey: IDENTITY_PIN, expires_at: NOW + 180 },
+    }
+    chainPrepareLightningMock.mockImplementationOnce(
+      async (_req: unknown, _idPin: string, _rxPin: string, profiles: Map<string, string>) => {
+        events.push(`lnPrepare:${profiles.get(ALIAS) === rawSigned}`)
+        return expectedLnHandoff
+      },
+    )
+    const expectedOnchainHandoff = {
+      alias: ALIAS,
+      amount_sats: AMOUNT_SATS,
+      network: 'signet',
+      rail: 'onchain',
+      payment_uri: 'bitcoin:tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx?amount=0.00002500',
+      proof: { source: 'signed_profile', identity_pubkey: IDENTITY_PIN, expires_at: NOW + 180 },
+    }
+    chainPrepareProfileMock.mockImplementationOnce(
+      async (_req: unknown, _idPin: string, profiles: Map<string, string>) => {
+        expect(profiles.get(ALIAS)).toBe(rawSigned)
+        expect(profiles.get(ALIAS)).not.toBe(swappedRaw)
+        return expectedOnchainHandoff
+      },
+    )
+
+    const adapter = await result.loadAdapter()
+    expect(
+      await adapter.prepare({
+        rail: 'lightning',
+        alias: ALIAS,
+        amountSats: AMOUNT_SATS,
+        network: 'signet',
+        identityPin: IDENTITY_PIN,
+        receiverPin: RECEIVER_PIN,
+        requestInvoice: true,
+      }),
+    ).toEqual(expectedLnHandoff)
+
+    expect(events).toEqual(['add:2:true', 'regFree:2', 'lnPrepare:true', 'resFree:2'])
+    expect(chainAddProfileMock).toHaveBeenCalledWith(rawSigned, 2)
+
+    expect(
+      await adapter.prepare({
+        rail: 'onchain',
+        alias: ALIAS,
+        amountSats: AMOUNT_SATS,
+        network: 'signet',
+        identityPin: IDENTITY_PIN,
+      }),
+    ).toEqual(expectedOnchainHandoff)
+
+    expect(chainState.instances).toHaveLength(3)
+    expect(chainState.instances.every((instance) => instance.freed)).toBe(true)
+    expect(chainAddProfileMock).toHaveBeenNthCalledWith(2, rawSigned, 3)
+    expect(chainRegistryFreeMock).toHaveBeenCalledWith(3)
+    expect(satspathSdk.ChainResolver).toBe(originalChainResolver)
+  })
+
+  it('keeps distinct committed profiles isolated across separate discoveries', async () => {
+    const first = setupFixture(cloneProfile({ sequence: 1 }))
+    const firstResult = await discoverSatspathProfile(ALIAS, AMOUNT_SATS)
+    const second = setupFixture(cloneProfile({ sequence: 2 }))
+    const secondResult = await discoverSatspathProfile(ALIAS, AMOUNT_SATS)
+    if (!firstResult?.loadAdapter || !secondResult?.loadAdapter) throw new Error('expected loadAdapter')
+
+    const seen: string[] = []
+    chainPrepareProfileMock.mockImplementation(async (_req: unknown, _idPin: string, profiles: Map<string, string>) => {
+      seen.push(profiles.get(ALIAS) ?? '')
+      return {
+        alias: ALIAS,
+        amount_sats: AMOUNT_SATS,
+        network: 'signet',
+        rail: 'onchain',
+        payment_uri: 'bitcoin:tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx?amount=0.00002500',
+        proof: { source: 'signed_profile', identity_pubkey: IDENTITY_PIN, expires_at: NOW + 180 },
+      }
+    })
+
+    const req = {
+      rail: 'onchain' as const,
+      alias: ALIAS,
+      amountSats: AMOUNT_SATS,
+      network: 'signet' as const,
+      identityPin: IDENTITY_PIN,
+    }
+    await (await firstResult.loadAdapter()).prepare(req)
+    await (await secondResult.loadAdapter()).prepare(req)
+
+    expect(seen).toEqual([first.rawSigned, second.rawSigned])
+    expect(chainState.instances.every((instance) => instance.freed)).toBe(true)
+  })
+
+  it('frees the registry and resolver on scoped ChainResolver construction errors', async () => {
+    setupFixture()
+    const result = await discoverSatspathProfile(ALIAS, AMOUNT_SATS)
+    if (!result?.loadAdapter) throw new Error('expected loadAdapter')
+    const adapter = await result.loadAdapter()
+    const req = {
+      rail: 'onchain' as const,
+      alias: ALIAS,
+      amountSats: AMOUNT_SATS,
+      network: 'signet' as const,
+      identityPin: IDENTITY_PIN,
+    }
+
+    // add_profile throws: registry and resolver must each be freed once.
+    chainFreeMock.mockClear()
+    chainRegistryFreeMock.mockClear()
+    chainLocalRegistryGetterMock.mockImplementationOnce((resolver: { id: number }) => ({
+      add_profile: () => {
+        throw new Error('add failed')
+      },
+      free: () => {
+        chainRegistryFreeMock(resolver.id)
+      },
+    }))
+    await expect(adapter.prepare(req)).rejects.toThrow()
+    expect(chainRegistryFreeMock).toHaveBeenCalledTimes(1)
+    expect(chainRegistryFreeMock).toHaveBeenCalledWith(2)
+    expect(chainFreeMock).toHaveBeenCalledTimes(1)
+    expect(chainFreeMock).toHaveBeenCalledWith(2)
+
+    // local_registry getter throws: resolver must still be freed once, no registry free.
+    chainFreeMock.mockClear()
+    chainRegistryFreeMock.mockClear()
+    chainLocalRegistryGetterMock.mockImplementationOnce(() => {
+      throw new Error('getter failed')
+    })
+    await expect(adapter.prepare(req)).rejects.toThrow()
+    expect(chainRegistryFreeMock).not.toHaveBeenCalled()
+    expect(chainFreeMock).toHaveBeenCalledTimes(1)
+    expect(chainFreeMock).toHaveBeenCalledWith(3)
+
+    // local_registry getter returns null: resolver must still be freed once, no registry free.
+    chainFreeMock.mockClear()
+    chainRegistryFreeMock.mockClear()
+    chainLocalRegistryGetterMock.mockReturnValueOnce(null)
+    await expect(adapter.prepare(req)).rejects.toThrow()
+    expect(chainRegistryFreeMock).not.toHaveBeenCalled()
+    expect(chainFreeMock).toHaveBeenCalledTimes(1)
+    expect(chainFreeMock).toHaveBeenCalledWith(4)
+  })
+
+  it('provides loadAdapter on identityPin-only discoveries and enforces expiry', async () => {
+    const onchainOnly = cloneProfile({
+      methods: [
+        {
+          type: 'Onchain',
+          label: 'BTC',
+          network: 'Mainnet',
+          address: 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq',
+        },
+      ],
+    })
+    setupFixture(onchainOnly)
+    const result = await discoverSatspathProfile(ALIAS, AMOUNT_SATS)
+    expect(result).toEqual({ identityPin: IDENTITY_PIN, expiresAt: NOW + 300 })
+    if (!result?.loadAdapter) throw new Error('expected loadAdapter')
+
+    const adapter = await result.loadAdapter()
+    vi.setSystemTime((NOW + 300) * 1000)
+
+    await expect(result.loadAdapter()).rejects.toThrow(/expired/i)
+    await expect(
+      adapter.prepare({
+        rail: 'onchain',
+        alias: ALIAS,
+        amountSats: AMOUNT_SATS,
+        network: 'signet',
+        identityPin: IDENTITY_PIN,
+      }),
+    ).rejects.toThrow(/expired/i)
+    expect(chainState.instances).toHaveLength(1)
+  })
+
+  it('stops discovery when isCurrent becomes false before init, after init, after DNS, or after fetch', async () => {
+    const { rawSigned } = setupFixture()
+
+    // Cancelled before SDK init: does not initialize WASM or invoke resolvers.
+    vi.resetModules()
+    const fresh = await import('../../lib/satspathProfile')
+    expect(await fresh.discoverSatspathProfile(ALIAS, AMOUNT_SATS, () => false)).toBeUndefined()
+    expect(initWasmMock).not.toHaveBeenCalled()
+    expect(bip353ResolveMock).not.toHaveBeenCalled()
+
+    // Cancelled during SDK init: does not invoke DNS resolution.
+    let active = true
+    initWasmMock.mockImplementationOnce(async () => {
+      active = false
+    })
+    expect(await fresh.discoverSatspathProfile(ALIAS, AMOUNT_SATS, () => active)).toBeUndefined()
+    expect(initWasmMock).toHaveBeenCalledTimes(1)
+    expect(bip353ResolveMock).not.toHaveBeenCalled()
+
+    // Cancelled during DNS resolution: frees BIP-353 resolver and skips profile fetch.
+    active = true
+    const profile = cloneProfile()
+    const hash = sha256Hex(canonicalJson(profile))
+    bip353ResolveMock.mockImplementationOnce(async () => {
+      active = false
+      return makeDnsJson(hash)
+    })
+    expect(await discoverSatspathProfile(ALIAS, AMOUNT_SATS, () => active)).toBeUndefined()
+    expect(bip353FreeMock).toHaveBeenCalledTimes(1)
+    expect(chainResolveMock).not.toHaveBeenCalled()
+
+    // Cancelled during profile fetch: frees ChainResolver and skips verification.
+    active = true
+    bip353ResolveMock.mockResolvedValueOnce(makeDnsJson(hash))
+    chainResolveMock.mockImplementationOnce(async () => {
+      active = false
+      return rawSigned
+    })
+    verifySignedProfileMock.mockClear()
+    expect(await discoverSatspathProfile(ALIAS, AMOUNT_SATS, () => active)).toBeUndefined()
+    expect(chainFreeMock).toHaveBeenCalledTimes(1)
+    expect(verifySignedProfileMock).not.toHaveBeenCalled()
+  })
+})

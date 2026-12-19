@@ -4,7 +4,7 @@ import type { ArkNetwork, PrepareRequest, ProfileNetwork } from '@satspath/wasm/
 import { hex } from '@scure/base'
 import { decodeInvoice, invoiceMatchesNetwork, isInvoiceExpired } from './bolt11'
 import { initSatsPathWasm } from './satspathWasm'
-import { LIGHTNING_RAIL, quoteIsForThisInvoice } from './sendRouter'
+import { LIGHTNING_RAIL, ONCHAIN_SWAP_RAIL, quoteIsForThisInvoice, WALLET_EXIT_RAIL } from './sendRouter'
 
 /** Bitcoin supply cap in satoshis; matches SatsPath wallet adapter MAX_SATS. */
 export const SATSPATH_MAX_SATS = 2_100_000_000_000_000
@@ -38,6 +38,7 @@ export type SatspathErrorCode =
   | 'amount_mismatch'
   | 'method_mismatch'
   | 'invalid_binding'
+  | 'insufficient_funds'
 
 export interface SatspathVerification {
   readonly rail: SatspathRail
@@ -56,6 +57,9 @@ export interface SatspathVerification {
   readonly expiresAt: number | null
   readonly verifiedAt: number
   readonly operatorUrl: string
+  readonly autoFeeSats?: number
+  readonly autoOnchainRailId?: string
+  readonly autoWalletSession?: symbol
 }
 
 export type SatspathResolveResult =
@@ -76,6 +80,7 @@ export interface SatspathResolveInput {
   readonly onchainAllowed: boolean
   readonly offchainAllowed?: boolean
   readonly nowSec?: number
+  readonly isCurrent?: () => boolean
 }
 
 export interface SatspathAdapterLike {
@@ -506,6 +511,67 @@ export const verifySatspathHandoff = (
   }
 }
 
+const walletSessions = new WeakMap<object, symbol>()
+const consumedAutoApprovals = new WeakSet<SatspathVerification>()
+
+/**
+ * Returns a process-local, non-serializable token uniquely identifying `wallet`
+ * so imported automatic routes bind to their originating wallet without storing it.
+ */
+export const satspathWalletSession = (wallet: object | undefined): symbol | undefined => {
+  if (!wallet || typeof wallet !== 'object') return undefined
+  let token = walletSessions.get(wallet)
+  if (!token) {
+    token = Symbol('satspath-wallet-session')
+    walletSessions.set(wallet, token)
+  }
+  return token
+}
+
+/** Returns whether an automatic SatsPath approval has already been committed. */
+export const isSatspathApprovalConsumed = (binding: SatspathVerification | undefined): boolean =>
+  Boolean(binding && typeof binding === 'object' && consumedAutoApprovals.has(binding))
+
+/**
+ * Atomically marks an automatic SatsPath approval as committed immediately before
+ * sending funds. Returns false if missing or already consumed.
+ */
+export const consumeSatspathApproval = (binding: SatspathVerification | undefined): boolean => {
+  if (!binding || typeof binding !== 'object' || consumedAutoApprovals.has(binding)) return false
+  consumedAutoApprovals.add(binding)
+  return true
+}
+
+/**
+ * Returns the earliest Unix-second expiry across `quote.validUntil` and
+ * `quote.meta.expiresAt`, `0` if any provided field (or `quote.meta`) is invalid,
+ * or `undefined` when neither deadline is provided.
+ */
+export const satspathQuoteDeadline = (quote: RouteQuote): number | undefined => {
+  const { validUntil, meta } = quote
+  const candidates: number[] = []
+
+  if (validUntil !== undefined) {
+    if (typeof validUntil !== 'number' || !Number.isSafeInteger(validUntil) || validUntil <= 0) {
+      return 0
+    }
+    candidates.push(validUntil)
+  }
+
+  if (meta !== undefined) {
+    if (!isPlainObject(meta)) return 0
+    const expiresAt = meta.expiresAt
+    if (expiresAt !== undefined) {
+      if (typeof expiresAt !== 'number' || !Number.isSafeInteger(expiresAt) || expiresAt <= 0) {
+        return 0
+      }
+      candidates.push(expiresAt)
+    }
+  }
+
+  return candidates.length === 0 ? undefined : Math.min(...candidates)
+}
+
 /**
  * Guards a previously verified SatsPath handoff at handoff, Send Form continue,
  * and final confirmation against expiry, network/provider switches, method drift, or edits.
@@ -556,6 +622,28 @@ export const validateSatspathBinding = (
     if (binding.expiresAt <= nowSec) return 'expired_proof'
   }
 
+  const isAuto = binding.autoFeeSats !== undefined
+  if (isAuto) {
+    if (isSatspathApprovalConsumed(binding) || binding.expiresAt === null) return 'invalid_binding'
+    if (
+      typeof binding.autoFeeSats !== 'number' ||
+      !Number.isSafeInteger(binding.autoFeeSats) ||
+      binding.autoFeeSats < 0 ||
+      !Number.isSafeInteger(binding.amountSats + binding.autoFeeSats)
+    ) {
+      return 'invalid_quote'
+    }
+    // Native direct Ark quotes via arkRail with zero additional fee.
+    if (rail === 'ark' && binding.autoFeeSats !== 0) return 'invalid_quote'
+    if (rail === 'onchain') {
+      if (binding.autoOnchainRailId !== WALLET_EXIT_RAIL && binding.autoOnchainRailId !== ONCHAIN_SWAP_RAIL) {
+        return 'invalid_quote'
+      }
+    } else if (binding.autoOnchainRailId !== undefined) {
+      return 'invalid_quote'
+    }
+  }
+
   if (rail === 'onchain') {
     if (context.onchainAllowed === false) return 'onchain_not_allowed'
     if (context.arkAddress || context.invoice || context.pendingLnSend) return 'method_mismatch'
@@ -599,6 +687,8 @@ export const validateSatspathBinding = (
   if (!invoice || binding.expiresAt > invoice.expiresAt) return 'invalid_invoice'
 
   const quote = context.pendingLnSend
+  if (isAuto && !quote) return 'invalid_quote'
+  const quoteDeadline = quote ? satspathQuoteDeadline(quote) : undefined
   if (
     quote &&
     (quote.railId !== LIGHTNING_RAIL ||
@@ -610,7 +700,9 @@ export const validateSatspathBinding = (
       !Number.isSafeInteger(quote.total) ||
       quote.total !== quote.amount + quote.fee ||
       !quoteIsForThisInvoice(quote, binding.address) ||
-      (quote.validUntil !== undefined && (!Number.isSafeInteger(quote.validUntil) || quote.validUntil <= nowSec)))
+      (quoteDeadline !== undefined && quoteDeadline <= nowSec) ||
+      (isAuto &&
+        (quote.fee !== binding.autoFeeSats || (quoteDeadline !== undefined && binding.expiresAt > quoteDeadline))))
   )
     return 'invalid_quote'
   return null
@@ -691,6 +783,13 @@ export const resolveSatspath = async (
     adapter = await loadAdapter()
   } catch {
     return { ok: false, code: 'sdk_unavailable' }
+  }
+  if (input.isCurrent) {
+    try {
+      if (!input.isCurrent()) return { ok: false, code: 'resolution_failed' }
+    } catch {
+      return { ok: false, code: 'resolution_failed' }
+    }
   }
   try {
     const handoff = await adapter.prepare(request)
@@ -803,6 +902,8 @@ export const translateSatspathError = (code: SatspathErrorCode, t: TranslateFn):
       return t('satspath.errorAmountMismatch')
     case 'method_mismatch':
       return t('satspath.errorMethodMismatch')
+    case 'insufficient_funds':
+      return t('send.insufficientFunds')
     case 'invalid_binding':
     case 'verification_failed':
       return t('satspath.errorVerificationFailed')

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import type { IWallet, PaymentRouter, RouteQuote } from '@arkade-os/sdk'
 import { ShieldCheck } from 'lucide-react'
 import Button from './Button'
 import ErrorMessage from './Error'
@@ -9,35 +10,50 @@ import '../screens/sections.css'
 import { prettyDate, prettyNumber } from '../lib/format'
 import {
   formatSatspathNetwork,
-  resolveSatspath,
+  matchesArkOperator,
+  SATSPATH_MAX_SATS,
   satspathOperatorOrigin,
   satspathRailLabel,
   satspathTarget,
-  type SatspathRail,
-  SATSPATH_MAX_SATS,
   scheduleProofExpiry,
   translateSatspathError,
   validateSatspathBinding,
   walletToSatspathNetwork,
   type SatspathAdapterLike,
+  type SatspathRail,
   type SatspathVerification,
 } from '../lib/satspath'
+import { selectSatspathRoute } from '../lib/satspathAuto'
 import { useTranslation } from '../providers/language'
-
-type VerificationMode = 'dnssec' | 'signed_profile'
 
 interface SatspathSheetProps {
   isOpen: boolean
   onClose: () => void
-  onApply: (verification: SatspathVerification) => void
+  onApply: (verification: SatspathVerification, pendingLnSend?: RouteQuote) => void
   walletNetwork: string | undefined
   operatorUrl: string | undefined
   onchainAllowed: boolean
   offchainAllowed?: boolean
   operatorSigner?: string
   initialAmountSats?: number
+  wallet: IWallet
+  getRouter: () => Promise<PaymentRouter>
+  availableBalance: number
+  ownArkAddress?: string
   /** Test seam for injecting an adapter loader without touching production dynamic imports. */
   loadAdapter?: () => Promise<SatspathAdapterLike>
+}
+
+interface RouteCandidate {
+  readonly verification: SatspathVerification
+  readonly pendingLnSend?: RouteQuote
+  readonly comparedRails: SatspathRail[]
+}
+
+interface SelectedRoute extends RouteCandidate {
+  readonly feeSats: number
+  readonly totalSats: number
+  readonly expiresAt: number
 }
 
 export default function SatspathSheet({
@@ -50,54 +66,86 @@ export default function SatspathSheet({
   offchainAllowed = false,
   operatorSigner,
   initialAmountSats,
+  wallet,
+  getRouter,
+  availableBalance,
+  ownArkAddress,
   loadAdapter,
 }: SatspathSheetProps) {
   const { language, t } = useTranslation()
 
-  const [rail, setRail] = useState<SatspathRail>('onchain')
-  const [peerPin, setPeerPin] = useState('')
-  const [mode, setMode] = useState<VerificationMode>('dnssec')
   const [alias, setAlias] = useState('')
   const [amountText, setAmountText] = useState('')
-  const [identityPin, setIdentityPin] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [verified, setVerified] = useState<SatspathVerification | null>(null)
+  const [selected, setSelected] = useState<SelectedRoute | null>(null)
   const reviewRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    if (!verified) return
+    if (!selected) return
     reviewRef.current?.focus({ preventScroll: true })
     reviewRef.current?.scrollIntoView?.({ block: 'start' })
-  }, [verified])
+  }, [selected])
 
   const requestIdRef = useRef(0)
   const wasOpenRef = useRef(false)
+  const mountedRef = useRef(true)
+  const getRouterRef = useRef(getRouter)
+  getRouterRef.current = getRouter
+
   const normalizedOperatorUrl = operatorUrl ?? ''
+  const onchainNet = walletToSatspathNetwork(walletNetwork, 'onchain')
+  const lightningNet = walletToSatspathNetwork(walletNetwork, 'lightning')
+  const arkNet = walletToSatspathNetwork(walletNetwork, 'ark')
+  const hasAnyNetworkSupport = Boolean(onchainNet || lightningNet || arkNet)
+
+  const onchainEligible = Boolean(onchainAllowed && onchainNet)
+  const lightningEligible = Boolean(offchainAllowed && lightningNet)
+  const arkEligible = Boolean(offchainAllowed && arkNet && satspathOperatorOrigin(operatorUrl) && operatorSigner)
+  const anyEligible = onchainEligible || lightningEligible || arkEligible
+
+  const unavailable = !anyEligible
+    ? !hasAnyNetworkSupport
+      ? t('satspath.errorUnsupportedNetwork')
+      : !onchainAllowed && !offchainAllowed
+        ? t('satspath.errorNoEligibleRoute')
+        : arkNet && offchainAllowed && !satspathOperatorOrigin(operatorUrl)
+          ? t('satspath.invalidOperatorOrigin')
+          : arkNet && offchainAllowed && !operatorSigner
+            ? t('satspath.invalidOperatorPin')
+            : !offchainAllowed
+              ? t('satspath.offchainNotAllowed')
+              : t('satspath.errorOnchainNotAllowed')
+    : ''
+
   const context = JSON.stringify([
-    walletNetwork,
+    walletNetwork ?? '',
     normalizedOperatorUrl,
-    operatorSigner,
+    operatorSigner ?? '',
     onchainAllowed,
     offchainAllowed,
+    availableBalance,
+    ownArkAddress ?? '',
   ])
   const contextRef = useRef(context)
-  const lightning = rail === 'lightning'
-  const ark = rail === 'ark'
-  const signed = lightning || (rail === 'onchain' && mode === 'signed_profile')
-  const unavailable = !walletToSatspathNetwork(walletNetwork, rail)
-    ? t('satspath.errorUnsupportedNetwork')
-    : ark && !satspathOperatorOrigin(operatorUrl)
-      ? t('satspath.invalidOperatorOrigin')
-      : ark && !operatorSigner
-        ? t('satspath.invalidOperatorPin')
-        : rail === 'onchain'
-          ? !onchainAllowed
-            ? t('satspath.errorOnchainNotAllowed')
-            : ''
-          : !offchainAllowed
-            ? t('satspath.offchainNotAllowed')
-            : ''
+  const walletRef = useRef(wallet)
+  const latestRef = useRef({
+    isOpen,
+    context,
+    wallet,
+    alias,
+    amountText,
+    requestInvoice: lightningEligible,
+  })
+  // Updated during render so in-flight isCurrent() checks reject stale work even before effects flush.
+  latestRef.current = {
+    isOpen,
+    context,
+    wallet,
+    alias,
+    amountText,
+    requestInvoice: lightningEligible,
+  }
 
   const invalidateInFlight = () => {
     requestIdRef.current += 1
@@ -106,7 +154,6 @@ export default function SatspathSheet({
 
   useEffect(() => {
     if (isOpen && !wasOpenRef.current) {
-      setRail('onchain')
       setAlias('')
       setAmountText(
         initialAmountSats &&
@@ -117,48 +164,39 @@ export default function SatspathSheet({
           : '',
       )
     }
-    if (!isOpen || !wasOpenRef.current || contextRef.current !== context) {
+    if (!isOpen || !wasOpenRef.current || contextRef.current !== context || walletRef.current !== wallet) {
       requestIdRef.current += 1
-      setMode('dnssec')
-      setIdentityPin('')
-      setPeerPin('')
       setError('')
-      setVerified(null)
+      setSelected(null)
       setLoading(false)
     }
     contextRef.current = context
+    walletRef.current = wallet
     wasOpenRef.current = isOpen
-  }, [isOpen, initialAmountSats, context])
+  }, [isOpen, initialAmountSats, context, wallet])
 
-  // Cancel any pending async update on unmount.
+  // Cancel any pending async update on unmount while staying safe under React StrictMode remounts.
   useEffect(() => {
+    mountedRef.current = true
     return () => {
+      mountedRef.current = false
       requestIdRef.current += 1
     }
   }, [])
 
-  // Invalidate the preview as soon as a finite proof expiry passes (supports >24.85d TTLs).
+  // verification.expiresAt already caps the auto quote to the earliest proof/quote/price deadline.
   useEffect(() => {
-    if (!isOpen || !verified || verified.expiresAt === null) return
-    return scheduleProofExpiry(verified.expiresAt, () => {
-      setVerified(null)
-      setError(t('satspath.errorExpiredProof'))
+    if (!isOpen || !selected) return
+    return scheduleProofExpiry(selected.expiresAt, () => {
+      setSelected(null)
+      setError(t('satspath.quoteExpired'))
     })
-  }, [isOpen, verified, t])
+  }, [isOpen, selected, t])
 
   const clearReviewAndInvalidate = () => {
     invalidateInFlight()
-    setVerified(null)
+    setSelected(null)
     setError('')
-  }
-
-  const handleModeChange = (nextMode: VerificationMode) => {
-    if (nextMode === mode) return
-    clearReviewAndInvalidate()
-    setMode(nextMode)
-    if (nextMode === 'dnssec') {
-      setIdentityPin('')
-    }
   }
 
   const handleAliasChange = (value: string) => {
@@ -171,83 +209,152 @@ export default function SatspathSheet({
     setAmountText(value)
   }
 
-  const handleIdentityPinChange = (value: string) => {
-    clearReviewAndInvalidate()
-    setIdentityPin(value)
+  const validateRoute = (
+    route: RouteCandidate,
+  ): { readonly ok: true; readonly selected: SelectedRoute } | { readonly ok: false; readonly message: string } => {
+    const { verification, pendingLnSend } = route
+    const nowSec = Math.floor(Date.now() / 1000)
+    if (typeof verification.expiresAt !== 'number' || !Number.isSafeInteger(verification.expiresAt)) {
+      return { ok: false, message: translateSatspathError('invalid_binding', t) }
+    }
+    if (verification.expiresAt <= nowSec) {
+      return { ok: false, message: t('satspath.quoteExpired') }
+    }
+    if (verification.rail === 'lightning' && !pendingLnSend) {
+      return { ok: false, message: translateSatspathError('invalid_quote', t) }
+    }
+    const bindingFailure = validateSatspathBinding(
+      verification,
+      {
+        ...satspathTarget(verification),
+        ...(pendingLnSend ? { pendingLnSend } : {}),
+        operatorSigner,
+        onchainAllowed,
+        offchainAllowed,
+        satoshis: verification.amountSats,
+        network: walletNetwork,
+        operatorUrl: normalizedOperatorUrl,
+      },
+      nowSec,
+    )
+    if (bindingFailure) {
+      return {
+        ok: false,
+        message:
+          bindingFailure === 'expired_proof' ? t('satspath.quoteExpired') : translateSatspathError(bindingFailure, t),
+      }
+    }
+    if (
+      verification.rail === 'ark' &&
+      ownArkAddress !== undefined &&
+      (!verification.operatorPin || !matchesArkOperator(ownArkAddress, verification.operatorPin, verification.network))
+    ) {
+      return { ok: false, message: translateSatspathError('invalid_operator_pin', t) }
+    }
+    const feeSats = verification.autoFeeSats
+    if (typeof feeSats !== 'number' || !Number.isSafeInteger(feeSats) || feeSats < 0) {
+      return { ok: false, message: translateSatspathError('invalid_quote', t) }
+    }
+    if (verification.rail === 'lightning' && pendingLnSend && pendingLnSend.fee !== feeSats) {
+      return { ok: false, message: translateSatspathError('invalid_quote', t) }
+    }
+    const totalSats = verification.amountSats + feeSats
+    if (!Number.isSafeInteger(totalSats) || totalSats > availableBalance) {
+      return { ok: false, message: t('send.insufficientFundsDetail', { balance: prettyNumber(availableBalance) }) }
+    }
+    return {
+      ok: true,
+      selected: { ...route, feeSats, totalSats, expiresAt: verification.expiresAt },
+    }
   }
 
-  const handleResolve = async () => {
-    if (unavailable || loading) return
-    if (signed && !identityPin.trim()) {
-      setVerified(null)
-      setError(t('satspath.errorInvalidIdentityPin'))
-      return
-    }
+  const handleFindRoute = async () => {
+    if (unavailable || loading || !alias.trim() || !amountText.trim()) return
 
     const requestId = requestIdRef.current + 1
     requestIdRef.current = requestId
+    const snapshot = {
+      context,
+      wallet,
+      alias,
+      amountText,
+      requestInvoice: lightningEligible,
+    }
+    const isCurrent = () =>
+      mountedRef.current &&
+      requestIdRef.current === requestId &&
+      latestRef.current.isOpen &&
+      latestRef.current.context === snapshot.context &&
+      latestRef.current.wallet === snapshot.wallet &&
+      latestRef.current.alias === snapshot.alias &&
+      latestRef.current.amountText === snapshot.amountText &&
+      latestRef.current.requestInvoice === snapshot.requestInvoice
 
     setLoading(true)
-    setVerified(null)
+    setSelected(null)
     setError('')
 
-    const result = await resolveSatspath(
-      {
-        alias,
-        amountSatsText: amountText,
-        rail,
-        identityPin: signed ? identityPin : undefined,
-        receiverPin: lightning ? peerPin : undefined,
-        requestInvoice: lightning,
-        operatorPin: ark ? peerPin : undefined,
-        operatorSigner,
+    let result: Awaited<ReturnType<typeof selectSatspathRoute>>
+    try {
+      result = await selectSatspathRoute({
+        alias: snapshot.alias,
+        amountSatsText: snapshot.amountText,
         walletNetwork,
         operatorUrl,
+        operatorSigner,
         onchainAllowed,
         offchainAllowed,
-      },
-      loadAdapter,
-    )
+        requestInvoice: snapshot.requestInvoice,
+        availableBalance,
+        ownArkAddress,
+        wallet: snapshot.wallet,
+        getRouter: () => getRouterRef.current(),
+        isCurrent,
+        loadAdapter,
+      })
+    } catch {
+      if (!isCurrent()) return
+      setLoading(false)
+      setError(t('satspath.errorResolutionFailed'))
+      return
+    }
 
-    if (requestIdRef.current !== requestId || contextRef.current !== context) return
+    if (!isCurrent()) return
     setLoading(false)
     if (!result.ok) {
       setError(translateSatspathError(result.code, t))
       return
     }
-    setVerified(result.verification)
-  }
 
-  const handleUseVerified = () => {
-    if (!verified) return
-    const bindingFailure = validateSatspathBinding(verified, {
-      ...satspathTarget(verified),
-      operatorSigner,
-      onchainAllowed,
-      offchainAllowed,
-      satoshis: verified.amountSats,
-      network: walletNetwork,
-      operatorUrl: normalizedOperatorUrl,
+    const checked = validateRoute({
+      verification: result.verification,
+      pendingLnSend: result.pendingLnSend,
+      comparedRails: result.comparedRails,
     })
-    if (bindingFailure) {
-      setVerified(null)
-      setError(translateSatspathError(bindingFailure, t))
+    if (!checked.ok) {
+      setError(checked.message)
       return
     }
-    onApply(verified)
+    setSelected(checked.selected)
+  }
+
+  const handleUseSelected = () => {
+    if (!selected || !mountedRef.current || !isOpen) return
+    const checked = validateRoute(selected)
+    if (!checked.ok) {
+      setSelected(null)
+      setError(checked.message)
+      return
+    }
+    onApply(checked.selected.verification, checked.selected.pendingLnSend)
     onClose()
   }
 
   const proofSourceLabel = (source: SatspathVerification['proofSource']) =>
     source === 'signed_profile' ? t('satspath.sourceSignedProfile') : t('satspath.sourceDnssec')
 
-  const resolveDisabled =
-    Boolean(unavailable) ||
-    loading ||
-    !alias.trim() ||
-    !amountText.trim() ||
-    (signed && !identityPin.trim()) ||
-    (rail !== 'onchain' && !peerPin.trim())
+  const findDisabled = Boolean(unavailable) || loading || !alias.trim() || !amountText.trim()
+  const activeIsLightning = selected?.verification.rail === 'lightning'
 
   return (
     <SheetModal ariaLabel={t('satspath.sheetTitle')} isOpen={isOpen} onClose={onClose}>
@@ -269,79 +376,31 @@ export default function SatspathSheet({
           </span>
         </div>
 
-        <fieldset className='sp-seg sp-seg--3'>
-          <legend className='sr-only'>{t('satspath.railLabel')}</legend>
-          {(['onchain', 'lightning', 'ark'] as const).map((method) => (
-            <label key={method} className='cursor-pointer'>
-              <input
-                type='radio'
-                name='satspath-rail'
-                className='peer sr-only'
-                checked={rail === method}
-                onChange={() => {
-                  clearReviewAndInvalidate()
-                  setRail(method)
-                  setMode('dnssec')
-                  setIdentityPin('')
-                  setPeerPin('')
-                }}
-              />
-              <span
-                data-active={rail === method}
-                className='sp-seg__btn peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--brand-focus)]'
-              >
-                {satspathRailLabel(method, t)}
-              </span>
-            </label>
-          ))}
-        </fieldset>
-
         {unavailable ? (
           <div role='alert'>
             <ErrorMessage error text={unavailable} />
           </div>
         ) : null}
-        {rail === 'onchain' && (
-          <div role='radiogroup' aria-label={t('satspath.methodLabel')} className='sp-seg sp-seg--2'>
-            <button
-              type='button'
-              role='radio'
-              aria-checked={mode === 'dnssec'}
-              onClick={() => handleModeChange('dnssec')}
-              className='sp-seg__btn'
-            >
-              {t('satspath.sourceDnssec')}
-            </button>
-            <button
-              type='button'
-              role='radio'
-              aria-checked={mode === 'signed_profile'}
-              onClick={() => handleModeChange('signed_profile')}
-              className='sp-seg__btn'
-            >
-              {t('satspath.sourceSignedProfile')}
-            </button>
-          </div>
-        )}
 
-        <p id='satspath-method-desc' className='text-xs leading-relaxed text-[var(--sp-muted)]'>
-          {lightning
-            ? t('satspath.lightningHint')
-            : ark
-              ? t('satspath.arkHint')
-              : mode === 'dnssec'
-                ? t('satspath.dnssecDescription')
-                : t('satspath.signedProfileDescription')}
-          {ark ? (
-            <span className='mt-1 block break-all font-mono text-foreground'>
-              {satspathOperatorOrigin(operatorUrl)}
-            </span>
-          ) : null}
-        </p>
+        {lightningEligible ? (
+          <div
+            id='satspath-method-desc'
+            role='note'
+            data-testid='satspath-lightning-notice'
+            className='rounded-[var(--sp-radius-control)] border border-[var(--sp-rule-strong)] bg-[var(--sp-surface)] px-3 py-2 text-xs leading-relaxed text-foreground'
+          >
+            {t('satspath.autoLightningNotice')}
+          </div>
+        ) : (
+          <p id='satspath-method-desc' className='text-xs leading-relaxed text-[var(--sp-muted)]'>
+            {t('satspath.autoNoLightningNotice')}
+          </p>
+        )}
 
         <InputContainer label={t('satspath.aliasLabel')}>
           <input
             id='satspath-alias'
+            data-testid='satspath-alias'
             type='text'
             inputMode='email'
             autoComplete='off'
@@ -361,6 +420,7 @@ export default function SatspathSheet({
         <InputContainer label={t('satspath.amountLabel')}>
           <input
             id='satspath-amount'
+            data-testid='satspath-amount'
             type='text'
             inputMode='numeric'
             autoComplete='off'
@@ -373,53 +433,6 @@ export default function SatspathSheet({
             disabled={loading}
           />
         </InputContainer>
-
-        {signed ? (
-          <InputContainer label={t('satspath.identityPinLabel')}>
-            <input
-              id='satspath-identity-pin'
-              type='text'
-              autoComplete='off'
-              autoCorrect='off'
-              autoCapitalize='none'
-              spellCheck={false}
-              aria-label={t('satspath.identityPinLabel')}
-              aria-describedby='satspath-pin-hint'
-              placeholder='02…'
-              className='input font-mono text-xs'
-              value={identityPin}
-              onChange={(e) => handleIdentityPinChange(e.target.value)}
-              disabled={loading}
-            />
-          </InputContainer>
-        ) : null}
-        {rail !== 'onchain' && (
-          <InputContainer label={lightning ? t('satspath.receiverPinLabel') : t('satspath.operatorPinLabel')}>
-            <input
-              id='satspath-peer-pin'
-              type='text'
-              autoComplete='off'
-              autoCorrect='off'
-              autoCapitalize='none'
-              spellCheck={false}
-              aria-label={lightning ? t('satspath.receiverPinLabel') : t('satspath.operatorPinLabel')}
-              aria-describedby='satspath-pin-hint'
-              placeholder='03…'
-              className='input font-mono text-xs'
-              value={peerPin}
-              onChange={(e) => {
-                clearReviewAndInvalidate()
-                setPeerPin(e.target.value)
-              }}
-              disabled={loading}
-            />
-          </InputContainer>
-        )}
-        {signed || ark ? (
-          <p id='satspath-pin-hint' className='text-xs leading-relaxed text-[var(--sp-muted)]'>
-            {t('satspath.identityPinHint')}
-          </p>
-        ) : null}
 
         {error ? (
           <div role='alert'>
@@ -438,7 +451,7 @@ export default function SatspathSheet({
           </div>
         ) : null}
 
-        {verified ? (
+        {selected ? (
           <div
             ref={reviewRef}
             tabIndex={-1}
@@ -457,53 +470,61 @@ export default function SatspathSheet({
             <dl className='sp-dossier__grid'>
               <div className='sp-dossier__row'>
                 <dt className='sp-dossier__key'>{t('satspath.railLabel')}</dt>
-                <dd className='sp-dossier__val'>{satspathRailLabel(verified.rail, t)}</dd>
+                <dd className='sp-dossier__val'>{satspathRailLabel(selected.verification.rail, t)}</dd>
               </div>
               <div className='sp-dossier__row sp-dossier__row--stack'>
                 <dt className='sp-dossier__key'>{t('satspath.aliasLabel')}</dt>
-                <dd className='sp-dossier__val'>{verified.displayAlias}</dd>
+                <dd className='sp-dossier__val'>{selected.verification.displayAlias}</dd>
               </div>
               <div className='sp-dossier__row sp-dossier__row--stack'>
                 <dt className='sp-dossier__key'>
-                  {lightning ? t('satspath.invoiceLabel') : t('satspath.destinationLabel')}
+                  {activeIsLightning ? t('satspath.invoiceLabel') : t('satspath.destinationLabel')}
                 </dt>
                 <dd className='sp-dossier__val' data-testid='satspath-verified-address'>
-                  {verified.address}
+                  {selected.verification.address}
                 </dd>
               </div>
               <div className='sp-dossier__row'>
                 <dt className='sp-dossier__key'>{t('satspath.amountLabel')}</dt>
-                <dd className='sp-dossier__val'>{prettyNumber(verified.amountSats, 0)} sats</dd>
+                <dd className='sp-dossier__val'>{prettyNumber(selected.verification.amountSats, 0)} sats</dd>
+              </div>
+              <div className='sp-dossier__row'>
+                <dt className='sp-dossier__key'>{t('satspath.feeLabel')}</dt>
+                <dd className='sp-dossier__val' data-testid='satspath-verified-fee'>
+                  {prettyNumber(selected.feeSats, 0)} sats
+                </dd>
+              </div>
+              <div className='sp-dossier__row'>
+                <dt className='sp-dossier__key'>{t('satspath.totalLabel')}</dt>
+                <dd className='sp-dossier__val' data-testid='satspath-verified-total'>
+                  {prettyNumber(selected.totalSats, 0)} sats
+                </dd>
               </div>
               <div className='sp-dossier__row'>
                 <dt className='sp-dossier__key'>{t('satspath.networkLabel')}</dt>
-                <dd className='sp-dossier__val'>{formatSatspathNetwork(verified.network)}</dd>
+                <dd className='sp-dossier__val'>{formatSatspathNetwork(selected.verification.network)}</dd>
               </div>
               <div className='sp-dossier__row'>
                 <dt className='sp-dossier__key'>{t('satspath.sourceLabel')}</dt>
-                <dd className='sp-dossier__val'>{proofSourceLabel(verified.proofSource)}</dd>
+                <dd className='sp-dossier__val'>{proofSourceLabel(selected.verification.proofSource)}</dd>
               </div>
-              <div className='sp-dossier__row sp-dossier__row--stack'>
-                <dt className='sp-dossier__key'>
-                  {verified.proofSource === 'signed_profile'
-                    ? t('satspath.identityPinLabel')
-                    : t('satspath.dnsNameLabel')}
-                </dt>
-                <dd className='sp-dossier__val'>{verified.proofSubject}</dd>
-              </div>
-              {verified.receiverPin || verified.operatorPin ? (
+              {selected.verification.proofSource === 'dnssec' ? (
                 <div className='sp-dossier__row sp-dossier__row--stack'>
-                  <dt className='sp-dossier__key'>
-                    {lightning ? t('satspath.receiverPinLabel') : t('satspath.operatorPinLabel')}
-                  </dt>
-                  <dd className='sp-dossier__val'>{verified.receiverPin ?? verified.operatorPin}</dd>
+                  <dt className='sp-dossier__key'>{t('satspath.dnsNameLabel')}</dt>
+                  <dd className='sp-dossier__val'>{selected.verification.proofSubject}</dd>
+                </div>
+              ) : null}
+              {selected.comparedRails.length > 0 ? (
+                <div className='sp-dossier__row sp-dossier__row--stack'>
+                  <dt className='sp-dossier__key'>{t('satspath.comparedRailsLabel')}</dt>
+                  <dd className='sp-dossier__val' data-testid='satspath-compared-rails'>
+                    {selected.comparedRails.map((rail) => satspathRailLabel(rail, t)).join(' · ')}
+                  </dd>
                 </div>
               ) : null}
               <div className='sp-dossier__row'>
                 <dt className='sp-dossier__key'>{t('satspath.expiryLabel')}</dt>
-                <dd className='sp-dossier__val'>
-                  {verified.expiresAt === null ? t('satspath.noExpiry') : prettyDate(verified.expiresAt, language)}
-                </dd>
+                <dd className='sp-dossier__val'>{prettyDate(selected.expiresAt, language)}</dd>
               </div>
             </dl>
             <p className='sp-dossier__note'>{t('satspath.handoffNotice')}</p>
@@ -511,20 +532,32 @@ export default function SatspathSheet({
         ) : null}
 
         <FlexCol gap='0.5rem'>
-          {verified ? (
-            <Button
-              label={lightning ? t('satspath.useInvoice') : t('satspath.useVerifiedAddress')}
-              onClick={handleUseVerified}
-            />
+          {selected ? (
+            <>
+              <Button
+                label={activeIsLightning ? t('satspath.useInvoice') : t('satspath.useVerifiedAddress')}
+                onClick={handleUseSelected}
+                testId='satspath-use-verified'
+              />
+              <Button
+                label={t('satspath.recompareAction')}
+                secondary
+                onClick={handleFindRoute}
+                disabled={findDisabled}
+                loading={loading}
+                testId='satspath-recompare'
+              />
+            </>
           ) : (
             <Button
-              label={lightning ? t('satspath.requestInvoice') : t('satspath.resolveAction')}
-              onClick={handleResolve}
-              disabled={resolveDisabled}
+              label={lightningEligible ? t('satspath.findRouteWithInvoice') : t('satspath.findBestRoute')}
+              onClick={handleFindRoute}
+              disabled={findDisabled}
               loading={loading}
+              testId='satspath-resolve'
             />
           )}
-          <Button label={t('common.cancel')} secondary onClick={onClose} />
+          <Button label={t('common.cancel')} secondary onClick={onClose} testId='satspath-cancel' />
         </FlexCol>
       </div>
     </SheetModal>

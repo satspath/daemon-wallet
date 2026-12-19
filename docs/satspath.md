@@ -1,6 +1,6 @@
 # SatsPath alias payments
 
-Open **Send → Pay with SatsPath** for a BTC payment. Select the payment method, enter an alias such as `alex@example.com` and enter a positive whole number of sats. The sheet is unavailable for asset transfers, designated currency accounts and external app payment intents.
+Open **Send → Pay with SatsPath** for a BTC payment. Enter only an alias such as `chelo@example.com` and a positive whole number of sats. There is no manual payment-method selector, verification-method selector, or public key entry in **Pay with SatsPath**. The sheet is unavailable for asset transfers, designated currency accounts, and external app payment intents.
 
 ## Supported networks
 
@@ -12,25 +12,30 @@ Open **Send → Pay with SatsPath** for a BTC payment. Select the payment method
 | Regtest | Yes | Yes | Yes |
 | Mutinynet | No | No | Yes |
 
-These are eligibility checks. Lightning still needs a compatible solver and Arkade needs a supported HTTPS operator. The wallet has no Lightning solver discovery on testnet. The wallet maps Bitcoin mainnet (`bitcoin`) to the [browser SDK](https://github.com/satspath/satspath-sdk/blob/main/docs/SDK_QUICKSTART.md) network `mainnet` and requires results labeled `bitcoin`. The SDK's separate non-payable mainnet inspection API never authorizes a payment. Direct payments outside SatsPath retain the wallet's usual network support.
+These are eligibility checks only; not every route is guaranteed to be available for every alias. Route availability depends on the proofs and records published for the alias, DNSSEC/CORS/DNS-over-HTTPS reachability, account permissions, compatible solvers, HTTPS ASP limits, and spendable wallet balance. The wallet has no Lightning solver discovery on testnet. The wallet maps Bitcoin mainnet (`bitcoin`) to the [browser SDK](https://github.com/satspath/satspath-sdk/blob/main/docs/SDK_QUICKSTART.md) network `mainnet` and requires results labeled `bitcoin`. The SDK's separate non-payable mainnet inspection API never authorizes a payment. Direct payments outside SatsPath retain the wallet's usual network support.
 
-## Verification
+## Automatic route selection and verification
 
-Obtain public keys through an independent channel. Use compressed public keys of 33 bytes (66 hex characters beginning with `02` or `03`). Never paste a seed or private key.
+**Pay with SatsPath** uses the SatsPath SDK together with real wallet quotes (`PaymentRouter` and native wallet checks) to select the lowest-fee verified route eligible for the active network, account permissions, and spendable balance.
 
-- **On-chain Bitcoin** uses a BIP-353 DNSSEC record by default. Alternatively, choose a signed profile and enter its identity public key. Select **Resolve & verify**. The resulting Bitcoin URI must have a single address and the exact amount.
-- **Lightning** requires the signed profile's identity public key and the receiving Lightning node's public key. **Request & verify invoice** authorizes the SDK to contact the profile, check ownership and request a BOLT11 through LNURL-pay. The SDK verifies the recipient against the receiver key. The wallet checks the invoice network, payment hash, expiry and exact amount in millisatoshis. At resolution the earliest expiry must be at least 60 seconds away.
-- **Arkade** requires the operator's public key, independently obtained from the operator. The SDK looks up the alias with DNSSEC and checks the wallet's active HTTPS operator at `/v1/info`, including network and amount limits. The wallet requires a single Ark destination and exact amount in the returned Bitcoin URI, using canonical `ark1` addresses on Bitcoin mainnet and `tark1` addresses on supported test networks. Both the recipient and the wallet's own Ark address must match the expected network prefix and pinned operator key at import, on continue, and after awaiting the wallet's address at signing.
+- **No activity while typing:** Nothing is fetched or resolved until you press the action button.
+- **Explicit Lightning consent:** When Lightning is eligible for the active network and account permissions, the sheet displays a notice explaining that checking routes may contact the recipient's profile and Lightning provider to request an invoice, and uses the **Compare routes & request invoice** action. When Lightning is not eligible, the action is **Find lowest-fee route** and no invoice is requested.
+- **No raw profile trust:** An unanchored profile is never trusted on its own. Signed profile discovery requires DNSSEC to independently commit to the profile via `sp-profile-hash` (SHA-256 of the canonical profile or canonical signed envelope per SatsPath core), fetched from the well-known SatsPath profile endpoint over HTTPS and bounded by DNSSEC TTL and profile expiry. Claiming an alias registers the name only; it does not publish a profile or payment routes.
+- **On-chain and Lightning comparison:** One alias can compare on-chain Bitcoin and Lightning via a DNSSEC-committed signed profile. On-chain accepts a verified BIP-353 DNSSEC record (dual DNS-over-HTTPS agreement) or a committed profile returning a single valid address URI for the exact amount. Lightning uses the profile's receiver key and current proof, requests a BOLT11 invoice via LNURL-pay only after explicit consent, and validates network, payment hash, expiry, millisatoshi amount, and the native `RouteQuote`.
+- **Direct Arkade:** Under the current SDK, direct Arkade requires its own BIP-353 DNSSEC instruction alone (it cannot be combined with `sp-profile-hash` in the same DNS TXT record). It must match the wallet's active HTTPS ASP origin (`/v1/info`, network, and amount limits), signer key, and own Ark address (`ark1` on Bitcoin mainnet, `tark1` on supported test networks) at selection, import, Continue, and signing.
+- **Proof validity and software scope:** Checks are limited to dual DoH DNSSEC proof validity (within TTL and expiry), committed profile/signature checks, and wallet-side quote binding and explicit signing using the pinned SDK/WASM adapter with no spending credentials. The SDK's non-payable inspection API never authorizes a payment, and neither the Pay with SatsPath form nor its review sheet shows hexadecimal public keys (local own-key storage remains separate under **SatsPath identity**).
 
-No lookup happens while typing. The SDK receives no spending credentials. Resolution uses `createWalletAdapter(sdk).prepare(...)` from the pinned package. The wallet discards pending results if the method, input, provider, network or relevant permissions change. A failed request leaves the user on the selected method.
+The SDK receives no spending credentials. Resolution uses `createWalletAdapter(sdk).prepare(...)` from the pinned package. The wallet discards in-flight results and active quotes whenever inputs change, the sheet closes, the wallet identity changes, or the network, operator, permissions, or spendable balance change.
 
-## Review and confirmation
+## Review, expiry, and confirmation
 
-1. Review the alias, method, destination, amount, network, proof and expiry. Import the verified invoice or address into **Send**.
-2. Select **Continue**. For Lightning the wallet requests a quote for that exact invoice. If the quote fails, select **Continue** again to retry while the invoice is valid. Verify the displayed fees and total. Arkade uses the wallet's native off-chain send. Neither method deducts fees from the verified recipient amount.
-3. **Tap to Sign** authorizes payment. A changed method, mixed targets, changed operator, expired proof, invalid quote or insufficient spendable balance blocks payment. A Lightning quote must match the invoice hash, amount and displayed fees. Returning to the form allows a new quote. Arkade rechecks the operator against the wallet before sending.
+1. Review the selected rail, verified alias, destination or invoice, amount, estimated fee and total, network, proof source (and DNS record name for DNSSEC proofs), routes checked, and expiry.
+2. Automatic quotes last **at most 60 seconds**, capped by the earliest of the route price, quote validity, and DNSSEC/profile proof expiry. Use **Compare routes again** at any time (or after expiry) to fetch a fresh comparison.
+3. Import the verified destination or invoice (along with the quoted `pendingLnSend` for Lightning) into **Send**. The wallet revalidates the result with `validateSatspathBinding` before applying.
+4. Select **Continue**, review the final details, and explicitly press **Tap to Sign** to authorize payment. There is **no auto-send** and **no automatic higher-fee fallback** if the selected route expires, fails, or changes. Neither Lightning nor Arkade deducts fees from the verified recipient amount, and SatsPath on-chain sends never deduct fees from the bound amount on send-max.
+5. An expired quote/proof, changed network/operator/wallet, invalid quote, mixed target, or insufficient spendable balance blocks payment.
 
-To change a verified off-chain amount, remove verification and verify a new payment. Editing or replacing the recipient drops the binding. The wallet never automatically pays through a different method. Verification metadata stays in the send flow. Normal wallet activity records still apply.
+To change a verified off-chain amount, remove verification and compare routes again. Editing or replacing the recipient drops the binding. Verification metadata stays in the send flow; normal wallet activity records still apply.
 
 ## Dependencies and deployment
 
@@ -47,9 +52,9 @@ Keep both `'wasm-unsafe-eval'` and `'unsafe-eval'` out of the document CSP. Serv
 
 ## Current Limits
 
-- Lightning is limited to signed-profile BOLT11 payments. BOLT12 and Silent Payments are unavailable through this flow.
-- Browser resolution depends on CORS and DNS-over-HTTPS provider availability.
-- Non-expiring pinned signed profiles (`expires_at: null`) are accepted when explicitly returned by the SDK for a pinned on-chain profile. DNSSEC and Lightning proofs always require a finite future expiry.
+- Lightning is limited to DNSSEC-committed signed-profile BOLT11 payments. BOLT12 and Silent Payments are unavailable through this flow.
+- Not all routes are guaranteed to be available for every alias; browser resolution depends on published commitments/records, CORS, and DNS-over-HTTPS provider availability.
+- Automatic quotes expire after at most 60 seconds (or earlier if the route price, Lightning quote, DNSSEC TTL, or proof expires).
 - Does not persist aliases in contacts/recents or transaction metadata.
 
 ## Testing
