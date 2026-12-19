@@ -1,14 +1,33 @@
 import { secp256k1 } from '@noble/curves/secp256k1.js'
-import { hex } from '@scure/base'
+import { bech32, hex } from '@scure/base'
+import { isValidOnchainAddressForNetwork, matchesArkOperator } from './satspath'
+
+export const MAINNET_OPERATOR = '038202bebddeb1f7442803897a85eaf3ce9254d07df0172fc3725ab5f0d097779c'
+export const isPilotAddress = (address: unknown): address is string =>
+  typeof address === 'string' && matchesArkOperator(address, MAINNET_OPERATOR, 'bitcoin')
 
 export const ALIAS_CLAIM_ENDPOINT = '/api/aliases/claim'
+export const FOUNDER_CLAIM_DOMAIN = 'satspath.com'
 export const PREVIEW_CLAIM_DOMAIN = 'daemon.satspath.com'
+export function hostedAliasDomain(alias: string): string | undefined {
+  const [name, domain] = alias.split('@')
+  return isCanonicalAliasName(name) &&
+    (domain === PREVIEW_CLAIM_DOMAIN || domain === FOUNDER_CLAIM_DOMAIN) &&
+    alias === name + '@' + domain
+    ? domain
+    : undefined
+}
 export const DEFAULT_CLAIM_TIMEOUT_MS = 15_000
 export const LOCAL_PUBLIC_KEYS_PREFIX = 'satspath.localPublicKeys.v1:'
+export const TESTER_FILE_NAME = 'daemon-wallet-tester'
+export const TESTER_FILE_MAX_BYTES = 50
 
 const ALIAS_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/
 const COMPRESSED_PUBKEY_RE = /^(02|03)[0-9a-f]{64}$/i
 const MAX_DOMAIN_LENGTH = 253
+const TESTER_CODE_RE = /^[0-9a-f]{48}$/
+const TESTER_FILE_RE = /^([0-9a-f]{48})(?:\r?\n)?$/
+const TESTER_AUTH_ORIGIN = `https://${PREVIEW_CLAIM_DOMAIN}`
 
 export type ClaimHostState =
   | { readonly mode: 'live'; readonly domain: string }
@@ -19,6 +38,10 @@ export type AliasClaimErrorCode =
   | 'preview_host'
   | 'bad_request'
   | 'unauthorized'
+  | 'tester_auth_required'
+  | 'publication_incomplete'
+  | 'capacity'
+  | 'rate_limited'
   | 'forbidden'
   | 'conflict'
   | 'offline'
@@ -99,9 +122,37 @@ export const resolveClaimHost = (locationOverride?: Pick<Location, 'protocol' | 
   return { mode: 'preview', previewDomain: PREVIEW_CLAIM_DOMAIN }
 }
 
+type AliasClaimLocation = Pick<Location, 'protocol' | 'hostname'> & {
+  readonly port?: string
+  readonly origin?: string
+}
+
+export const isExactTesterAuthOrigin = (locationOverride?: AliasClaimLocation): boolean => {
+  const loc = locationOverride ?? (typeof window !== 'undefined' ? window.location : undefined)
+  if (!loc) return false
+  if (loc.protocol !== 'https:' || loc.hostname !== PREVIEW_CLAIM_DOMAIN) return false
+  return loc.origin === TESTER_AUTH_ORIGIN && (loc.port === '' || loc.port === '443')
+}
+
+export const isValidTesterCode = (value: unknown): value is string =>
+  typeof value === 'string' && TESTER_CODE_RE.test(value)
+
+export const readTesterCodeFile = async (file: File): Promise<string | null> => {
+  if (file.name !== TESTER_FILE_NAME || file.size === 0 || file.size > TESTER_FILE_MAX_BYTES) {
+    return null
+  }
+  try {
+    const match = TESTER_FILE_RE.exec(await file.text())
+    return match ? match[1] : null
+  } catch {
+    return null
+  }
+}
+
 export const formatFullAlias = (name: string, domain: string): string => `${name}@${domain}`
 
 const mapClaimHttpStatus = (status: number): AliasClaimErrorCode => {
+  if (status === 429) return 'rate_limited'
   if (status === 400) return 'bad_request'
   if (status === 401) return 'unauthorized'
   if (status === 403) return 'forbidden'
@@ -117,30 +168,83 @@ const isJsonContentType = (response: Response): boolean => {
   return header.split(';')[0].trim().toLowerCase() === 'application/json'
 }
 
+const isTesterAuthChallenge = (response: Response, isTesterHost: boolean): boolean =>
+  isTesterHost && response.status === 401 && response.headers?.get('x-satspath-auth')?.trim().toLowerCase() === 'tester'
+
+export const isPilotLnurl = (value: unknown): value is string => {
+  if (typeof value !== 'string' || !/^LNURL1[A-Z0-9]{80,190}$/.test(value)) return false
+  try {
+    const { words } = bech32.decode(value as `LNURL1${string}`, 200)
+    const url = new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(bech32.fromWords(words)))
+    return /^https:\/\/arkade\.money\/lnurl\/[a-f0-9]{32}$/.test(url)
+  } catch {
+    return false
+  }
+}
+
+export const isPilotBitcoinAddress = (value: unknown): value is string =>
+  typeof value === 'string' && /^bc1p[a-z0-9]{58}$/.test(value) && isValidOnchainAddressForNetwork(value, 'bitcoin')
+
 export interface SubmitAliasClaimOptions {
+  readonly onchainAddress?: string
+  readonly lnurl?: string
   readonly name: string
+  readonly founderCode?: string
+  readonly testerCode?: string
+  readonly arkAddress?: string
   readonly timeoutMs?: number
   readonly signal?: AbortSignal
 }
 
 export interface AliasClaimTestDeps {
-  readonly location: Pick<Location, 'protocol' | 'hostname'>
+  readonly location: AliasClaimLocation
   readonly fetchImpl: typeof fetch
 }
 
 const runAliasClaim = async (
-  { name, timeoutMs = DEFAULT_CLAIM_TIMEOUT_MS, signal }: SubmitAliasClaimOptions,
-  location: Pick<Location, 'protocol' | 'hostname'> | undefined,
+  {
+    name,
+    founderCode,
+    testerCode,
+    arkAddress,
+    onchainAddress,
+    lnurl,
+    timeoutMs = DEFAULT_CLAIM_TIMEOUT_MS,
+    signal,
+  }: SubmitAliasClaimOptions,
+  location: AliasClaimLocation | undefined,
   requestFn: typeof fetch | undefined,
 ): Promise<AliasClaimResult> => {
   const host = resolveClaimHost(location)
   if (host.mode !== 'live') return { ok: false, code: 'preview_host' }
   if (!isCanonicalAliasName(name)) return { ok: false, code: 'invalid_name' }
+  const isTesterHost = isExactTesterAuthOrigin(location)
+  const founder = founderCode !== undefined
+  if (
+    founder &&
+    (!isTesterHost ||
+      testerCode !== undefined ||
+      !onchainAddress ||
+      typeof founderCode !== 'string' ||
+      !/^[ -~]{1,96}$/.test(founderCode))
+  ) {
+    return { ok: false, code: 'unauthorized' }
+  }
+  if (arkAddress !== undefined && (!isTesterHost || !isPilotAddress(arkAddress) || (!testerCode && !founder))) {
+    return { ok: false, code: 'bad_request' }
+  }
+  if (onchainAddress !== undefined && (!arkAddress || !isPilotBitcoinAddress(onchainAddress)))
+    return { ok: false, code: 'bad_request' }
+  if (lnurl !== undefined && (!onchainAddress || !isPilotLnurl(lnurl))) return { ok: false, code: 'bad_request' }
+  if (testerCode !== undefined && (!isTesterHost || !isValidTesterCode(testerCode))) {
+    return { ok: false, code: 'unauthorized' }
+  }
+  if (isTesterHost && testerCode && !arkAddress) return { ok: false, code: 'bad_request' }
   if (signal?.aborted) return { ok: false, code: 'aborted' }
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return { ok: false, code: 'offline' }
   if (!requestFn) return { ok: false, code: 'unavailable' }
 
-  const domain = host.domain
+  const domain = founder ? FOUNDER_CLAIM_DOMAIN : host.domain
   const expectedAlias = formatFullAlias(name, domain)
   const controller = new AbortController()
   let settled = false
@@ -180,13 +284,20 @@ const runAliasClaim = async (
   )
 
   try {
+    const headers: Record<string, string> = { 'content-type': 'application/json' }
+    if (founder) {
+      headers.Authorization = 'Basic ' + btoa('founder:' + founderCode)
+    } else if (testerCode !== undefined) {
+      headers.Authorization = `Basic ${btoa(`tester:${testerCode}`)}`
+    }
     const requestPromise = Promise.resolve(
-      requestFn(ALIAS_CLAIM_ENDPOINT, {
+      requestFn(founder ? '/api/aliases/founders' : ALIAS_CLAIM_ENDPOINT, {
         method: 'POST',
+        mode: 'same-origin',
         credentials: 'same-origin',
         redirect: 'error',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ name, domain }),
+        headers,
+        body: JSON.stringify({ name, domain, arkAddress, onchainAddress, lnurl }),
         signal: controller.signal,
       }),
     )
@@ -199,6 +310,11 @@ const runAliasClaim = async (
     if (response.redirected) return { ok: false, code: 'request_failed' }
 
     if (!response.ok) {
+      if (!founder && isTesterAuthChallenge(response, isTesterHost)) {
+        return { ok: false, code: 'tester_auth_required' }
+      }
+      if (arkAddress && response.status === 507) return { ok: false, code: 'capacity' }
+      if (arkAddress && response.status >= 500) return { ok: false, code: 'publication_incomplete' }
       return { ok: false, code: mapClaimHttpStatus(response.status) }
     }
     if (response.status < 200 || response.status >= 300 || !isJsonContentType(response)) {
@@ -224,6 +340,16 @@ const runAliasClaim = async (
       return { ok: false, code: 'invalid_response' }
     }
 
+    if (
+      isTesterHost &&
+      (!arkAddress ||
+        payload.arkAddress !== arkAddress ||
+        payload.onchainAddress !== onchainAddress ||
+        payload.lnurl !== lnurl ||
+        payload.published !== true)
+    ) {
+      return { ok: false, code: 'publication_incomplete' }
+    }
     return { ok: true, status: 'registered', alias: expectedAlias }
   } catch (err) {
     if (aborted || signal?.aborted) return { ok: false, code: 'aborted' }
@@ -240,8 +366,8 @@ const runAliasClaim = async (
 
 /**
  * Claims a managed alias on the current HTTPS origin via POST /api/aliases/claim.
- * Derives the domain exclusively from window.location.hostname and uses global fetch.
- * Sends strictly { name, domain } with same-origin credentials and redirect: 'error'.
+ * Only the exact mainnet pilot can submit reviewed destinations or a founders claim.
+ * Both use fixed same-origin endpoints and distinct credentials.
  */
 export const submitAliasClaim = (options: SubmitAliasClaimOptions): Promise<AliasClaimResult> =>
   runAliasClaim(
@@ -417,7 +543,14 @@ export const translateAliasClaimError = (code: AliasClaimErrorCode, t: AliasTran
       return t('alias.errorPreviewHost')
     case 'bad_request':
       return t('alias.errorBadRequest')
+    case 'rate_limited':
+      return t('alias.rateLimited')
+    case 'capacity':
+      return t('alias.capacity')
+    case 'publication_incomplete':
+      return t('alias.publicationIncomplete')
     case 'unauthorized':
+    case 'tester_auth_required':
       return t('alias.errorUnauthorized')
     case 'forbidden':
       return t('alias.errorForbidden')

@@ -1,5 +1,5 @@
 import Header from './Header'
-import { useContext, useEffect, useState } from 'react'
+import { useContext, useEffect, useId, useState } from 'react'
 import Padded from '../../components/Padded'
 import Toggle from '../../components/Toggle'
 import Select from '../../components/Select'
@@ -12,11 +12,13 @@ import SheetModal from '../../components/SheetModal'
 import { ConfigContext } from '../../providers/config'
 import { WalletContext } from '../../providers/wallet'
 import { BackupContext } from '@/providers/backup'
+import { OperatorContext } from '../../providers/operator'
 import { useTranslation } from '../../providers/language'
 import {
-  configuredLnurlServer,
   lnurlRailLimits,
+  setArkadeLnurlOptIn,
   useLnurlRail,
+  useLnurlServer,
   type OnboardingChoice,
 } from '../../lib/receive/lnurlRail'
 import { lnurlTokenRails, type LnurlTokenRail } from '../../lib/receive/lnurlTokenRails'
@@ -36,9 +38,13 @@ export const TOKEN_EXPLAINER = 'token rails explainer'
 export default function Lnurl() {
   const { backupAndUpdateConfig } = useContext(BackupContext)
   const { config } = useContext(ConfigContext)
-  const { svcWallet, executorSettled, executorSettledCount } = useContext(WalletContext)
+  const { operatorInfo } = useContext(OperatorContext)
+  const { svcWallet, wallet, executorSettled, executorSettledCount } = useContext(WalletContext)
   const { t } = useTranslation()
-  const server = configuredLnurlServer()
+  const optInDisclosureId = useId()
+  const { server, publicAvailable, optedIn } = useLnurlServer(operatorInfo.network, wallet.pubkey)
+  const serverBaseUrl = server?.baseUrl
+  const [optInError, setOptInError] = useState('')
   const [addresses, setAddresses] = useState<{ wallet: typeof svcWallet; arkade: string; boarding?: string }>()
   const ownAddresses = addresses?.wallet === svcWallet ? addresses : undefined
   const [limits, setLimits] = useState<ReturnType<typeof lnurlRailLimits>>([])
@@ -50,7 +56,25 @@ export default function Lnurl() {
   const [addressesError, setAddressesError] = useState('')
 
   useEffect(() => {
-    if (!svcWallet) return
+    setOptInError('')
+  }, [wallet.pubkey, operatorInfo.network])
+
+  useEffect(() => {
+    if (serverBaseUrl) return
+    setClaiming(false)
+    setExplaining(false)
+    setLimits([])
+    setLimitsError('')
+    setTokens([])
+    setOwned([])
+  }, [serverBaseUrl])
+
+  useEffect(() => {
+    if (!svcWallet || !serverBaseUrl) {
+      setAddresses(undefined)
+      setAddressesError('')
+      return
+    }
     setAddressesError('')
     let stale = false
     getDisplayAddresses(svcWallet, { settled: executorSettled })
@@ -71,7 +95,7 @@ export default function Lnurl() {
     return () => {
       stale = true
     }
-  }, [svcWallet, executorSettled, executorSettledCount])
+  }, [svcWallet, serverBaseUrl, executorSettled, executorSettledCount])
 
   const rail = useLnurlRail({
     enabled: Boolean(server),
@@ -79,6 +103,9 @@ export default function Lnurl() {
     arkadeAddress: ownAddresses?.arkade,
     boardingAddress: ownAddresses?.boarding,
     primary: config.lnurlPrimary,
+    server,
+    network: operatorInfo.network,
+    walletPubkey: wallet.pubkey,
   })
 
   useEffect(() => {
@@ -166,84 +193,116 @@ export default function Lnurl() {
     })
   }
 
+  const handleArkadeOptInToggle = () => {
+    setOptInError('')
+    const saved = setArkadeLnurlOptIn(wallet.pubkey, operatorInfo.network, !optedIn)
+    if (!saved) setOptInError(t('settings.arkadeLnurlSaveError'))
+  }
+
   return (
     <>
       <Header text={t('settings.lightningAddress')} back />
       <Content>
         <Padded>
           <FlexCol gap='1.5rem' className='settings-page sp-settings'>
-            <section className='settings-section'>
-              <p className='settings-section-label'>{t('settings.lnurlYours')}</p>
-              {rail.status === 'ready' ? (
-                <>
-                  <Table data={yours} variant='receipt' />
-                  {named ? (
-                    <TextSecondary>
-                      <a
-                        href='#'
-                        onClick={(event) => {
-                          event.preventDefault()
-                          setClaiming(true)
-                        }}
-                      >
-                        {t('receive.haveClaimCode')}
-                      </a>
-                    </TextSecondary>
-                  ) : null}
-                  {namingChoices.length ? null : <ErrorMessage error={Boolean(rail.error)} text={rail.error} />}
-                </>
-              ) : (
-                <TextSecondary>
-                  {rail.status === 'onboarding'
-                    ? t('settings.lnurlNone')
-                    : rail.status === 'failed'
-                      ? rail.error
-                      : addressesError || t('common.loading')}
-                </TextSecondary>
-              )}
-            </section>
-            {/* Hidden under the claim sheet: Select takes arrow keys page-wide, which the code field would feed it. */}
-            {active.length > 1 && !claiming ? (
+            {publicAvailable ? (
               <section className='settings-section'>
-                <p className='settings-section-label'>{t('settings.lnurlPrimary')}</p>
-                <Select
-                  options={active.map((a) => a.handle)}
-                  labels={active.map((a) => a.lightningAddress ?? 'LNURL')}
-                  selected={rail.receiver?.handle ?? ''}
-                  onChange={(handle) => backupAndUpdateConfig({ ...config, lnurlPrimary: handle })}
-                />
-              </section>
-            ) : null}
-            {naming ? (
-              <section className='settings-section'>
-                <p className='settings-section-label'>{t('settings.lnurlAddName')}</p>
-                {namingChoices.some((c) => c !== 'random') ? (
-                  <Button label={t('receive.claimName')} disabled={rail.busy} onClick={() => setClaiming(true)} />
-                ) : null}
-                {namingChoices.includes('random') ? (
-                  <Button label={t('receive.pickForMe')} disabled={rail.busy} onClick={() => name({})} secondary />
-                ) : null}
-                <ErrorMessage error={Boolean(rail.error)} text={rail.error} />
-              </section>
-            ) : null}
-            {sendable.length || limitsError ? (
-              <section className='settings-section'>
-                <p className='settings-section-label'>{t('settings.lnurlLimits')}</p>
-                {sendable.length ? <Table data={sendable} variant='receipt' /> : null}
-                <ErrorMessage error={Boolean(limitsError)} text={limitsError} />
-              </section>
-            ) : null}
-            {tokens.length > 0 ? (
-              <section className='settings-section'>
-                <p className='settings-section-label'>{t('settings.receive')}</p>
+                <p className='settings-section-label'>{t('settings.arkadeLnurlSection')}</p>
+                <p id={optInDisclosureId} className='text-sm font-normal leading-relaxed text-[var(--sp-muted)]'>
+                  {t('settings.arkadeLnurlDisclosure')}
+                </p>
                 <Toggle
-                  checked={config.receiveViaTokens}
-                  onClick={handleTokensChange}
-                  text={t('settings.receiveViaTokens')}
-                  subtext={t('settings.receiveViaTokensSubtext', { units })}
-                  testId='receive-via-tokens'
+                  checked={optedIn}
+                  disabled={!wallet.pubkey}
+                  onClick={handleArkadeOptInToggle}
+                  text={t('settings.arkadeLnurlToggle')}
+                  subtext={t('settings.arkadeLnurlToggleSubtext')}
+                  describedBy={optInDisclosureId}
+                  testId='arkade-lnurl-opt-in'
                 />
+                <ErrorMessage error={Boolean(optInError)} text={optInError} />
               </section>
+            ) : !server ? (
+              <section className='settings-section'>
+                <TextSecondary>{t('settings.arkadeLnurlUnavailable')}</TextSecondary>
+              </section>
+            ) : null}
+            {server ? (
+              <>
+                <section className='settings-section'>
+                  <p className='settings-section-label'>{t('settings.lnurlYours')}</p>
+                  {rail.status === 'ready' ? (
+                    <>
+                      <Table data={yours} variant='receipt' />
+                      {named ? (
+                        <TextSecondary>
+                          <a
+                            href='#'
+                            onClick={(event) => {
+                              event.preventDefault()
+                              setClaiming(true)
+                            }}
+                          >
+                            {t('receive.haveClaimCode')}
+                          </a>
+                        </TextSecondary>
+                      ) : null}
+                      {namingChoices.length ? null : <ErrorMessage error={Boolean(rail.error)} text={rail.error} />}
+                    </>
+                  ) : (
+                    <TextSecondary>
+                      {rail.status === 'onboarding'
+                        ? t('settings.lnurlNone')
+                        : rail.status === 'failed'
+                          ? rail.error
+                          : addressesError || t('common.loading')}
+                    </TextSecondary>
+                  )}
+                </section>
+                {/* Hidden under the claim sheet: Select takes arrow keys page-wide, which the code field would feed it. */}
+                {active.length > 1 && !claiming ? (
+                  <section className='settings-section'>
+                    <p className='settings-section-label'>{t('settings.lnurlPrimary')}</p>
+                    <Select
+                      options={active.map((a) => a.handle)}
+                      labels={active.map((a) => a.lightningAddress ?? 'LNURL')}
+                      selected={rail.receiver?.handle ?? ''}
+                      onChange={(handle) => backupAndUpdateConfig({ ...config, lnurlPrimary: handle })}
+                    />
+                  </section>
+                ) : null}
+                {naming ? (
+                  <section className='settings-section'>
+                    <p className='settings-section-label'>{t('settings.lnurlAddName')}</p>
+                    {namingChoices.some((c) => c !== 'random') ? (
+                      <Button label={t('receive.claimName')} disabled={rail.busy} onClick={() => setClaiming(true)} />
+                    ) : null}
+                    {namingChoices.includes('random') ? (
+                      <Button label={t('receive.pickForMe')} disabled={rail.busy} onClick={() => name({})} secondary />
+                    ) : null}
+                    <ErrorMessage error={Boolean(rail.error)} text={rail.error} />
+                  </section>
+                ) : null}
+                {sendable.length || limitsError ? (
+                  <section className='settings-section'>
+                    <p className='settings-section-label'>{t('settings.lnurlLimits')}</p>
+                    {sendable.length ? <Table data={sendable} variant='receipt' /> : null}
+                    <ErrorMessage error={Boolean(limitsError)} text={limitsError} />
+                  </section>
+                ) : null}
+                {tokens.length > 0 ? (
+                  <section className='settings-section'>
+                    <p className='settings-section-label'>{t('settings.receive')}</p>
+                    <Toggle
+                      checked={config.receiveViaTokens}
+                      onClick={handleTokensChange}
+                      text={t('settings.receiveViaTokens')}
+                      subtext={t('settings.receiveViaTokensSubtext', { units })}
+                      testId='receive-via-tokens'
+                    />
+                  </section>
+                ) : null}
+              </>
             ) : null}
           </FlexCol>
         </Padded>

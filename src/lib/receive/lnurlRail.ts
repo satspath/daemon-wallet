@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from '../../providers/language'
 import {
   arkadeLnurl,
@@ -24,8 +24,106 @@ import { consoleError } from '../logs'
 import { extractError } from '../error'
 import { fromRuntimeEnv } from '../constants'
 import { lnurlPaymentSyncStore } from '../lnurlPaymentRepository'
+import { ARKADE_LNURL_OPT_IN_STORAGE_KEY } from '../storageKeys'
 
 export { lnurlRailLimits, type LnurlRailType } from '@arkade-os/lnurl-client/arkade'
+
+export type LnurlServer = {
+  baseUrl: string
+  domain: string
+}
+
+export const ARKADE_PUBLIC_LNURL_SERVER: LnurlServer = {
+  baseUrl: 'https://lnurl.arkade.sh',
+  domain: 'arkade.money',
+}
+
+type StoredArkadeLnurlOptIn = {
+  enabled: true
+  baseUrl: string
+  domain: string
+  network: 'bitcoin'
+}
+
+const COMPRESSED_PUBKEY_HEX = /^0[23][0-9a-f]{64}$/
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value)
+
+const normalizeWalletPubkey = (walletPubkey?: string): string | undefined => {
+  const normalized = walletPubkey?.trim().toLowerCase()
+  return normalized && COMPRESSED_PUBKEY_HEX.test(normalized) ? normalized : undefined
+}
+
+const isValidArkadeOptIn = (value: unknown): value is StoredArkadeLnurlOptIn =>
+  isPlainObject(value) &&
+  value.enabled === true &&
+  value.baseUrl === ARKADE_PUBLIC_LNURL_SERVER.baseUrl &&
+  value.domain === ARKADE_PUBLIC_LNURL_SERVER.domain &&
+  value.network === 'bitcoin'
+
+const readArkadeOptInMap = (): Record<string, StoredArkadeLnurlOptIn> => {
+  try {
+    const raw = localStorage.getItem(ARKADE_LNURL_OPT_IN_STORAGE_KEY)
+    if (!raw) return {}
+    const parsed: unknown = JSON.parse(raw)
+    if (!isPlainObject(parsed)) return {}
+    const valid: Record<string, StoredArkadeLnurlOptIn> = {}
+    for (const [key, value] of Object.entries(parsed)) {
+      const normalized = normalizeWalletPubkey(key)
+      if (normalized && normalized === key && isValidArkadeOptIn(value)) {
+        valid[normalized] = value
+      }
+    }
+    return valid
+  } catch {
+    return {}
+  }
+}
+
+let arkadeOptInVersion = 0
+const arkadeOptInListeners = new Set<() => void>()
+
+const notifyArkadeLnurlOptIn = (): void => {
+  arkadeOptInVersion += 1
+  arkadeOptInListeners.forEach((fn) => fn())
+}
+
+const onArkadeOptInStorage = (event: StorageEvent): void => {
+  if (event.key === ARKADE_LNURL_OPT_IN_STORAGE_KEY || event.key === null) {
+    notifyArkadeLnurlOptIn()
+  }
+}
+
+export const getArkadeLnurlOptInVersion = (): number => arkadeOptInVersion
+
+export const subscribeArkadeLnurlOptIn = (fn: () => void): (() => void) => {
+  if (typeof window !== 'undefined' && arkadeOptInListeners.size === 0) {
+    window.addEventListener('storage', onArkadeOptInStorage)
+  }
+  arkadeOptInListeners.add(fn)
+  return () => {
+    if (arkadeOptInListeners.delete(fn) && typeof window !== 'undefined' && arkadeOptInListeners.size === 0) {
+      window.removeEventListener('storage', onArkadeOptInStorage)
+    }
+  }
+}
+
+const parseLnurlBaseUrl = (value: string): URL | undefined => {
+  if (!/^[\x21-\x7e]+$/.test(value) || /[\\?#%]/.test(value)) return undefined
+  try {
+    const parsed = new URL(value)
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return undefined
+    if (!parsed.hostname || parsed.username || parsed.password) return undefined
+    if (parsed.search || parsed.hash) return undefined
+    return parsed
+  } catch {
+    return undefined
+  }
+}
+
+const isValidLnurlDomain = (domain: string): boolean =>
+  Boolean(domain) && /^[\x21-\x7e]+$/.test(domain) && !/[/\\?#@%\s]/.test(domain)
 
 /**
  * The server this build offers addresses at, or undefined when none is set.
@@ -36,30 +134,111 @@ export { lnurlRailLimits, type LnurlRailType } from '@arkade-os/lnurl-client/ark
  * `VITE_LNURL_DOMAIN` is only needed where the LUD-16 domain differs from the
  * API host, which is the unusual case.
  */
-export const configuredLnurlServer = () => {
+export const configuredLnurlServer = (): LnurlServer | undefined => {
   const baseUrl = fromRuntimeEnv(import.meta.env.VITE_LNURL_SERVER?.trim())?.replace(/\/+$/, '')
   if (!baseUrl) return undefined
+  const parsed = parseLnurlBaseUrl(baseUrl)
+  if (!parsed) return undefined
+  const domain = (fromRuntimeEnv(import.meta.env.VITE_LNURL_DOMAIN?.trim()) || parsed.hostname).toLowerCase()
+  if (!isValidLnurlDomain(domain)) return undefined
+  return { baseUrl, domain }
+}
+
+/** True when `VITE_LNURL_SERVER` is explicitly set (even if malformed), so we never fall back to the public provider. */
+export const hasCustomLnurlEnvServer = (): boolean => Boolean(fromRuntimeEnv(import.meta.env.VITE_LNURL_SERVER?.trim()))
+
+/** True only on explicit real Bitcoin mainnet when no custom `VITE_LNURL_SERVER` is configured. */
+export const isArkadePublicLnurlAvailable = (network?: string): boolean =>
+  !hasCustomLnurlEnvServer() && network === 'bitcoin'
+
+/** Reads the local per-wallet opt-in for `@arkade.money`; defaults to false for absent, stale, or non-mainnet state. */
+export const isArkadeLnurlOptedIn = (walletPubkey?: string, network?: string): boolean => {
+  if (network !== 'bitcoin') return false
+  const key = normalizeWalletPubkey(walletPubkey)
+  if (!key) return false
+  return Boolean(readArkadeOptInMap()[key])
+}
+
+/** Persists local per-wallet opt-in for `@arkade.money` without modifying provider records on opt-out. */
+export const setArkadeLnurlOptIn = (
+  walletPubkey: string | undefined,
+  network: string | undefined,
+  enabled: boolean,
+): boolean => {
+  const key = normalizeWalletPubkey(walletPubkey)
+  if (!key) return false
+  if (enabled && !isArkadePublicLnurlAvailable(network)) return false
   try {
-    const domain = (
-      fromRuntimeEnv(import.meta.env.VITE_LNURL_DOMAIN?.trim()) || new URL(baseUrl).hostname
-    ).toLowerCase()
-    return { baseUrl, domain }
+    const next = readArkadeOptInMap()
+    if (enabled) {
+      next[key] = {
+        enabled: true,
+        baseUrl: ARKADE_PUBLIC_LNURL_SERVER.baseUrl,
+        domain: ARKADE_PUBLIC_LNURL_SERVER.domain,
+        network: 'bitcoin',
+      }
+    } else {
+      delete next[key]
+    }
+    if (Object.keys(next).length > 0) {
+      localStorage.setItem(ARKADE_LNURL_OPT_IN_STORAGE_KEY, JSON.stringify(next))
+    } else {
+      localStorage.removeItem(ARKADE_LNURL_OPT_IN_STORAGE_KEY)
+    }
+    notifyArkadeLnurlOptIn()
+    return true
   } catch {
-    return undefined
+    return false
   }
 }
 
-/** The facade bound to this build's server and receive identity, or undefined
- *  when unconfigured — claiming, discovery and payer routing all go through it. */
+/**
+ * Active LNURL server for a wallet and network: an explicitly configured
+ * `VITE_LNURL_SERVER` always wins and never falls back to the public provider;
+ * otherwise `@arkade.money` is returned only on explicit Bitcoin mainnet after
+ * per-wallet opt-in.
+ */
+export const resolveLnurlServer = (opts?: { network?: string; walletPubkey?: string }): LnurlServer | undefined => {
+  const customEnv = configuredLnurlServer()
+  if (customEnv) return customEnv
+  if (hasCustomLnurlEnvServer()) return undefined
+  if (opts?.network !== 'bitcoin') return undefined
+  if (!isArkadeLnurlOptedIn(opts.walletPubkey, opts.network)) return undefined
+  return ARKADE_PUBLIC_LNURL_SERVER
+}
+
+export function useLnurlServer(
+  network?: string,
+  walletPubkey?: string,
+): {
+  server: LnurlServer | undefined
+  customEnv: boolean
+  publicAvailable: boolean
+  optedIn: boolean
+} {
+  useSyncExternalStore(subscribeArkadeLnurlOptIn, getArkadeLnurlOptInVersion, getArkadeLnurlOptInVersion)
+  const customEnv = hasCustomLnurlEnvServer()
+  const publicAvailable = !customEnv && network === 'bitcoin'
+  const optedIn = publicAvailable && isArkadeLnurlOptedIn(walletPubkey, network)
+  const server = resolveLnurlServer({ network, walletPubkey })
+  return { server, customEnv, publicAvailable, optedIn }
+}
+
+/** The facade bound to the active server and receive identity, or undefined
+ *  when unconfigured or opted out — claiming, discovery and payer routing all go through it. */
 export function lnurlReceiver(deps: {
   identity: ArkadeSigner
   arkadeAddress: string
   boardingAddress?: string
   store?: PaymentSyncStore
   client?: LnurlClient
+  server?: LnurlServer
+  network?: string
+  walletPubkey?: string
 }): ArkadeLnurl | undefined {
-  const server = configuredLnurlServer()
-  return server && arkadeLnurl({ ...deps, ...server })
+  const { server: explicitServer, network, walletPubkey, ...rest } = deps
+  const server = explicitServer ?? resolveLnurlServer({ network, walletPubkey })
+  return server && arkadeLnurl({ ...rest, ...server })
 }
 
 type PerRail = Partial<Record<LnurlRailType, string>>
@@ -192,15 +371,28 @@ export function useLnurlRail(deps: {
   boardingAddress?: string
   /** Handle of the address to receive on when the identity owns several. */
   primary?: string
+  server?: LnurlServer
+  network?: string
+  walletPubkey?: string
 }): LnurlRail {
-  const { enabled, identity, arkadeAddress, boardingAddress, primary } = deps
+  const { enabled, identity, arkadeAddress, boardingAddress, primary, network, walletPubkey } = deps
+  useSyncExternalStore(subscribeArkadeLnurlOptIn, getArkadeLnurlOptInVersion, getArkadeLnurlOptInVersion)
+  const resolvedServer = deps.server ?? resolveLnurlServer({ network, walletPubkey })
+  const serverBaseUrl = resolvedServer?.baseUrl
+  const serverDomain = resolvedServer?.domain
   const { t } = useTranslation()
   const facade = useMemo(
     () =>
-      enabled && identity && arkadeAddress
-        ? lnurlReceiver({ identity, arkadeAddress, boardingAddress, store: lnurlPaymentSyncStore })
+      enabled && identity && arkadeAddress && serverBaseUrl && serverDomain
+        ? lnurlReceiver({
+            identity,
+            arkadeAddress,
+            boardingAddress,
+            store: lnurlPaymentSyncStore,
+            server: { baseUrl: serverBaseUrl, domain: serverDomain },
+          })
         : undefined,
-    [enabled, identity, arkadeAddress, boardingAddress],
+    [enabled, identity, arkadeAddress, boardingAddress, serverBaseUrl, serverDomain],
   )
   const [receiver, setReceiver] = useState<Receiver>()
   const [choices, setChoices] = useState<OnboardingChoice[]>([])
@@ -225,6 +417,7 @@ export function useLnurlRail(deps: {
     setLoadFailed(false)
     setBusy(false)
     setWalletLnurl(undefined)
+    setLoadedFor(undefined)
     if (!facade) return
     let stale = false
     // Aborted with this facade, so neither discovery nor a claim started under it binds stale destinations.

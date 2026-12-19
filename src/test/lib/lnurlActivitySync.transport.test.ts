@@ -8,6 +8,7 @@ vi.mock('../../lib/receive/lnurlRail', async () => {
   const server = { baseUrl: 'https://lnurl.test', domain: 'lnurl.test' }
   return {
     configuredLnurlServer: () => server,
+    resolveLnurlServer: () => server,
     lnurlReceiver: ({ client, store }: { client?: LnurlClient; store: PaymentSyncStore }) => ({
       domain: server.domain,
       token: async () => 'test-token',

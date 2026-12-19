@@ -26,6 +26,7 @@ import {
   mockWalletContextValue,
 } from '../mocks'
 import type { Config } from '../../../lib/types'
+import { ARKADE_PUBLIC_LNURL_SERVER, setArkadeLnurlOptIn } from '../../../lib/receive/lnurlRail'
 import {
   BTC_USD,
   DECODABLE_ARK,
@@ -123,10 +124,20 @@ const receiveTree = (
   statefulFlow = false,
   wallet = svcWallet,
   walletContext: object = {},
+  network?: string,
 ) => (
   <ToastProvider>
     <NavigationContext.Provider value={mockNavigationContextValue}>
-      <OperatorContext.Provider value={mockOperatorContextValue as never}>
+      <OperatorContext.Provider
+        value={
+          (network === undefined
+            ? mockOperatorContextValue
+            : {
+                ...mockOperatorContextValue,
+                operatorInfo: { ...mockOperatorContextValue.operatorInfo, network },
+              }) as never
+        }
+      >
         <ConfigContext.Provider
           value={
             {
@@ -186,7 +197,8 @@ const renderReceive = (
   recv: object = {},
   statefulFlow = false,
   walletContext: object = {},
-) => render(receiveTree(satoshis, config, vi.fn(), recv, statefulFlow, svcWallet, walletContext))
+  network?: string,
+) => render(receiveTree(satoshis, config, vi.fn(), recv, statefulFlow, svcWallet, walletContext, network))
 // Keeps the amount the screen sets, for flows that clear or change it through the screen's own buttons.
 function LiveAmount({ initial, config }: { initial: number; config: Partial<Config> }) {
   const [satoshis, setSatoshis] = useState(initial)
@@ -1165,4 +1177,108 @@ describe('Receive screen, token rails', () => {
         .sort(),
     ).toEqual(['ff-usdtarbitrum', 'lightning'])
   })
+})
+
+describe('Receive screen, Arkade public LNURL opt-in', () => {
+  const PUBKEY_A = '02' + 'aa'.repeat(32)
+  const PUBKEY_B = '03' + 'bb'.repeat(32)
+
+  const fakeArkadeReceiveFetch = () => {
+    const json = (body: unknown, status = 200) =>
+      ({ ok: status >= 200 && status < 300, status, statusText: String(status), json: async () => body }) as Response
+    return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input))
+      const method = init?.method ?? 'GET'
+      if (url.origin !== ARKADE_PUBLIC_LNURL_SERVER.baseUrl && url.hostname !== ARKADE_PUBLIC_LNURL_SERVER.domain) {
+        throw new Error(`unexpected origin ${url.origin}`)
+      }
+      if (url.pathname === '/lnurl/address' && method === 'GET') {
+        return json([
+          {
+            handle: 'alice',
+            username: 'alice',
+            lightningAddress: 'alice@arkade.money',
+            lnurl: 'LNURL1ALICE',
+            nameless: false,
+            sessionLnurl: null,
+            status: 'active',
+            domain: 'arkade.money',
+          },
+        ])
+      }
+      if (url.pathname === '/lnurl/address/alice/arkade' && method === 'POST') return json({})
+      if (url.pathname === '/.well-known/lnurlp/alice') {
+        return json({
+          tag: 'payRequest',
+          callback: 'https://lnurl.arkade.sh/callback/alice',
+          minSendable: 1_000,
+          maxSendable: 100_000_000_000,
+          metadata: '[]',
+          paymentOptions: [{ id: 'lightning', type: 'lightning' }],
+        })
+      }
+      if (url.pathname === '/callback/alice') {
+        return json({ pr: fakeInvoice(Number(url.searchParams.get('amount'))), routes: [] })
+      }
+      return json({ error: `no route ${method} ${url.pathname}` }, 404)
+    })
+  }
+
+  beforeEach(() => {
+    localStorage.clear()
+    vi.stubEnv('VITE_LNURL_SERVER', '')
+    vi.stubEnv('VITE_LNURL_DOMAIN', '')
+  })
+
+  afterEach(() => {
+    localStorage.clear()
+  })
+
+  it('keeps swap fallback and makes zero calls on Bitcoin mainnet before opt-in or for another wallet', async () => {
+    const fetchMock = fakeArkadeReceiveFetch()
+    vi.stubGlobal('fetch', fetchMock)
+    setArkadeLnurlOptIn(PUBKEY_B, 'bitcoin', true)
+    receiveLightning.mockResolvedValue({ id: 'swap-id', invoice: 'lnbc10mock' })
+
+    renderReceive(10_000, {}, {}, false, { wallet: { nextRollover: 0, pubkey: PUBKEY_A } }, 'bitcoin')
+
+    await waitFor(() => expect(receiveLightning).toHaveBeenCalledWith(10_000))
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('uses Arkade LNURL only after opt-in on Bitcoin mainnet and falls back to swap after opt-out', async () => {
+    const fetchMock = fakeArkadeReceiveFetch()
+    vi.stubGlobal('fetch', fetchMock)
+    setArkadeLnurlOptIn(PUBKEY_A, 'bitcoin', true)
+    receiveLightning.mockResolvedValue({ id: 'swap-after-opt-out', invoice: 'lnbc10swap' })
+
+    renderReceive(10_000, {}, {}, false, { wallet: { nextRollover: 0, pubkey: PUBKEY_A } }, 'bitcoin')
+
+    await waitFor(async () => expect(await qrLightning()).toBe(fakeInvoice(10_000_000)))
+    expect(receiveLightning).not.toHaveBeenCalled()
+
+    const callsBeforeOptOut = fetchMock.mock.calls.length
+    act(() => {
+      setArkadeLnurlOptIn(PUBKEY_A, 'bitcoin', false)
+    })
+
+    await waitFor(() => expect(receiveLightning).toHaveBeenCalledWith(10_000))
+    await act(async () => {})
+    expect(fetchMock).toHaveBeenCalledTimes(callsBeforeOptOut)
+  })
+
+  it.each(['testnet', 'unknown'])(
+    'ignores stored opt-in on %s and uses the swap fallback with zero Arkade calls',
+    async (network) => {
+      const fetchMock = fakeArkadeReceiveFetch()
+      vi.stubGlobal('fetch', fetchMock)
+      setArkadeLnurlOptIn(PUBKEY_A, 'bitcoin', true)
+      receiveLightning.mockResolvedValue({ id: 'swap-id', invoice: 'lnbc10mock' })
+
+      renderReceive(10_000, {}, {}, false, { wallet: { nextRollover: 0, pubkey: PUBKEY_A } }, network)
+
+      await waitFor(() => expect(receiveLightning).toHaveBeenCalledWith(10_000))
+      expect(fetchMock).not.toHaveBeenCalled()
+    },
+  )
 })

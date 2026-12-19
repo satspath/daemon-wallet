@@ -62,6 +62,36 @@ export const translations = {
       claimAnotherAction: 'Claim another',
       claimConfirmAction: 'Confirm and claim',
       claimConfirmHint: 'Sends only {alias} to this site.',
+      capacity: 'This pilot has no free alias slots.',
+      publishScope:
+        'Claiming publicly links this wallet’s Bitcoin and Arkade addresses and its active Lightning receiver. Arkade may include its own identifier in invoice metadata.',
+      lightningUnavailable: 'The Lightning receiver is not ready. Check Lightning address in Advanced and try again.',
+      noLightning: 'Lightning is off. To include it, enable Lightning address in Advanced before claiming.',
+      nostrCheck: 'Verify via Nostr',
+      nostrNotice:
+        'This checks the alias with the domain and relays. A known public key skips the domain query. It does not authorize payments or save keys.',
+      nostrPin: 'Optional Nostr public key (64 hex characters)',
+      nostrOk: 'Signed profile verified. Nostr author',
+      nostrFail: 'Could not verify a current signed profile.',
+      currentAlias: 'Current SatsPath alias',
+      founderCode: 'Founders access code',
+      founderHint: 'Enter the shared code to claim {alias}. Never enter your wallet password or recovery phrase.',
+      founderInvalid: 'Check your founders code and try again.',
+      rateLimited: 'Too many attempts. Wait a minute and try again.',
+      nostrPublication:
+        'Confirming also publishes your alias and payment destinations on Nostr. The service manages a separate profile key and renews the signature automatically. Relays may keep copies.',
+      published:
+        'Payment destinations published. Nostr publication is scheduled. The alias appears after DNS verification.',
+      addressUnavailable: 'Could not verify this wallet’s Arkade mainnet address. Check the wallet and review again.',
+      publicationIncomplete: 'Publication could not be confirmed. Retry the same alias and address.',
+      copyReceiveAlias: 'Copy SatsPath alias',
+      receiveAliasPending:
+        'Verifying your SatsPath alias. DNS updates can take a while. This screen retries automatically.',
+      testerCode: 'Tester access code',
+      testerFile: 'Or select daemon-wallet-tester',
+      testerHint:
+        'The pilot requires a tester code to register {alias}. Never enter your wallet password or recovery phrase.',
+      testerInvalid: 'Enter your tester code or select the original access file.',
       claimDomainLabel: 'Provider site',
       claimEditAction: 'Edit name',
       claimNameHint: '1–63 lowercase letters, numbers, or internal hyphens.',
@@ -784,6 +814,14 @@ export const translations = {
       advanced: 'Advanced',
       allowNotifications: 'Allow notifications',
       appearance: 'Appearance',
+      arkadeLnurlDisclosure:
+        'Off by default. Turning this on connects this wallet to @arkade.money at https://lnurl.arkade.sh and shares your receive addresses and a service authentication token. Your seed stays on this device. Turning it off stops future use on this wallet, and the provider keeps existing records.',
+      arkadeLnurlSaveError: 'Could not save your Lightning address preference. Storage may be unavailable.',
+      arkadeLnurlSection: 'Arkade Lightning address',
+      arkadeLnurlToggle: 'Use @arkade.money',
+      arkadeLnurlToggleSubtext: 'Optional address, off by default.',
+      arkadeLnurlUnavailable:
+        'Arkade Lightning address opt-in is only available on Bitcoin mainnet when no custom LNURL server is configured.',
       arkadeMint: 'Arkade Mint',
       auto: 'Auto',
       backup: 'Backup',
@@ -1254,6 +1292,39 @@ export const translations = {
       claimAnotherAction: 'Reclamar otro',
       claimConfirmAction: 'Confirmar y reclamar',
       claimConfirmHint: 'Envía solo {alias} a este sitio.',
+      capacity: 'No quedan alias disponibles en este piloto.',
+      publishScope:
+        'El alias vincula públicamente las direcciones Bitcoin y Arkade y el receptor Lightning activo. Arkade puede incluir su identificador en la factura.',
+      lightningUnavailable:
+        'El receptor Lightning todavía no está listo. Revisá Dirección Lightning en Avanzado y volvé a intentarlo.',
+      noLightning:
+        'Lightning está desactivado. Para incluirlo, activá Dirección Lightning en Avanzado antes de reclamar.',
+      nostrCheck: 'Verificar por Nostr',
+      nostrNotice:
+        'Consulta el alias en su dominio y en los relays. Si indicás una clave pública, se omite la consulta al dominio. No autoriza pagos ni guarda claves.',
+      nostrPin: 'Clave pública Nostr opcional (64 caracteres hexadecimales)',
+      nostrOk: 'Perfil firmado verificado. Autor Nostr',
+      nostrFail: 'No se pudo verificar un perfil firmado vigente.',
+      currentAlias: 'Alias actual de SatsPath',
+      founderCode: 'Código de acceso para founders',
+      founderHint:
+        'Ingresá el código compartido para reclamar {alias}. Nunca ingreses la contraseña de tu wallet ni tu frase de recuperación.',
+      founderInvalid: 'Revisá el código de founders y volvé a intentarlo.',
+      rateLimited: 'Demasiados intentos. Esperá un minuto y volvé a intentarlo.',
+      nostrPublication:
+        'Al confirmar, también se publican tu alias y destinos de cobro en Nostr. El servicio administra una clave por perfil y renueva la firma automáticamente. Los relays pueden conservar copias.',
+      published:
+        'Destinos publicados. La publicación en Nostr quedó programada. El alias aparecerá tras verificar el DNS.',
+      addressUnavailable: 'No se pudo verificar la dirección Arkade de mainnet. Revisá la wallet y volvé a intentarlo.',
+      publicationIncomplete: 'No se pudo confirmar la publicación. Reintentá con el mismo alias y dirección.',
+      copyReceiveAlias: 'Copiar alias de SatsPath',
+      receiveAliasPending:
+        'Verificando tu alias de SatsPath. El DNS puede tardar en actualizarse. Esta pantalla reintenta automáticamente.',
+      testerCode: 'Código de acceso del piloto',
+      testerFile: 'O elegí el archivo daemon-wallet-tester',
+      testerHint:
+        'Para registrar {alias} necesitás el código del piloto. Nunca ingreses tu contraseña de la wallet ni la frase de recuperación.',
+      testerInvalid: 'Ingresá el código del piloto o seleccioná el archivo de acceso original.',
       claimDomainLabel: 'Sitio del proveedor',
       claimEditAction: 'Editar nombre',
       claimNameHint: '1–63 letras minúsculas, números o guiones internos.',
@@ -1984,6 +2055,15 @@ export const translations = {
       advanced: 'Avanzado',
       allowNotifications: 'Permitir notificaciones',
       appearance: 'Apariencia',
+      arkadeLnurlDisclosure:
+        'Desactivada por defecto. Al activarla, esta wallet se conecta a @arkade.money en https://lnurl.arkade.sh y comparte tus direcciones de recepción y un token de autenticación del servicio. Tu semilla permanece en este dispositivo. Al desactivarla se detiene su uso futuro en esta wallet, y el proveedor conserva los registros existentes.',
+      arkadeLnurlSaveError:
+        'No se pudo guardar tu preferencia de dirección Lightning. El almacenamiento puede no estar disponible.',
+      arkadeLnurlSection: 'Dirección Lightning de Arkade',
+      arkadeLnurlToggle: 'Usar @arkade.money',
+      arkadeLnurlToggleSubtext: 'Dirección opcional, desactivada por defecto.',
+      arkadeLnurlUnavailable:
+        'La activación opcional de la dirección Lightning de Arkade solo está disponible en la red principal de Bitcoin cuando no hay un servidor LNURL personalizado configurado.',
       arkadeMint: 'Arkade Mint',
       auto: 'Auto',
       backup: 'Respaldo',
@@ -2459,6 +2539,40 @@ export const translations = {
       claimAnotherAction: 'Registrar outro',
       claimConfirmAction: 'Confirmar e registrar',
       claimConfirmHint: 'Envia apenas {alias} para este site.',
+      capacity: 'Não há mais vagas para aliases neste piloto.',
+      publishScope:
+        'O apelido vincula publicamente os endereços Bitcoin e Arkade e o receptor Lightning ativo. A Arkade pode incluir seu identificador na fatura.',
+      lightningUnavailable:
+        'O receptor Lightning ainda não está pronto. Confira o endereço Lightning em Avançado e tente novamente.',
+      noLightning:
+        'Lightning está desativado. Para incluí-lo, ative o endereço Lightning em Avançado antes de reivindicar.',
+      nostrCheck: 'Verificar pelo Nostr',
+      nostrNotice:
+        'Consulta o apelido no domínio e nos relays. Com uma chave pública, a consulta ao domínio é omitida. Não autoriza pagamentos nem salva chaves.',
+      nostrPin: 'Chave pública Nostr opcional (64 caracteres hexadecimais)',
+      nostrOk: 'Perfil assinado verificado. Autor Nostr',
+      nostrFail: 'Não foi possível verificar um perfil assinado vigente.',
+      currentAlias: 'Apelido atual do SatsPath',
+      founderCode: 'Código de acesso para founders',
+      founderHint:
+        'Digite o código compartilhado para registrar {alias}. Nunca informe a senha da carteira ou a frase de recuperação.',
+      founderInvalid: 'Confira o código de founders e tente de novo.',
+      rateLimited: 'Muitas tentativas. Aguarde um minuto e tente novamente.',
+      nostrPublication:
+        'A confirmação também publica seu apelido e seus destinos de pagamento no Nostr. O serviço gerencia uma chave por perfil e renova a assinatura automaticamente. Os relays podem manter cópias.',
+      published:
+        'Destinos publicados. A publicação no Nostr foi agendada. O apelido aparecerá após a verificação do DNS.',
+      addressUnavailable:
+        'Não foi possível verificar o endereço Arkade da rede principal. Confira a carteira e tente novamente.',
+      publicationIncomplete: 'Não foi possível confirmar a publicação. Tente novamente com o mesmo alias e endereço.',
+      copyReceiveAlias: 'Copiar alias SatsPath',
+      receiveAliasPending:
+        'Verificando seu alias SatsPath. O DNS pode demorar para atualizar. Esta tela tenta novamente automaticamente.',
+      testerCode: 'Código de acesso do piloto',
+      testerFile: 'Ou escolha o arquivo daemon-wallet-tester',
+      testerHint:
+        'Para registrar {alias}, use o código do piloto. Nunca informe a senha da carteira ou a frase de recuperação.',
+      testerInvalid: 'Digite seu código do piloto ou selecione o arquivo de acesso original.',
       claimDomainLabel: 'Site do provedor',
       claimEditAction: 'Editar nome',
       claimNameHint: '1–63 letras minúsculas, números ou hífens internos.',
@@ -3192,6 +3306,15 @@ export const translations = {
       advanced: 'Avançado',
       allowNotifications: 'Permitir notificações',
       appearance: 'Aparência',
+      arkadeLnurlDisclosure:
+        'Desativado por padrão. Ao ativar, esta carteira se conecta a @arkade.money em https://lnurl.arkade.sh e compartilha seus endereços de recebimento e um token de autenticação do serviço. Sua semente permanece neste dispositivo. Ao desativar, o uso futuro nesta carteira é interrompido, e o provedor mantém os registros existentes.',
+      arkadeLnurlSaveError:
+        'Não foi possível salvar sua preferência de endereço Lightning. O armazenamento pode estar indisponível.',
+      arkadeLnurlSection: 'Endereço Lightning da Arkade',
+      arkadeLnurlToggle: 'Usar @arkade.money',
+      arkadeLnurlToggleSubtext: 'Endereço opcional, desativado por padrão.',
+      arkadeLnurlUnavailable:
+        'A ativação opcional do endereço Lightning da Arkade só está disponível na rede principal do Bitcoin quando nenhum servidor LNURL personalizado está configurado.',
       arkadeMint: 'Arkade Mint',
       auto: 'Automático',
       backup: 'Backup',

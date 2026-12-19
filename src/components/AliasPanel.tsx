@@ -1,5 +1,6 @@
 import { useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import { AtSign, Check, Copy, KeyRound, ShieldAlert, X } from 'lucide-react'
+import { Crown, AtSign, Check, Copy, KeyRound, ShieldAlert, X } from 'lucide-react'
+import NostrAliasCheck from './NostrAliasCheck'
 import BrandMark from './BrandMark'
 import Button from './Button'
 import SheetModal from './SheetModal'
@@ -7,12 +8,21 @@ import { useToast } from './Toast'
 import {
   clearLocalPublicKeys,
   formatFullAlias,
+  FOUNDER_CLAIM_DOMAIN,
   getLocalPublicKeysStorageKey,
   isCanonicalAliasName,
+  isExactTesterAuthOrigin,
+  isPilotAddress,
+  isPilotBitcoinAddress,
+  isPilotLnurl,
+  isValidTesterCode,
   readLocalPublicKeys,
+  readTesterCodeFile,
   resolveClaimHost,
   saveLocalPublicKeys,
   submitAliasClaim,
+  TESTER_FILE_MAX_BYTES,
+  TESTER_FILE_NAME,
   translateAliasClaimError,
   translateLocalPublicKeyError,
   validateCompressedPubkey,
@@ -20,9 +30,13 @@ import {
   type LocalPublicKeys,
 } from '../lib/aliasClaim'
 import { copyToClipboard } from '../lib/clipboard'
+import { getDisplayAddresses } from '../lib/operator'
 import { readWalletFromStorage } from '../lib/storage'
 import { useTranslation } from '../providers/language'
 import { OperatorContext } from '../providers/operator'
+import { useReceiveAliases } from '../hooks/useReceiveAliases'
+import { useLnurlRail, useLnurlServer } from '../lib/receive/lnurlRail'
+import { ConfigContext } from '../providers/config'
 import { WalletContext } from '../providers/wallet'
 
 type AliasTab = 'claim' | 'keys'
@@ -64,18 +78,21 @@ const readSafeWalletScope = (raw: unknown): { readonly walletId: string; readonl
 export default function AliasPanel() {
   const { t } = useTranslation()
   const { toast } = useToast()
-  const { wallet } = useContext(WalletContext)
+  const { wallet, svcWallet, executorSettled, executorSettledCount } = useContext(WalletContext)
   const { operatorInfo } = useContext(OperatorContext)
 
   const [isOpen, setIsOpen] = useState(false)
   const [activeTab, setActiveTab] = useState<AliasTab>('claim')
 
-  // Claim state (ephemeral, never persisted silently or shown on the dashboard).
+  // Claim drafts stay local. The dashboard only shows independently verified names.
+  const [founder, setFounder] = useState(false)
   const [claimName, setClaimName] = useState('')
   const [claimStep, setClaimStep] = useState<ClaimStep>('input')
   const [claiming, setClaiming] = useState(false)
   const [claimError, setClaimError] = useState('')
   const [registeredAlias, setRegisteredAlias] = useState<string | null>(null)
+  const [reviewed, setReviewed] = useState<{ arkAddress: string; onchainAddress: string; lnurl?: string }>()
+  const [testerAuthRequired, setTesterAuthRequired] = useState(false)
 
   const claimInFlightRef = useRef(false)
   const claimRequestIdRef = useRef(0)
@@ -85,6 +102,8 @@ export default function AliasPanel() {
   const keysTabRef = useRef<HTMLButtonElement | null>(null)
   const claimNameInputRef = useRef<HTMLInputElement | null>(null)
   const claimConfirmRef = useRef<HTMLDivElement | null>(null)
+  const testerCodeInputRef = useRef<HTMLInputElement | null>(null)
+  const testerFileInputRef = useRef<HTMLInputElement | null>(null)
   const pendingInputFocusRef = useRef(false)
   const prevClaimStepRef = useRef<ClaimStep>('input')
   const walletResetRef = useRef(false)
@@ -113,9 +132,74 @@ export default function AliasPanel() {
 
   const host = resolveClaimHost()
   const isPreviewHost = host.mode === 'preview'
-  const displayDomain = host.mode === 'live' ? host.domain : host.previewDomain
+  const isTesterAuthHost = isExactTesterAuthOrigin()
+  const displayDomain = founder ? FOUNDER_CLAIM_DOMAIN : host.mode === 'live' ? host.domain : host.previewDomain
   const isNameValid = isCanonicalAliasName(claimName)
   const previewFullAlias = isNameValid ? formatFullAlias(claimName, displayDomain) : ''
+
+  const { config } = useContext(ConfigContext)
+  const { optedIn, server } = useLnurlServer(operatorNetwork, wallet.pubkey)
+  const [display, setDisplay] = useState<{
+    owner: typeof svcWallet
+    scope: string
+    ark: string
+    bitcoin: string
+    settled: number
+  }>()
+  const activePilot = isTesterAuthHost || window.location.origin === 'http://127.0.0.1:18983'
+  useEffect(() => {
+    setDisplay(undefined)
+    if (!activePilot || !svcWallet || !hasScope || operatorNetwork !== 'bitcoin' || walletResetDetected) return
+    let stale = false
+    void getDisplayAddresses(svcWallet, { settled: executorSettled })
+      .then(({ displayOffchainAddr: ark, boardingAddr: bitcoin }) => {
+        if (!stale && isPilotAddress(ark))
+          setDisplay({ owner: svcWallet, scope: scopeKey, ark, bitcoin, settled: executorSettledCount })
+      })
+      .catch(() => {})
+    return () => {
+      stale = true
+    }
+  }, [
+    svcWallet,
+    activePilot,
+    hasScope,
+    operatorNetwork,
+    scopeKey,
+    executorSettledCount,
+    executorSettled,
+    walletResetDetected,
+    registeredAlias,
+  ])
+  const current =
+    hasScope &&
+    !walletResetDetected &&
+    display &&
+    display.owner === svcWallet &&
+    display.scope === scopeKey &&
+    display.settled === executorSettledCount
+      ? display
+      : undefined
+  const { aliases, pending } = useReceiveAliases(current?.ark, operatorNetwork)
+  const receiver = useLnurlRail({
+    enabled: isTesterAuthHost && isOpen && activeTab === 'claim' && optedIn && !!current,
+    identity: svcWallet?.identity,
+    arkadeAddress: current?.ark,
+    boardingAddress: current?.bitcoin,
+    primary: config.lnurlPrimary,
+    network: operatorNetwork,
+    walletPubkey: wallet.pubkey,
+    server,
+  })
+  const stableLnurl = optedIn && receiver.status === 'ready' ? receiver.receiver?.lnurl?.toUpperCase() : undefined
+  const receiverUnavailable = optedIn && !isPilotLnurl(stableLnurl)
+  const currentLnurl = useRef(stableLnurl)
+  currentLnurl.current = stableLnurl
+
+  const clearTesterInputs = () => {
+    if (testerCodeInputRef.current) testerCodeInputRef.current.value = ''
+    if (testerFileInputRef.current) testerFileInputRef.current.value = ''
+  }
 
   const cancelInFlightClaim = () => {
     claimRequestIdRef.current += 1
@@ -126,7 +210,10 @@ export default function AliasPanel() {
   }
 
   const resetClaimFlow = () => {
+    setReviewed(undefined)
     cancelInFlightClaim()
+    clearTesterInputs()
+    setTesterAuthRequired(false)
     setClaimStep('input')
     setClaimError('')
     setRegisteredAlias(null)
@@ -194,7 +281,7 @@ export default function AliasPanel() {
     setClaimName('')
     pendingInputFocusRef.current = false
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scopeKey])
+  }, [scopeKey, svcWallet])
 
   // Reload scoped keys and reset transient state whenever the sheet opens or scope changes.
   useEffect(() => {
@@ -264,6 +351,12 @@ export default function AliasPanel() {
     }
   }, [claimStep, isOpen, activeTab, registeredAlias])
 
+  // Focus tester code input when an exact daemon host requests tester auth.
+  useEffect(() => {
+    if (!isOpen || activeTab !== 'claim' || claimStep !== 'confirm' || !isTesterAuthHost || !testerAuthRequired) return
+    testerCodeInputRef.current?.focus({ preventScroll: true })
+  }, [isOpen, activeTab, claimStep, isTesterAuthHost, testerAuthRequired])
+
   // Cleanup active timers and claim abort controller on unmount.
   useEffect(() => {
     return () => {
@@ -271,17 +364,23 @@ export default function AliasPanel() {
       claimInFlightRef.current = false
       claimAbortRef.current?.abort()
       claimAbortRef.current = null
+      clearTesterInputs()
       if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current)
     }
   }, [])
 
-  const openSheet = (tab: AliasTab) => {
+  const openSheet = (tab: AliasTab, useFounder = false) => {
+    resetClaimFlow()
+    setClaimName('')
+    setFounder(useFounder && activePilot && network === 'bitcoin')
     setActiveTab(tab)
     setIsOpen(true)
   }
 
   const handleClose = () => {
     cancelInFlightClaim()
+    clearTesterInputs()
+    setTesterAuthRequired(false)
     setIsOpen(false)
   }
 
@@ -305,13 +404,48 @@ export default function AliasPanel() {
 
   const handleClaimNameChange = (value: string) => {
     if (claiming) return
+    clearTesterInputs()
+    setTesterAuthRequired(false)
     setClaimName(value)
     setClaimStep('input')
     setClaimError('')
     setRegisteredAlias(null)
   }
 
-  const handleReviewClaim = () => {
+  const handleTesterFileChange = () => {
+    if (testerCodeInputRef.current) testerCodeInputRef.current.value = ''
+    const file = testerFileInputRef.current?.files?.[0]
+    if (!file) return
+    if (file.name !== TESTER_FILE_NAME || file.size === 0 || file.size > TESTER_FILE_MAX_BYTES) {
+      if (testerFileInputRef.current) testerFileInputRef.current.value = ''
+      setClaimError(t('alias.testerInvalid'))
+      return
+    }
+    setClaimError('')
+  }
+
+  const receiveAddress = async () => {
+    if (!svcWallet || network !== 'bitcoin' || operatorNetwork !== 'bitcoin' || !isActiveWalletScopeValid()) return
+    try {
+      const { displayOffchainAddr: arkAddress, boardingAddr: onchainAddress } = await getDisplayAddresses(svcWallet, {
+        settled: executorSettled,
+      })
+      if (!isPilotAddress(arkAddress) || !isPilotBitcoinAddress(onchainAddress) || !isActiveWalletScopeValid()) return
+      if (
+        optedIn &&
+        (!isPilotLnurl(stableLnurl) ||
+          stableLnurl !== currentLnurl.current ||
+          current?.ark !== arkAddress ||
+          current?.bitcoin !== onchainAddress)
+      )
+        return
+      return { arkAddress, onchainAddress, lnurl: stableLnurl }
+    } catch {
+      return
+    }
+  }
+
+  const handleReviewClaim = async () => {
     if (isPreviewHost || claiming) return
     if (!isCanonicalAliasName(claimName)) {
       setClaimError(t('alias.errorInvalidName'))
@@ -319,6 +453,17 @@ export default function AliasPanel() {
     }
     setClaimError('')
     setRegisteredAlias(null)
+    if (isTesterAuthHost) {
+      const id = ++claimRequestIdRef.current
+      setClaiming(true)
+      const address = await receiveAddress()
+      if (claimRequestIdRef.current !== id) return
+      setClaiming(false)
+      if (!address)
+        return setClaimError(t(receiverUnavailable ? 'alias.lightningUnavailable' : 'alias.addressUnavailable'))
+      setReviewed(address)
+    }
+    if (founder) setTesterAuthRequired(true)
     setClaimStep('confirm')
   }
 
@@ -343,22 +488,81 @@ export default function AliasPanel() {
     setClaimError('')
     setRegisteredAlias(null)
 
+    let testerCode: string | undefined
+    let founderCode: string | undefined
+    if (founder) {
+      founderCode = testerCodeInputRef.current?.value
+      clearTesterInputs()
+      if (!isTesterAuthHost || !founderCode || !/^[ -~]{1,96}$/.test(founderCode)) {
+        cancelInFlightClaim()
+        setClaimError(t('alias.founderInvalid'))
+        return
+      }
+    } else if (isTesterAuthHost && testerAuthRequired) {
+      const file = testerFileInputRef.current?.files?.[0]
+      const typedCode = testerCodeInputRef.current?.value
+      clearTesterInputs()
+      const code = file ? await readTesterCodeFile(file) : typedCode
+      if (claimRequestIdRef.current !== requestId) return
+      if (!isValidTesterCode(code)) {
+        cancelInFlightClaim()
+        setClaimError(t('alias.testerInvalid'))
+        return
+      }
+      testerCode = code
+    }
+
+    if (isTesterAuthHost) {
+      const address = await receiveAddress()
+      if (claimRequestIdRef.current !== requestId) return
+      if (
+        !address ||
+        !reviewed ||
+        address.arkAddress !== reviewed.arkAddress ||
+        address.onchainAddress !== reviewed.onchainAddress ||
+        address.lnurl !== reviewed.lnurl
+      ) {
+        resetClaimFlow()
+        setClaimError(t(receiverUnavailable ? 'alias.lightningUnavailable' : 'alias.addressUnavailable'))
+        return
+      }
+    }
     const result = await submitAliasClaim({
       name: claimName,
       signal: controller.signal,
+      ...(founderCode !== undefined
+        ? { founderCode, ...reviewed, timeoutMs: 70_000 }
+        : testerCode !== undefined
+          ? { testerCode, ...reviewed, timeoutMs: 70_000 }
+          : {}),
     })
 
     if (claimRequestIdRef.current !== requestId) return
     claimInFlightRef.current = false
     claimAbortRef.current = null
     setClaiming(false)
+    clearTesterInputs()
 
     if (!result.ok) {
       if (result.code === 'aborted') return
+      if (result.code === 'tester_auth_required' && isTesterAuthHost) {
+        setTesterAuthRequired(true)
+        if (testerAuthRequired) setClaimError(t('alias.testerInvalid'))
+        return
+      }
+      if (founder && result.code === 'unauthorized') {
+        setClaimError(t('alias.founderInvalid'))
+        return
+      }
+      if ((testerCode || founderCode) && ['timeout', 'unavailable', 'request_failed'].includes(result.code)) {
+        setClaimError(t('alias.publicationIncomplete'))
+        return
+      }
       setClaimError(translateAliasClaimError(result.code, t))
       return
     }
 
+    setTesterAuthRequired(false)
     setRegisteredAlias(result.alias)
     setClaimStep('input')
   }
@@ -481,7 +685,21 @@ export default function AliasPanel() {
               <h2 className='font-heading text-sm font-semibold leading-tight tracking-[-0.015em] text-foreground'>
                 SatsPath
               </h2>
-              <p className='text-xs leading-snug text-muted-foreground'>{t('alias.cardDescription')}</p>
+              {aliases.length > 0 ? (
+                aliases.map((alias) => (
+                  <p
+                    key={alias}
+                    className='font-mono text-xs font-semibold break-all select-all'
+                    data-testid='alias-home-value'
+                  >
+                    {alias}
+                  </p>
+                ))
+              ) : (
+                <p role='status' className='text-xs leading-snug text-muted-foreground'>
+                  {t(pending ? 'alias.receiveAliasPending' : 'alias.cardDescription')}
+                </p>
+              )}
             </div>
           </div>
 
@@ -503,6 +721,18 @@ export default function AliasPanel() {
               <KeyRound size={13} strokeWidth={1.75} aria-hidden className='shrink-0' />
               <span className='min-w-0'>{t('alias.keysAction')}</span>
             </button>
+            {activePilot && network === 'bitcoin' && !hasNetworkMismatch ? (
+              <button
+                type='button'
+                data-testid='alias-open-founders'
+                onClick={() => openSheet('claim', true)}
+                className='col-span-2 inline-flex min-h-11 items-center justify-center gap-2 rounded-[10px] border border-border bg-background px-3 py-2 text-xs font-semibold text-foreground hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)]'
+              >
+                <Crown size={15} strokeWidth={1.75} aria-hidden />
+                <span>Founders</span>
+                <span className='font-mono text-muted-foreground'>@satspath.com</span>
+              </button>
+            ) : null}
           </div>
         </div>
       </section>
@@ -616,8 +846,15 @@ export default function AliasPanel() {
                 </div>
               ) : null}
 
-              <p className='text-xs leading-snug text-muted-foreground'>{t('alias.claimScopeNote')}</p>
+              <p className='text-xs leading-snug text-muted-foreground'>
+                {t(isTesterAuthHost ? 'alias.publishScope' : 'alias.claimScopeNote')}
+              </p>
 
+              {isTesterAuthHost ? (
+                <p className='text-xs leading-snug text-muted-foreground' data-testid='alias-nostr-publication'>
+                  {t('alias.nostrPublication')}
+                </p>
+              ) : null}
               {registeredAlias ? (
                 <div className='flex flex-col gap-3'>
                   <div
@@ -635,7 +872,9 @@ export default function AliasPanel() {
                     <p className='font-mono text-sm font-semibold break-all text-foreground select-all'>
                       {registeredAlias}
                     </p>
-                    <p className='text-xs leading-relaxed text-muted-foreground'>{t('alias.claimRegisteredNote')}</p>
+                    <p className='text-xs leading-relaxed text-muted-foreground'>
+                      {t(isTesterAuthHost ? 'alias.published' : 'alias.claimRegisteredNote')}
+                    </p>
                   </div>
                   <Button
                     label={t('alias.claimAnotherAction')}
@@ -699,11 +938,88 @@ export default function AliasPanel() {
                       >
                         {previewFullAlias}
                       </p>
-                      {!isPreviewHost ? (
+                      {isTesterAuthHost ? (
+                        <>
+                          <span className='text-xs text-muted-foreground'>Arkade · Bitcoin mainnet</span>
+                          <p className='font-mono text-xs break-all select-all' data-testid='alias-reviewed-address'>
+                            {reviewed?.arkAddress}
+                          </p>
+                          <span className='text-xs text-muted-foreground'>Bitcoin · On-chain</span>
+                          <p className='font-mono text-xs break-all select-all' data-testid='alias-reviewed-btc'>
+                            {reviewed?.onchainAddress}
+                          </p>
+                          {reviewed?.lnurl ? (
+                            <>
+                              <span className='text-xs text-muted-foreground'>Lightning · {previewFullAlias}</span>
+                              <p className='font-mono text-xs break-all select-all' data-testid='alias-reviewed-ln'>
+                                {reviewed.lnurl}
+                              </p>
+                            </>
+                          ) : (
+                            <span className='text-xs text-muted-foreground'>{t('alias.noLightning')}</span>
+                          )}
+                        </>
+                      ) : !isPreviewHost && !testerAuthRequired ? (
                         <p className='text-xs leading-relaxed text-muted-foreground'>
                           {t('alias.claimConfirmHint', { alias: previewFullAlias })}
                         </p>
                       ) : null}
+                    </div>
+                  ) : null}
+
+                  {isTesterAuthHost && testerAuthRequired && claimStep === 'confirm' ? (
+                    <div
+                      data-testid='alias-tester-auth'
+                      className='flex flex-col gap-2 rounded-[12px] border border-border bg-background p-3'
+                    >
+                      <div className='flex flex-col gap-1'>
+                        <label
+                          htmlFor='alias-tester-code'
+                          className='font-mono text-[10px] tracking-[0.12em] text-muted-foreground uppercase'
+                        >
+                          {t(founder ? 'alias.founderCode' : 'alias.testerCode')}
+                        </label>
+                        <input
+                          ref={testerCodeInputRef}
+                          id='alias-tester-code'
+                          type='password'
+                          autoComplete='off'
+                          autoCorrect='off'
+                          autoCapitalize='none'
+                          spellCheck={false}
+                          disabled={claiming}
+                          aria-describedby='alias-tester-hint'
+                          data-testid='alias-tester-code-input'
+                          onChange={() => {
+                            if (testerFileInputRef.current) testerFileInputRef.current.value = ''
+                            setClaimError('')
+                          }}
+                          className='w-full min-w-0 rounded-[10px] border border-border bg-card px-3 py-2 font-mono text-base text-foreground placeholder:text-muted-foreground/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] disabled:opacity-60 sm:text-sm'
+                        />
+                      </div>
+                      {!founder ? (
+                        <div className='flex flex-col gap-1'>
+                          <label
+                            htmlFor='alias-tester-file'
+                            className='font-mono text-[10px] tracking-[0.12em] text-muted-foreground uppercase'
+                          >
+                            {t('alias.testerFile')}
+                          </label>
+                          <input
+                            ref={testerFileInputRef}
+                            id='alias-tester-file'
+                            type='file'
+                            disabled={claiming}
+                            aria-describedby='alias-tester-hint'
+                            data-testid='alias-tester-file-input'
+                            onChange={handleTesterFileChange}
+                            className='w-full min-w-0 rounded-[10px] border border-border bg-card px-2.5 py-2 text-xs text-foreground file:mr-2.5 file:rounded-[6px] file:border file:border-border file:bg-background file:px-2.5 file:py-1 file:font-mono file:text-[10px] file:tracking-[0.08em] file:text-foreground file:uppercase focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] disabled:opacity-60'
+                          />
+                        </div>
+                      ) : null}
+                      <p id='alias-tester-hint' className='text-xs leading-snug text-muted-foreground'>
+                        {t(founder ? 'alias.founderHint' : 'alias.testerHint', { alias: previewFullAlias })}
+                      </p>
                     </div>
                   ) : null}
 
@@ -746,6 +1062,8 @@ export default function AliasPanel() {
                         testId='alias-edit-claim'
                         onClick={() => {
                           pendingInputFocusRef.current = true
+                          clearTesterInputs()
+                          setTesterAuthRequired(false)
                           setClaimStep('input')
                           setClaimError('')
                         }}
@@ -770,6 +1088,7 @@ export default function AliasPanel() {
               data-testid='alias-keys-panel'
               className='flex flex-col gap-3'
             >
+              <NostrAliasCheck />
               <div className='flex flex-col gap-1 rounded-[10px] border border-border bg-background px-3 py-2'>
                 <p className='text-xs leading-snug text-muted-foreground'>{t('alias.keysPrivacyNotice')}</p>
                 <p className='text-xs font-medium leading-snug text-[var(--brand-red-text)]'>

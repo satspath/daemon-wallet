@@ -23,6 +23,8 @@ import InputAmount, { type InputAmountMode } from '../../../components/InputAmou
 import Keyboard, { KeyboardInputMode } from '../../../components/Keyboard'
 import SheetModal from '../../../components/SheetModal'
 import Text, { TextSecondary } from '../../../components/Text'
+import { useAliasLightningAddress } from '../../../hooks/useAliasLightningAddress'
+import { useReceiveAliases } from '../../../hooks/useReceiveAliases'
 import { useCopyToClipboard } from '../../../hooks/useCopyToClipboard'
 import {
   canConvertCurrency,
@@ -46,7 +48,7 @@ import { OperatorContext } from '../../../providers/operator'
 import { AssetsContext } from '../../../providers/assets'
 import { useSwapRail } from '../../../lib/receive/swapRail'
 import SwapRailStatus from './SwapRail'
-import { configuredLnurlServer, useLnurlRail, useLnurlRails } from '../../../lib/receive/lnurlRail'
+import { useLnurlRail, useLnurlRails, useLnurlServer } from '../../../lib/receive/lnurlRail'
 import {
   isUsdStablecoin,
   useLnurlTokenRails,
@@ -138,6 +140,7 @@ export default function ReceiveQRCode() {
     isVerifiedAsset,
     setCacheEntry,
     svcWallet,
+    wallet,
     executorSettled,
     executorSettledCount,
   } = useContext(WalletContext)
@@ -260,7 +263,8 @@ export default function ReceiveQRCode() {
   }, [svcWallet, offchainAddr, boardingAddr, executorSettled, executorSettledCount])
 
   // A pending Receive-screen claim must not leave a swap invoice taking the QR's lightning= from the LNURL.
-  const lnurlConfigured = Boolean(configuredLnurlServer())
+  const { server: lnurlServer } = useLnurlServer(operatorInfo.network, wallet.pubkey)
+  const lnurlConfigured = Boolean(lnurlServer)
   const lnurlRail = useLnurlRail({
     enabled: lnurlConfigured && !isAssetReceive,
     identity: svcWallet?.identity,
@@ -268,6 +272,9 @@ export default function ReceiveQRCode() {
     arkadeAddress: ownAddresses?.offchainAddr,
     boardingAddress: ownAddresses?.boardingAddr,
     primary: config.lnurlPrimary,
+    server: lnurlServer,
+    network: operatorInfo.network,
+    walletPubkey: wallet.pubkey,
   })
   const swapRailOn =
     !lnurlConfigured ||
@@ -302,12 +309,35 @@ export default function ReceiveQRCode() {
     method === 'token' ? tokenId : undefined,
   )
   const activeToken = tokenRails.rails.find((r) => r.id === tokenId)
+  const {
+    aliases: receiveAliases,
+    pending: aliasPending,
+    checkingDirectory,
+  } = useReceiveAliases(
+    addressesCurrent &&
+      !isAssetReceive &&
+      !satoshis &&
+      method !== 'token' &&
+      method !== 'lightning' &&
+      method !== 'btc' &&
+      vtxoTxsAllowed() &&
+      ownAddresses?.settledCount === executorSettledCount
+      ? ownAddresses?.offchainAddr
+      : undefined,
+    operatorInfo.network,
+  )
+  // Keep the payment link usable without briefly offering a different address to copy.
+  const unifiedAddress = useAliasLightningAddress(
+    receiveAliases[0],
+    lnurl,
+    checkingDirectory || aliasPending ? '' : lightningAddress,
+  )
   const inputs: ReceiveInputs = {
     ark: addressesCurrent ? arkAddress : '',
     btc: addressesCurrent ? btcAddress : '',
     invoice,
     lnurl,
-    lightningAddress,
+    lightningAddress: unifiedAddress,
     sats: satoshis,
     quote: tokenRails.quote,
     tokensOffered:
@@ -923,6 +953,31 @@ export default function ReceiveQRCode() {
                 </div>
               </>
             )}
+            {showingQr && !generating && aliasPending ? (
+              <p role='status' className='max-w-85 px-3 text-center text-xs text-muted-foreground'>
+                {t('alias.receiveAliasPending')}
+              </p>
+            ) : null}
+            {showingQr && !generating && (shown === 'ark' || shown === 'full')
+              ? receiveAliases.map((alias) => (
+                  <div
+                    key={alias}
+                    data-testid='receive-satspath-alias'
+                    className='flex w-full max-w-85 items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2'
+                  >
+                    <div className='min-w-0 text-left'>
+                      <span className='block text-xs font-medium text-muted-foreground'>SatsPath · Arkade</span>
+                      <span className='font-mono text-xs font-semibold break-all select-all'>{alias}</span>
+                    </div>
+                    <CopyButton
+                      label={t('alias.copyReceiveAlias')}
+                      testId='receive-alias-copy'
+                      done={copied === alias}
+                      onClick={() => handleCopy(alias)}
+                    />
+                  </div>
+                ))
+              : null}
             {showingQr ? <LnurlRailPanel rail={lnurlRail} /> : null}
             {/* In the flow, not a fixed footer: pinned, it covered the buttons on short phones. */}
             {showingQr && !isAssetReceive ? <FormatsCard onClick={() => setFormatsOpen(true)} /> : null}

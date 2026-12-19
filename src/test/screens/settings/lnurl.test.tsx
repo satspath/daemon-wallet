@@ -4,9 +4,13 @@ import { SingleKey } from '@arkade-os/sdk'
 import Lnurl, { TOKEN_EXPLAINER } from '../../../screens/Settings/Lnurl'
 import { BackupContext } from '../../../providers/backup'
 import { ConfigContext } from '../../../providers/config'
+import { LanguageContext, translate } from '../../../providers/language'
+import { OperatorContext } from '../../../providers/operator'
 import { WalletContext } from '../../../providers/wallet'
-import { mockConfigContextValue, mockWalletContextValue } from '../mocks'
-import type { Config } from '../../../lib/types'
+import { mockConfigContextValue, mockOperatorContextValue, mockWalletContextValue } from '../mocks'
+import { Language, type Config } from '../../../lib/types'
+import { ARKADE_PUBLIC_LNURL_SERVER, setArkadeLnurlOptIn } from '../../../lib/receive/lnurlRail'
+import { ARKADE_LNURL_OPT_IN_STORAGE_KEY } from '../../../lib/storageKeys'
 import {
   DECODABLE_ARK,
   LNURL_BASE,
@@ -64,12 +68,14 @@ const renderPage = (
 }
 
 beforeEach(() => {
+  localStorage.clear()
   backupAndUpdateConfig.mockClear()
   vi.stubEnv('VITE_LNURL_SERVER', LNURL_BASE)
   vi.stubEnv('VITE_LNURL_DOMAIN', '')
 })
 
 afterEach(() => {
+  localStorage.clear()
   vi.unstubAllEnvs()
   vi.unstubAllGlobals()
 })
@@ -412,5 +418,251 @@ describe('Lightning address settings, tokens', () => {
 
     expect(screen.queryByTestId('sheet-modal')).not.toBeInTheDocument()
     expect(backupAndUpdateConfig).toHaveBeenCalledWith(expect.objectContaining({ receiveViaTokens: false }))
+  })
+})
+
+describe('Lightning address settings, Arkade public opt-in', () => {
+  const PUBKEY_A = '02' + 'aa'.repeat(32)
+  const PUBKEY_B = '03' + 'bb'.repeat(32)
+
+  const fakeArkadeFetch = () => {
+    const calls: { method: string; url: string }[] = []
+    const json = (body: unknown, status = 200) =>
+      ({ ok: status >= 200 && status < 300, status, statusText: String(status), json: async () => body }) as Response
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input))
+      const method = init?.method ?? 'GET'
+      calls.push({ method, url: String(input) })
+      if (url.origin !== ARKADE_PUBLIC_LNURL_SERVER.baseUrl && url.hostname !== ARKADE_PUBLIC_LNURL_SERVER.domain) {
+        throw new Error(`unexpected origin ${url.origin}`)
+      }
+      if (url.pathname === '/lnurl/domain') {
+        return json({
+          domain: 'arkade.money',
+          allocationModes: ['self'],
+          usernameRules: { minLen: 3, maxLen: 20, pattern: '^[a-z0-9-]+$' },
+          requireApiKey: false,
+        })
+      }
+      if (url.pathname === '/lnurl/address' && method === 'GET') {
+        return json([
+          {
+            handle: 'alice',
+            username: 'alice',
+            lightningAddress: 'alice@arkade.money',
+            lnurl: 'LNURL1ALICE',
+            nameless: false,
+            sessionLnurl: null,
+            status: 'active',
+            domain: 'arkade.money',
+          },
+        ])
+      }
+      if (url.pathname === '/lnurl/address/alice/arkade' && method === 'POST') return json({})
+      if (url.pathname === '/.well-known/lnurlp/alice') {
+        return json({
+          tag: 'payRequest',
+          callback: 'https://lnurl.arkade.sh/callback/alice',
+          minSendable: 1_000,
+          maxSendable: 100_000_000_000,
+          metadata: '[]',
+          paymentOptions: [{ id: 'lightning', type: 'lightning' }],
+        })
+      }
+      return json({ error: `no route ${method} ${url.pathname}` }, 404)
+    })
+    return { fetchMock, calls }
+  }
+
+  const renderArkade = (
+    opts: { network?: string; pubkey?: string; language?: Language; wallet?: typeof svcWallet } = {},
+  ) => {
+    const language = opts.language ?? Language.English
+    const network = opts.network ?? 'bitcoin'
+    const walletState = opts.pubkey ? { nextRollover: 0, pubkey: opts.pubkey } : { nextRollover: 0 }
+    return render(
+      <LanguageContext.Provider value={{ language, t: (key, params) => translate(language, key, params) }}>
+        <BackupContext.Provider value={{ backupAndUpdateConfig } as never}>
+          <OperatorContext.Provider
+            value={
+              {
+                ...mockOperatorContextValue,
+                operatorInfo: { ...mockOperatorContextValue.operatorInfo, network },
+              } as never
+            }
+          >
+            <ConfigContext.Provider value={mockConfigContextValue as never}>
+              <WalletContext.Provider
+                value={
+                  {
+                    ...mockWalletContextValue,
+                    svcWallet: opts.wallet ?? svcWallet,
+                    wallet: walletState,
+                  } as never
+                }
+              >
+                <Lnurl />
+              </WalletContext.Provider>
+            </ConfigContext.Provider>
+          </OperatorContext.Provider>
+        </BackupContext.Provider>
+      </LanguageContext.Provider>,
+    )
+  }
+
+  beforeEach(() => {
+    localStorage.clear()
+    vi.stubEnv('VITE_LNURL_SERVER', '')
+    vi.stubEnv('VITE_LNURL_DOMAIN', '')
+  })
+
+  it('defaults OFF on Bitcoin mainnet, discloses data shared before the toggle, and makes zero calls', async () => {
+    const { fetchMock } = fakeArkadeFetch()
+    vi.stubGlobal('fetch', fetchMock)
+    const getAddress = vi.spyOn(svcWallet, 'getAddress')
+    const getBoardingAddress = vi.spyOn(svcWallet, 'getBoardingAddress')
+    onTestFinished(() => {
+      getAddress.mockRestore()
+      getBoardingAddress.mockRestore()
+    })
+
+    renderArkade({ pubkey: PUBKEY_A })
+    await act(async () => {})
+
+    const toggle = screen.getByRole('switch', { name: 'Use @arkade.money' })
+    const disclosure = screen.getByText(/Off by default\./)
+    expect(toggle).not.toBeChecked()
+    expect(toggle).toBeEnabled()
+    expect(disclosure.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(toggle.getAttribute('aria-describedby')?.split(' ')).toContain(disclosure.id)
+    expect(disclosure).toHaveTextContent('@arkade.money')
+    expect(disclosure).toHaveTextContent('https://lnurl.arkade.sh')
+    expect(disclosure).toHaveTextContent('receive addresses')
+    expect(disclosure).toHaveTextContent('service authentication token')
+    expect(disclosure).toHaveTextContent('seed stays on this device')
+    expect(disclosure).toHaveTextContent('provider keeps existing records')
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(getAddress).not.toHaveBeenCalled()
+    expect(getBoardingAddress).not.toHaveBeenCalled()
+    expect(screen.queryByText('Your lightning addresses')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    [Language.English, 'Use @arkade.money'],
+    [Language.Spanish, 'Usar @arkade.money'],
+    [Language.Portuguese, 'Usar @arkade.money'],
+  ])('renders localized disclosure naming service and API host in %s', (language, label) => {
+    const { fetchMock } = fakeArkadeFetch()
+    vi.stubGlobal('fetch', fetchMock)
+
+    renderArkade({ pubkey: PUBKEY_A, language })
+
+    const toggle = screen.getByRole('switch', { name: label })
+    const expected = translate(language, 'settings.arkadeLnurlDisclosure')
+    const disclosure = screen.getByText(expected)
+    expect(disclosure).toHaveTextContent('@arkade.money')
+    expect(disclosure).toHaveTextContent('https://lnurl.arkade.sh')
+    expect(toggle.getAttribute('aria-describedby')?.split(' ')).toContain(disclosure.id)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('persists opt-in, connects to Arkade on enable, and stops cleanly on opt-out without deleting provider records', async () => {
+    const { fetchMock, calls } = fakeArkadeFetch()
+    vi.stubGlobal('fetch', fetchMock)
+
+    renderArkade({ pubkey: PUBKEY_A })
+    const toggle = screen.getByRole('switch', { name: 'Use @arkade.money' })
+    fireEvent.click(toggle)
+
+    expect(toggle).toBeChecked()
+    expect(await screen.findByText('alice@arkade.money')).toBeInTheDocument()
+    expect(await screen.findByText('1 – 100,000,000 sats')).toBeInTheDocument()
+    expect(screen.getByText('arkade.money')).toBeInTheDocument()
+    expect(JSON.parse(localStorage.getItem(ARKADE_LNURL_OPT_IN_STORAGE_KEY)!)).toMatchObject({
+      [PUBKEY_A]: {
+        enabled: true,
+        baseUrl: 'https://lnurl.arkade.sh',
+        domain: 'arkade.money',
+        network: 'bitcoin',
+      },
+    })
+
+    const callsBeforeOptOut = calls.length
+    fireEvent.click(toggle)
+
+    expect(toggle).not.toBeChecked()
+    expect(localStorage.getItem(ARKADE_LNURL_OPT_IN_STORAGE_KEY)).toBeNull()
+    expect(screen.queryByText('alice@arkade.money')).not.toBeInTheDocument()
+    expect(screen.queryByText('1 – 100,000,000 sats')).not.toBeInTheDocument()
+    expect(screen.queryByText('Your lightning addresses')).not.toBeInTheDocument()
+    expect(calls.some((call) => call.method === 'DELETE')).toBe(false)
+    await act(async () => {})
+    expect(calls).toHaveLength(callsBeforeOptOut)
+  })
+
+  it('does not leak another wallet opt-in preference', async () => {
+    const { fetchMock } = fakeArkadeFetch()
+    vi.stubGlobal('fetch', fetchMock)
+    setArkadeLnurlOptIn(PUBKEY_A, 'bitcoin', true)
+
+    renderArkade({ pubkey: PUBKEY_B })
+    await act(async () => {})
+
+    expect(screen.getByRole('switch', { name: 'Use @arkade.money' })).not.toBeChecked()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('disables the opt-in toggle when wallet pubkey is missing', () => {
+    const { fetchMock } = fakeArkadeFetch()
+    vi.stubGlobal('fetch', fetchMock)
+
+    renderArkade({ pubkey: undefined })
+
+    const toggle = screen.getByRole('switch', { name: 'Use @arkade.money' })
+    expect(toggle).toHaveAttribute('aria-disabled', 'true')
+    expect(toggle).not.toBeChecked()
+    fireEvent.click(toggle)
+    expect(toggle).not.toBeChecked()
+    expect(localStorage.getItem(ARKADE_LNURL_OPT_IN_STORAGE_KEY)).toBeNull()
+    expect(screen.queryByText(/Could not save/)).not.toBeInTheDocument()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it.each(['testnet', 'unknown', ''])('shows unavailable and makes zero calls on %j', async (network) => {
+    const { fetchMock } = fakeArkadeFetch()
+    vi.stubGlobal('fetch', fetchMock)
+    setArkadeLnurlOptIn(PUBKEY_A, 'bitcoin', true)
+
+    renderArkade({ network, pubkey: PUBKEY_A })
+    await act(async () => {})
+
+    expect(screen.getByText(/only available on Bitcoin mainnet/)).toBeInTheDocument()
+    expect(screen.queryByTestId('arkade-lnurl-opt-in')).not.toBeInTheDocument()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('keeps the toggle OFF and shows an error when localStorage rejects saving', () => {
+    const { fetchMock } = fakeArkadeFetch()
+    vi.stubGlobal('fetch', fetchMock)
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('storage blocked')
+    })
+    onTestFinished(() => setItem.mockRestore())
+
+    renderArkade({ pubkey: PUBKEY_A })
+    const toggle = screen.getByRole('switch', { name: 'Use @arkade.money' })
+    fireEvent.click(toggle)
+
+    expect(toggle).not.toBeChecked()
+    expect(screen.getByText(/Could not save your Lightning address preference/)).toBeInTheDocument()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('hides the public opt-in section when a custom VITE_LNURL_SERVER is configured', async () => {
+    vi.stubEnv('VITE_LNURL_SERVER', LNURL_BASE)
+    renderPage({ modes: ['self'], addresses: [namedAddress('alice')] })
+
+    expect(await screen.findByText('alice@lnurl.test')).toBeInTheDocument()
+    expect(screen.queryByTestId('arkade-lnurl-opt-in')).not.toBeInTheDocument()
   })
 })

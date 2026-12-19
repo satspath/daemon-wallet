@@ -5,9 +5,9 @@ import { getLocalPublicKeysStorageKey, saveLocalPublicKeys } from '../../lib/ali
 import { saveWalletToStorage } from '../../lib/storage'
 import { OperatorContext } from '../../providers/operator'
 import { WalletContext } from '../../providers/wallet'
-import { operatorPin } from '../fixtures/satspath'
+import { operatorPin, pilotArkAddress as PILOT_ARK } from '../fixtures/satspath'
 import lightning from '../fixtures/sdk-signed-lightning.json'
-import { mockOperatorContextValue, mockWalletContextValue } from '../screens/mocks'
+import { mockOperatorContextValue, mockWalletContextValue, mockSvcWallet } from '../screens/mocks'
 
 vi.mock('../../components/SheetModal', () => ({
   default: ({ isOpen, children, ariaLabel }: { isOpen: boolean; children?: React.ReactNode; ariaLabel?: string }) =>
@@ -18,6 +18,9 @@ vi.mock('../../components/SheetModal', () => ({
     ) : null,
 }))
 
+const PILOT_BTC = 'bc1pqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqfy7ys3'
+const receiveNames = vi.hoisted(() => vi.fn(() => ({ aliases: [] as string[], pending: false })))
+vi.mock('../../hooks/useReceiveAliases', () => ({ useReceiveAliases: () => receiveNames() }))
 const IDENTITY_PUBKEY = lightning.signed.profile.identity_pubkey
 const RECEIVER_PUBKEY = lightning.receiver
 const OPERATOR_PUBKEY = operatorPin
@@ -33,6 +36,7 @@ const setLocation = (protocol: string, hostname: string) => {
       ...originalLocation,
       protocol,
       hostname,
+      port: '',
       origin: `${protocol}//${hostname}`,
     },
   })
@@ -43,6 +47,11 @@ const renderPanel = (options?: { walletPubkey?: string; network?: string; operat
   const network = options?.network ?? 'bitcoin'
   const operatorNetwork = options?.operatorNetwork ?? network
 
+  const pilotService = {
+    ...mockSvcWallet,
+    getAddress: async () => PILOT_ARK,
+    getBoardingAddress: async () => PILOT_BTC,
+  } as unknown as import('@arkade-os/sdk').ServiceWorkerWallet
   return render(
     <OperatorContext.Provider
       value={{
@@ -53,6 +62,7 @@ const renderPanel = (options?: { walletPubkey?: string; network?: string; operat
       <WalletContext.Provider
         value={{
           ...mockWalletContextValue,
+          svcWallet: pilotService,
           wallet: { ...mockWalletContextValue.wallet, pubkey: walletPubkey, network: network as '' },
         }}
       >
@@ -70,6 +80,7 @@ const jsonResponse = (body: unknown, status = 200) =>
 
 describe('AliasPanel', () => {
   beforeEach(() => {
+    receiveNames.mockReturnValue({ aliases: [], pending: false })
     localStorage.clear()
     setLocation('https:', 'wallet.example.com')
     Object.defineProperty(navigator, 'onLine', { configurable: true, value: true })
@@ -79,6 +90,13 @@ describe('AliasPanel', () => {
     Object.defineProperty(window, 'location', { configurable: true, value: originalLocation })
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: originalClipboard })
     vi.unstubAllGlobals()
+  })
+
+  it('shows verified public aliases in the SatsPath card while keeping keys private', () => {
+    receiveNames.mockReturnValue({ aliases: ['alice@daemon.satspath.com'], pending: false })
+    renderPanel()
+    expect(screen.getByTestId('alias-home-value')).toHaveTextContent('alice@daemon.satspath.com')
+    expect(screen.getByTestId('alias-panel')).not.toHaveTextContent(IDENTITY_PUBKEY)
   })
 
   it('keeps home entry compact without exposing saved keys or host details', () => {
@@ -91,6 +109,7 @@ describe('AliasPanel', () => {
 
     const panel = screen.getByTestId('alias-panel')
     expect(panel).toHaveTextContent('SatsPath')
+    expect(screen.queryByTestId('alias-open-founders')).toBeNull()
     expect(screen.getByTestId('alias-open-claim')).toHaveTextContent('Claim alias')
     expect(screen.getByTestId('alias-open-keys')).toHaveTextContent('Public keys')
     expect(panel).not.toHaveTextContent(IDENTITY_PUBKEY)
@@ -206,6 +225,133 @@ describe('AliasPanel', () => {
     await waitFor(() => {
       expect(screen.getByTestId('alias-claim-registered')).toHaveTextContent('alice@wallet.example.com')
     })
+  })
+
+  it('offers founders only on the pilot and keeps their invitation out of the body and storage', async () => {
+    setLocation('https:', 'daemon.satspath.com')
+    saveWalletToStorage({ pubkey: IDENTITY_PUBKEY, network: 'bitcoin', nextRollover: 0 })
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response('{}', { status: 401 }))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          status: 'registered',
+          alias: 'alice@satspath.com',
+          arkAddress: PILOT_ARK,
+          onchainAddress: PILOT_BTC,
+          published: true,
+        }),
+      )
+    vi.stubGlobal('fetch', fetchMock)
+    renderPanel()
+    fireEvent.click(screen.getByTestId('alias-open-founders'))
+    expect(screen.getByTestId('alias-claim-domain')).toHaveTextContent(/^satspath\.com$/)
+    expect(screen.getByTestId('alias-nostr-publication')).toHaveTextContent('Nostr')
+    fireEvent.change(screen.getByTestId('alias-claim-name-input'), { target: { value: 'alice' } })
+    fireEvent.click(screen.getByTestId('alias-review-claim'))
+    const password = await screen.findByLabelText('Founders access code')
+    expect(password).toHaveAttribute('type', 'password')
+    expect(screen.queryByTestId('alias-tester-file-input')).toBeNull()
+    expect(screen.getByTestId('alias-claim-preview-value')).toHaveTextContent('alice@satspath.com')
+    expect(fetchMock).not.toHaveBeenCalled()
+    const submit = screen.getByTestId('alias-confirm-claim')
+    fireEvent.change(password, { target: { value: crypto.randomUUID() } })
+    fireEvent.click(submit)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Check your founders code')
+    expect(password).toHaveValue('')
+    const code = 'invite ' + crypto.randomUUID()
+    fireEvent.change(password, { target: { value: code } })
+    fireEvent.click(submit)
+    expect(await screen.findByTestId('alias-claim-registered')).toHaveTextContent('alice@satspath.com')
+    const [path, init] = fetchMock.mock.calls[1]
+    expect(path).toBe('/api/aliases/founders')
+    expect(init?.redirect).toBe('error')
+    expect(new Headers(init?.headers).get('authorization') === 'Basic ' + btoa('founder:' + code)).toBe(true)
+    expect(JSON.parse(String(init?.body))).toEqual({
+      name: 'alice',
+      domain: 'satspath.com',
+      arkAddress: PILOT_ARK,
+      onchainAddress: PILOT_BTC,
+    })
+    expect(JSON.stringify(localStorage)).not.toContain(code)
+    fireEvent.click(screen.getByTestId('alias-close-sheet'))
+    fireEvent.click(screen.getByTestId('alias-open-claim'))
+    expect(screen.getByTestId('alias-claim-domain')).toHaveTextContent('daemon.satspath.com')
+  })
+
+  it('requires explicit confirmation to use a tester credential and never includes it in the alias body', async () => {
+    const domain = 'daemon.satspath.com'
+    setLocation('https:', domain)
+    saveWalletToStorage({ pubkey: IDENTITY_PUBKEY, network: 'bitcoin', nextRollover: 0 })
+    const challenge = () => new Response('{}', { status: 401, headers: { 'x-satspath-auth': 'tester' } })
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(challenge())
+      .mockResolvedValueOnce(challenge())
+      .mockResolvedValueOnce(
+        jsonResponse({
+          status: 'registered',
+          alias: 'alice@' + domain,
+          onchainAddress: PILOT_BTC,
+          arkAddress: PILOT_ARK,
+          published: true,
+        }),
+      )
+    vi.stubGlobal('fetch', fetchMock)
+    renderPanel()
+    fireEvent.click(screen.getByTestId('alias-open-claim'))
+    fireEvent.change(screen.getByTestId('alias-claim-name-input'), { target: { value: 'alice' } })
+    fireEvent.click(screen.getByTestId('alias-review-claim'))
+    const submit = await screen.findByTestId('alias-confirm-claim')
+    expect(screen.getByTestId('alias-reviewed-address')).toHaveTextContent(PILOT_ARK)
+    expect(screen.getByTestId('alias-reviewed-btc')).toHaveTextContent(PILOT_BTC)
+    fireEvent.click(submit)
+    const password = await screen.findByLabelText('Tester access code')
+    expect(password).toHaveAttribute('type', 'password')
+    expect(new Headers(fetchMock.mock.calls[0][1]?.headers).has('authorization')).toBe(false)
+    const access = Array.from(crypto.getRandomValues(new Uint8Array(24)), (v) => v.toString(16).padStart(2, '0')).join(
+      '',
+    )
+    fireEvent.change(password, { target: { value: access } })
+    fireEvent.click(submit)
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(submit).not.toBeDisabled())
+    expect(screen.getByLabelText('Tester access code')).toHaveValue('')
+    const file = new File([access + '\n'], 'daemon-wallet-tester')
+    Object.defineProperty(file, 'text', { value: async () => access + '\n' })
+    const picker = screen.getByLabelText('Or select daemon-wallet-tester')
+    fireEvent.change(picker, { target: { files: [file] } })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    fireEvent.click(submit)
+    expect(await screen.findByTestId('alias-claim-registered')).toHaveTextContent('alice@' + domain)
+    for (const [url, init] of fetchMock.mock.calls.slice(1)) {
+      expect(url).toBe('/api/aliases/claim')
+      expect(init?.redirect).toBe('error')
+      expect(new Headers(init?.headers).get('authorization') === 'Basic ' + btoa('tester:' + access)).toBe(true)
+      expect(JSON.parse(String(init?.body))).toEqual({
+        name: 'alice',
+        domain,
+        onchainAddress: PILOT_BTC,
+        arkAddress: PILOT_ARK,
+      })
+    }
+    expect(JSON.stringify(localStorage).includes(access)).toBe(false)
+  })
+
+  it('does not collect a tester credential on other sites even if a server sends a tester challenge', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(new Response('{}', { status: 401, headers: { 'x-satspath-auth': 'tester' } })),
+    )
+    renderPanel()
+    fireEvent.click(screen.getByTestId('alias-open-claim'))
+    fireEvent.change(screen.getByTestId('alias-claim-name-input'), { target: { value: 'alice' } })
+    fireEvent.click(screen.getByTestId('alias-review-claim'))
+    fireEvent.click(screen.getByTestId('alias-confirm-claim'))
+    expect(await screen.findByTestId('alias-claim-error')).toHaveTextContent('Sign in')
+    expect(screen.queryByLabelText('Tester access code')).toBeNull()
   })
 
   it('shows safe localized errors for 409 conflict and mismatched 200 responses without raw leaks', async () => {

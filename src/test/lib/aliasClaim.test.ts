@@ -7,13 +7,14 @@ import {
   isCanonicalClaimDomain,
   PREVIEW_CLAIM_DOMAIN,
   readLocalPublicKeys,
+  readTesterCodeFile,
   resolveClaimHost,
   saveLocalPublicKeys,
   submitAliasClaim,
   submitAliasClaimWithDeps,
   validateCompressedPubkey,
 } from '../../lib/aliasClaim'
-import { operatorPin } from '../fixtures/satspath'
+import { operatorPin, pilotArkAddress } from '../fixtures/satspath'
 import lightning from '../fixtures/sdk-signed-lightning.json'
 
 const IDENTITY_PUBKEY = lightning.signed.profile.identity_pubkey
@@ -108,6 +109,62 @@ describe('submitAliasClaim', () => {
     vi.unstubAllGlobals()
     Object.defineProperty(window, 'location', { configurable: true, value: originalLocation })
     Object.defineProperty(navigator, 'onLine', { configurable: true, value: true })
+  })
+
+  it('requires exact Arkade publication and rejects name-only success in the authenticated pilot', async () => {
+    const domain = 'daemon.satspath.com'
+    const location = { protocol: 'https:', hostname: domain, origin: 'https://' + domain, port: '' }
+    const testerCode = Array.from(crypto.getRandomValues(new Uint8Array(24)), (v) =>
+      v.toString(16).padStart(2, '0'),
+    ).join('')
+    const claim = { name: 'alice', testerCode, arkAddress: pilotArkAddress }
+    const receipt = { status: 'registered', alias: 'alice@' + domain }
+    for (const extra of [
+      {},
+      { arkAddress: pilotArkAddress, published: false },
+      { arkAddress: 'different', published: true },
+    ]) {
+      const result = await submitAliasClaimWithDeps(claim, {
+        location,
+        fetchImpl: async () => jsonResponse({ ...receipt, ...extra }),
+      })
+      expect(result).toEqual({ ok: false, code: 'publication_incomplete' })
+    }
+    const fetchImpl = vi.fn<typeof fetch>()
+    for (const arkAddress of ['t' + pilotArkAddress, undefined, '']) {
+      expect((await submitAliasClaimWithDeps({ ...claim, arkAddress }, { location, fetchImpl })).ok).toBe(false)
+    }
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('never sends a tester credential to another origin or a nonstandard port', async () => {
+    const fetchImpl = vi.fn<typeof fetch>()
+    const testerCode = Array.from(crypto.getRandomValues(new Uint8Array(24)), (v) =>
+      v.toString(16).padStart(2, '0'),
+    ).join('')
+    const host = {
+      protocol: 'https:',
+      hostname: 'daemon.satspath.com',
+      port: '',
+      origin: 'https://daemon.satspath.com',
+    }
+    for (const location of [
+      LIVE_LOCATION,
+      { ...host, origin: '' },
+      { ...host, port: '8443' },
+      { ...host, protocol: 'http:' },
+    ]) {
+      const result = await submitAliasClaimWithDeps({ name: 'alice', testerCode }, { location, fetchImpl })
+      expect(result.ok).toBe(false)
+    }
+    expect(fetchImpl).not.toHaveBeenCalled()
+    const file = (value: string, name = 'daemon-wallet-tester') =>
+      Object.assign(new File([value], name), { text: async () => value })
+    for (const suffix of ['', '\n', '\r\n'])
+      expect((await readTesterCodeFile(file(testerCode + suffix))) === testerCode).toBe(true)
+    for (const bad of [file(''), file('x'.repeat(48)), file(testerCode, 'another-file'), file(testerCode + '000')]) {
+      expect(await readTesterCodeFile(bad)).toBeNull()
+    }
   })
 
   it('derives production host exclusively from window.location and ignores injected location properties', async () => {
@@ -209,6 +266,7 @@ describe('submitAliasClaim', () => {
       [400, 'bad_request'],
       [401, 'unauthorized'],
       [403, 'forbidden'],
+      [429, 'rate_limited'],
       [409, 'conflict'],
       [404, 'unavailable'],
       [405, 'unavailable'],
@@ -472,4 +530,27 @@ describe('validateCompressedPubkey and scoped local storage', () => {
     })
     expect(clearLocalPublicKeys(scope, failingStorage)).toEqual({ ok: false, code: 'storage_failed' })
   })
+})
+
+it('rejects founders credentials outside the HTTPS pilot or when mixed with tester auth', async () => {
+  const fetchImpl = vi.fn<typeof fetch>()
+  const request = {
+    name: 'alice',
+    founderCode: crypto.randomUUID(),
+    arkAddress: pilotArkAddress,
+    onchainAddress: 'bc1pqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqfy7ys3',
+  }
+  const origin = 'https://daemon.satspath.com'
+  const location = { origin, hostname: 'daemon.satspath.com', protocol: 'https:' }
+  for (const host of [
+    LIVE_LOCATION,
+    { ...location, origin: origin + ':9090', port: '9090' },
+    { ...location, hostname: 'satspath.com', origin: 'https://satspath.com' },
+  ]) {
+    expect((await submitAliasClaimWithDeps(request, { location: host, fetchImpl })).ok).toBe(false)
+  }
+  expect(
+    (await submitAliasClaimWithDeps({ ...request, testerCode: crypto.randomUUID() }, { location, fetchImpl })).ok,
+  ).toBe(false)
+  expect(fetchImpl).not.toHaveBeenCalled()
 })

@@ -46,3 +46,7 @@ export const lnQuote = () => ({
     throw new Error('Unexpected payment attempt')
   },
 })
+
+// Synthetic receiver from the SatsPath SDK adapter tests.
+export const pilotArkAddress =
+  'ark1qzpq904am6clw3pgqwyh4p02708fy4xs0hcpwt7rwfdttuxsjameetl3ujgrw8089sl27rtp79aqcl0xspkahwnm4teg5lmhe47pxulw9m6rn8'

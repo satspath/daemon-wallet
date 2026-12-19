@@ -1,4 +1,4 @@
-import { ReactNode, createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { ReactNode, createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import {
   ArkNote,
   ServiceWorkerWallet,
@@ -51,6 +51,7 @@ import { lnSendViews, swapRecordResolver, type LnSendView } from '../lib/swapRec
 import { clearLnurlPaymentsForReset, createLnurlActivityResolver } from '../lib/lnurlPaymentRepository'
 import { createSentActivityResolver, forgetLnurlSends, resumeLnurlConfirmations } from '../lib/lnurlSends'
 import { lnurlResyncOnPayment, syncLnurlActivity } from '../lib/lnurlActivitySync'
+import { getArkadeLnurlOptInVersion, resolveLnurlServer, subscribeArkadeLnurlOptIn } from '../lib/receive/lnurlRail'
 import { assetSwapRepository, type WalletAssetSwap } from '../lib/swapRepository'
 import { nsecToPrivateKey, getPrivateKey, noUserDefinedPassword } from '../lib/privateKey'
 import { hasMnemonic, getMnemonic, deriveNostrKeyFromMnemonic } from '../lib/mnemonic'
@@ -95,6 +96,7 @@ interface InitSvcWorkerWalletParams {
   expectedNetwork?: NetworkName
   operatorUrl: string
   identity: Identity
+  walletPubkey?: string
   retryCount?: number
   maxRetries?: number
   executorUrl?: string
@@ -359,6 +361,13 @@ export const WalletProvider = ({ children }: { children: ReactNode }) => {
   const statusPingInterval = useRef<ReturnType<typeof setInterval>>()
   const reloadTimerRef = useRef<ReturnType<typeof setTimeout>>()
   const lnurlResyncRef = useRef<ReturnType<typeof lnurlResyncOnPayment>>()
+  const lnurlResyncScopeRef = useRef<{ network?: string; pubkey?: string } | null>(null)
+  const activeLnurlSyncRef = useRef<{ controller: AbortController; network?: string; pubkey?: string } | null>(null)
+  const lnurlOptInVersion = useSyncExternalStore(
+    subscribeArkadeLnurlOptIn,
+    getArkadeLnurlOptInVersion,
+    getArkadeLnurlOptInVersion,
+  )
   const swMessageHandlerRef = useRef<(event: MessageEvent) => void>()
   const reinitInProgress = useRef(false)
   const restartForSigner = useRef<string>()
@@ -401,11 +410,43 @@ export const WalletProvider = ({ children }: { children: ReactNode }) => {
     operatorUnreachable.current = operatorInfo.unreachable
   }, [operatorInfo.network, operatorInfo.unreachable])
 
+  const stopLnurlActivity = (reason: string) => {
+    lnurlResyncRef.current?.cancel()
+    lnurlResyncScopeRef.current = null
+    activeLnurlSyncRef.current?.controller.abort(reason)
+    activeLnurlSyncRef.current = null
+  }
+
+  useEffect(() => {
+    const active = activeLnurlSyncRef.current
+    if (active) {
+      const network = operatorInfo.network || active.network
+      const stillAllowed =
+        (!operatorInfo.network || operatorInfo.network === active.network) &&
+        Boolean(resolveLnurlServer({ network, walletPubkey: active.pubkey }))
+      if (!stillAllowed) {
+        active.controller.abort('lnurl-opt-out')
+        activeLnurlSyncRef.current = null
+      }
+    }
+    const scope = lnurlResyncScopeRef.current
+    if (scope) {
+      const network = operatorInfo.network || scope.network
+      const stillAllowed =
+        (!operatorInfo.network || operatorInfo.network === scope.network) &&
+        Boolean(resolveLnurlServer({ network, walletPubkey: scope.pubkey }))
+      if (!stillAllowed) {
+        lnurlResyncRef.current?.cancel()
+      }
+    }
+  }, [lnurlOptInVersion, operatorInfo.network, wallet.pubkey])
+
   // Each init gets its own AbortSignal; lock/reset aborts the current signal
   // with 'lock-reset' so stale paths can decide whether to tear down the SW.
   // A new init aborts the previous with 'init', which means "abandon, don't clear".
   const startInitSession = (): AbortSignal => {
     initAbortRef.current?.abort('init')
+    stopLnurlActivity('init')
     endExecutorSession()
     initAbortRef.current = new AbortController()
     return initAbortRef.current.signal
@@ -414,6 +455,7 @@ export const WalletProvider = ({ children }: { children: ReactNode }) => {
   const abortInitSession = () => {
     initAbortRef.current?.abort('lock-reset')
     initAbortRef.current = null
+    stopLnurlActivity('lock-reset')
     endExecutorSession()
   }
 
@@ -1106,19 +1148,45 @@ export const WalletProvider = ({ children }: { children: ReactNode }) => {
       // never witness first-hand, so pull them once the wallet is usable.
       // Deliberately not awaited: an unreachable lnurl-server must cost the
       // activity view its attribution, never the wallet its startup.
+      const activePubkey = params.walletPubkey ?? walletRef.current.pubkey
+      const syncNetwork = () => networkRef.current || expectedNetwork
+      const resolveSyncScope = () => {
+        const network = syncNetwork()
+        if (expectedNetwork && networkRef.current && networkRef.current !== expectedNetwork) return undefined
+        const server = resolveLnurlServer({ network, walletPubkey: activePubkey })
+        return server ? { network, walletPubkey: activePubkey } : undefined
+      }
       let lnurlSyncTail = Promise.resolve(0)
       const syncLnurl = (isCurrentSession: () => boolean = () => !signal.aborted) => {
         const next = lnurlSyncTail
           .catch(() => 0)
           .then(async () => {
             if (!isCurrentSession()) return 0
-            const arkadeAddress = await svcWallet.getAddress()
-            if (!isCurrentSession()) return 0
-            const boardingAddress = await svcWallet.getBoardingAddress().catch(() => undefined)
-            if (!isCurrentSession()) return 0
-            const { synced, failures } = await syncLnurlActivity(identity, arkadeAddress, { boardingAddress, signal })
-            if (failures.length) consoleError(failures, 'lnurl activity sync failed')
-            return synced
+            const scope = resolveSyncScope()
+            if (!scope) return 0
+            const syncController = new AbortController()
+            const abortFromSession = () => syncController.abort(signal.reason)
+            signal.addEventListener('abort', abortFromSession, { once: true })
+            if (signal.aborted) abortFromSession()
+            const active = { controller: syncController, network: scope.network, pubkey: scope.walletPubkey }
+            activeLnurlSyncRef.current = active
+            try {
+              const arkadeAddress = await svcWallet.getAddress()
+              if (!isCurrentSession() || syncController.signal.aborted || !resolveSyncScope()) return 0
+              const boardingAddress = await svcWallet.getBoardingAddress().catch(() => undefined)
+              if (!isCurrentSession() || syncController.signal.aborted || !resolveSyncScope()) return 0
+              const { synced, failures } = await syncLnurlActivity(identity, arkadeAddress, {
+                boardingAddress,
+                signal: syncController.signal,
+                network: scope.network,
+                walletPubkey: scope.walletPubkey,
+              })
+              if (failures.length) consoleError(failures, 'lnurl activity sync failed')
+              return synced
+            } finally {
+              signal.removeEventListener('abort', abortFromSession)
+              if (activeLnurlSyncRef.current === active) activeLnurlSyncRef.current = null
+            }
           })
         lnurlSyncTail = next
         return next
@@ -1127,6 +1195,7 @@ export const WalletProvider = ({ children }: { children: ReactNode }) => {
         if (!signal.aborted) reloadWallet(svcWallet).catch(consoleError)
       }
       const refreshLnurlActivity = (isCurrentSession?: () => boolean) => {
+        if (!resolveSyncScope()) return
         syncLnurl(isCurrentSession)
           .then((synced) => {
             if (synced > 0) reloadAfterSync()
@@ -1201,6 +1270,7 @@ export const WalletProvider = ({ children }: { children: ReactNode }) => {
       // Cancel any pending reload from a previous wallet instance
       clearTimeout(reloadTimerRef.current)
       lnurlResyncRef.current?.cancel()
+      lnurlResyncScopeRef.current = { network: syncNetwork(), pubkey: activePubkey }
       lnurlResyncRef.current = lnurlResyncOnPayment(syncLnurl, reloadAfterSync)
 
       const scheduleReload = () => {
@@ -1219,7 +1289,7 @@ export const WalletProvider = ({ children }: { children: ReactNode }) => {
         const coinEvent = type === 'CONTRACT_EVENT' && ['vtxo_received', 'vtxo_spent'].includes(payload?.event?.type)
         if (coinEvent || ['VTXO_UPDATE', 'UTXO_UPDATE'].includes(type)) {
           scheduleReload()
-          lnurlResyncRef.current?.onPayment()
+          if (resolveSyncScope()) lnurlResyncRef.current?.onPayment()
         }
       }
 
@@ -1363,6 +1433,7 @@ export const WalletProvider = ({ children }: { children: ReactNode }) => {
 
     const didInit = await initSvcWorkerWallet({
       identity,
+      walletPubkey: pubkey,
       expectedNetwork: network,
       operatorUrl,
       executorUrl,
@@ -1438,6 +1509,7 @@ export const WalletProvider = ({ children }: { children: ReactNode }) => {
     const executorUrl = executorEnabled ? getExecutorUrlForNetwork(operatorInfo.network as NetworkName) : undefined
     await initSvcWorkerWallet({
       identity,
+      walletPubkey: walletRef.current.pubkey,
       expectedNetwork: wallet.network || undefined,
       operatorUrl,
       executorUrl,
@@ -1494,6 +1566,7 @@ export const WalletProvider = ({ children }: { children: ReactNode }) => {
       const executorUrl = config.executor ? getExecutorUrlForNetwork(operatorInfo.network as NetworkName) : undefined
       const initialized = await initSvcWorkerWallet({
         identity,
+        walletPubkey: walletRef.current.pubkey,
         expectedNetwork: wallet.network || undefined,
         operatorUrl,
         executorUrl,

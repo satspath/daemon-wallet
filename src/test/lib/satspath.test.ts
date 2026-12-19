@@ -818,3 +818,52 @@ describe('Verified SatsPath off-chain handoffs', () => {
     expect((await resolveSatspath(ark, load)).ok).toBe(false)
   })
 })
+
+it.each(['daemon.satspath.com', 'satspath.com'])(
+  'binds the %s Bitcoin proof to the exact companion and preserves the requested alias',
+  async (host) => {
+    const input = {
+      alias: 'alex@' + host,
+      amountSatsText: '21000',
+      walletNetwork: 'bitcoin' as const,
+      operatorUrl: OPERATOR_URL,
+      onchainAllowed: true,
+      nowSec: NOW,
+    }
+    const dnsName = 'alex.user._bitcoin-payment.btc.' + host
+    const prepare = vi.fn(async () =>
+      dnssecHandoff({
+        alias: 'alex@btc.' + host,
+        proof: { source: 'dnssec', dns_name: dnsName, expires_at: NOW + 300 },
+      }),
+    )
+    const load = async () => ({ prepare })
+    expect(await resolveSatspathOnchain(input, load)).toMatchObject({
+      ok: true,
+      verification: { alias: input.alias, proofSubject: dnsName, address: MAINNET_ADDR },
+    })
+    expect(prepare).toHaveBeenCalledWith(expect.objectContaining({ alias: 'alex@btc.' + host }))
+    expect((await resolveSatspathOnchain({ ...input, alias: 'bob@' + host }, load)).ok).toBe(false)
+  },
+)
+
+it.each([
+  'chello@satspath.com',
+  'mutinynet-ark@satspath.com',
+  'signet-onchain@satspath.com',
+  'chello@daemon.satspath.com',
+])('preserves the original DNS name for %s', async (alias) => {
+  const prepare = vi.fn(async () => dnssecHandoff())
+  await resolveSatspathOnchain(
+    {
+      alias,
+      amountSatsText: '21000',
+      walletNetwork: 'bitcoin',
+      operatorUrl: OPERATOR_URL,
+      onchainAllowed: true,
+      nowSec: NOW,
+    },
+    async () => ({ prepare }),
+  )
+  expect(prepare).toHaveBeenCalledWith(expect.objectContaining({ alias }))
+})

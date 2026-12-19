@@ -1,9 +1,12 @@
 import { act, render, waitFor } from '@testing-library/react'
 import { useContext } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { hex } from '@scure/base'
+import { secp256k1 } from '@noble/curves/secp256k1.js'
 import { WalletContext, WalletProvider } from '../../providers/wallet'
 import { OperatorContext, type OperatorInfo } from '../../providers/operator'
 import { ConfigContext } from '../../providers/config'
+import { setArkadeLnurlOptIn } from '../../lib/receive/lnurlRail'
 import { mockOperatorContextValue, mockConfigContextValue } from '../screens/mocks'
 import fixtures from '../fixtures.json'
 
@@ -62,6 +65,7 @@ function Capture() {
 const startWallet = async (
   config = mockConfigContextValue.config,
   credentials: Parameters<typeof wallet.initWallet>[0] = { privateKey: new Uint8Array(32).fill(1) },
+  network?: string,
 ) => {
   const tree = (operatorInfo: OperatorInfo) => (
     <OperatorContext.Provider value={{ ...mockOperatorContextValue, operatorInfo }}>
@@ -72,7 +76,10 @@ const startWallet = async (
       </ConfigContext.Provider>
     </OperatorContext.Provider>
   )
-  const { rerender } = render(tree(mockOperatorContextValue.operatorInfo))
+  const initialOperator = network
+    ? ({ ...mockOperatorContextValue.operatorInfo, network } as OperatorInfo)
+    : mockOperatorContextValue.operatorInfo
+  const { rerender } = render(tree(initialOperator))
   await act(() => wallet.initWallet(credentials))
   return (operatorInfo: OperatorInfo) => rerender(tree(operatorInfo))
 }
@@ -81,6 +88,7 @@ const startWallet = async (
 const reloads = () => mocks.current.service.getVtxos.mock.calls.filter((args) => args.length === 0).length
 
 beforeEach(() => {
+  localStorage.clear()
   vi.clearAllMocks()
   mocks.current.service = makeService()
   // blank, not unset: a developer's .env.local may set one
@@ -91,6 +99,7 @@ beforeEach(() => {
   })
 })
 afterEach(() => {
+  localStorage.clear()
   vi.unstubAllGlobals()
   vi.unstubAllEnvs()
 })
@@ -188,6 +197,7 @@ it('registers the renewal watch after boarding, with the same params', async () 
 })
 
 it('serializes an LNURL refresh after renewal registration with the renewed address', async () => {
+  vi.stubEnv('VITE_LNURL_SERVER', 'https://lnurl.test')
   vi.stubEnv('VITE_EXECUTOR_URL', 'https://executor.example')
   const { executor, getAddress } = mocks.current.service
   let renewalRegistered = false
@@ -218,6 +228,7 @@ it('serializes an LNURL refresh after renewal registration with the renewed addr
 })
 
 it('does not enqueue the renewal LNURL refresh after the session locks', async () => {
+  vi.stubEnv('VITE_LNURL_SERVER', 'https://lnurl.test')
   vi.stubEnv('VITE_EXECUTOR_URL', 'https://executor.example')
   const { executor } = mocks.current.service
   let renewed!: (registration: unknown) => void
@@ -231,6 +242,67 @@ it('does not enqueue the renewal LNURL refresh after the session locks', async (
   await act(async () => renewed({ address: 'ark1late' }))
   await new Promise((resolve) => setTimeout(resolve, 50))
 
+  expect(mocks.syncLnurl).toHaveBeenCalledTimes(1)
+})
+
+it('skips startup, renewal, and payment LNURL calls on Bitcoin mainnet before opt-in', async () => {
+  vi.stubEnv('VITE_LNURL_SERVER', '')
+  vi.stubEnv('VITE_EXECUTOR_URL', 'https://executor.example')
+  const { executor, getAddress } = mocks.current.service
+  getAddress.mockResolvedValue('ark1wallet')
+  let renewed!: (registration: unknown) => void
+  executor.registerRenewal.mockReturnValue(new Promise((resolve) => (renewed = resolve)))
+  await startWallet(mockConfigContextValue.config, { privateKey: new Uint8Array(32).fill(1) }, 'bitcoin')
+
+  await vi.waitFor(() => expect(executor.registerRenewal).toHaveBeenCalledTimes(1))
+  const beforeRenewal = reloads()
+  await act(async () => renewed({ address: 'ark1renewed' }))
+  await vi.waitFor(() => expect(reloads()).toBeGreaterThanOrEqual(beforeRenewal + 1), { timeout: 3000 })
+
+  const beforePayment = reloads()
+  const onMessage = vi
+    .mocked(navigator.serviceWorker.addEventListener)
+    .mock.calls.filter(([type]) => type === 'message')
+    .at(-1)![1] as (event: MessageEvent) => void
+  onMessage({ data: { type: 'CONTRACT_EVENT', payload: { event: { type: 'vtxo_received' } } } } as MessageEvent)
+  await vi.waitFor(() => expect(reloads()).toBe(beforePayment + 1), { timeout: 3000 })
+
+  expect(getAddress).not.toHaveBeenCalled()
+  expect(mocks.syncLnurl).not.toHaveBeenCalled()
+})
+
+it('aborts an in-flight LNURL sync and skips payment resync after opt-out on Bitcoin mainnet', async () => {
+  vi.stubEnv('VITE_LNURL_SERVER', '')
+  const privateKey = new Uint8Array(32).fill(1)
+  const pubkey = hex.encode(secp256k1.getPublicKey(privateKey))
+  setArkadeLnurlOptIn(pubkey, 'bitcoin', true)
+  const { getAddress } = mocks.current.service
+  getAddress.mockResolvedValue('ark1wallet')
+  let syncSignal: AbortSignal | undefined
+  mocks.syncLnurl.mockImplementationOnce((_identity, _address, opts: { signal?: AbortSignal }) => {
+    syncSignal = opts.signal
+    return new Promise(() => {})
+  })
+  await startWallet(mockConfigContextValue.config, { privateKey }, 'bitcoin')
+
+  await vi.waitFor(() => expect(mocks.syncLnurl).toHaveBeenCalledTimes(1))
+  expect(mocks.syncLnurl.mock.calls[0][2]).toMatchObject({ network: 'bitcoin', walletPubkey: pubkey })
+  expect(syncSignal?.aborted).toBe(false)
+
+  act(() => {
+    setArkadeLnurlOptIn(pubkey, 'bitcoin', false)
+  })
+  expect(syncSignal?.aborted).toBe(true)
+
+  const beforePayment = reloads()
+  const onMessage = vi
+    .mocked(navigator.serviceWorker.addEventListener)
+    .mock.calls.filter(([type]) => type === 'message')
+    .at(-1)![1] as (event: MessageEvent) => void
+  onMessage({ data: { type: 'CONTRACT_EVENT', payload: { event: { type: 'vtxo_received' } } } } as MessageEvent)
+  await vi.waitFor(() => expect(reloads()).toBe(beforePayment + 1), { timeout: 3000 })
+
+  expect(getAddress).toHaveBeenCalledTimes(1)
   expect(mocks.syncLnurl).toHaveBeenCalledTimes(1)
 })
 

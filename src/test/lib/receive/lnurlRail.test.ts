@@ -2,11 +2,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SingleKey } from '@arkade-os/sdk'
 import { LnurlError } from '@arkade-os/lnurl-client'
 import {
+  ARKADE_PUBLIC_LNURL_SERVER,
   configuredLnurlServer,
+  hasCustomLnurlEnvServer,
+  isArkadeLnurlOptedIn,
+  isArkadePublicLnurlAvailable,
   lnurlReceiver,
   lnurlClaimErrorMessage,
   onboardingChoices,
+  resolveLnurlServer,
+  setArkadeLnurlOptIn,
 } from '../../../lib/receive/lnurlRail'
+import { ARKADE_LNURL_OPT_IN_STORAGE_KEY } from '../../../lib/storageKeys'
 import { translate } from '../../../lib/i18n'
 import { Language } from '../../../lib/types'
 
@@ -27,13 +34,17 @@ const bodyOf = (call: unknown[]): Record<string, unknown> => JSON.parse((call[1]
 const callTo = (suffix: string) => fetchMock.mock.calls.find(([url]) => (url as string).endsWith(suffix))!
 
 beforeEach(() => {
+  localStorage.clear()
   fetchMock.mockReset()
   vi.stubGlobal('fetch', fetchMock)
   vi.stubEnv('VITE_LNURL_SERVER', BASE_URL)
   vi.stubEnv('VITE_LNURL_DOMAIN', '')
 })
 
-afterEach(() => vi.unstubAllEnvs())
+afterEach(() => {
+  localStorage.clear()
+  vi.unstubAllEnvs()
+})
 
 describe('configuredLnurlServer', () => {
   it('is undefined when no server is configured', () => {
@@ -287,5 +298,173 @@ describe('onboardingChoices', () => {
 
   it('offers nothing when the server wants an API key the wallet cannot send', () => {
     expect(onboardingChoices(caps(['self', 'random'], true))).toEqual([])
+  })
+})
+
+describe('Arkade public LNURL opt-in', () => {
+  const WALLET_A = '02' + 'aa'.repeat(32)
+  const WALLET_B = '03' + 'bb'.repeat(32)
+
+  beforeEach(() => {
+    localStorage.clear()
+    vi.stubEnv('VITE_LNURL_SERVER', '')
+    vi.stubEnv('VITE_LNURL_DOMAIN', '')
+  })
+
+  it('uses the confirmed Arkade production API and domain', () => {
+    expect(ARKADE_PUBLIC_LNURL_SERVER).toEqual({
+      baseUrl: 'https://lnurl.arkade.sh',
+      domain: 'arkade.money',
+    })
+  })
+
+  it('is available only on explicit Bitcoin mainnet with no custom env server', () => {
+    expect(hasCustomLnurlEnvServer()).toBe(false)
+    expect(isArkadePublicLnurlAvailable('bitcoin')).toBe(true)
+    for (const network of ['testnet', 'mutinynet', 'signet', 'regtest', '', undefined, 'mainnet', 'unknown']) {
+      expect(isArkadePublicLnurlAvailable(network)).toBe(false)
+    }
+
+    vi.stubEnv('VITE_LNURL_SERVER', '__VITE_LNURL_SERVER__')
+    expect(hasCustomLnurlEnvServer()).toBe(false)
+    expect(isArkadePublicLnurlAvailable('bitcoin')).toBe(true)
+
+    vi.stubEnv('VITE_LNURL_SERVER', BASE_URL)
+    expect(hasCustomLnurlEnvServer()).toBe(true)
+    expect(isArkadePublicLnurlAvailable('bitcoin')).toBe(false)
+
+    vi.stubEnv('VITE_LNURL_SERVER', 'not-a-valid-url')
+    expect(hasCustomLnurlEnvServer()).toBe(true)
+    expect(isArkadePublicLnurlAvailable('bitcoin')).toBe(false)
+  })
+
+  it('defaults OFF for absent, corrupt, or stale preferences', () => {
+    expect(isArkadeLnurlOptedIn(WALLET_A, 'bitcoin')).toBe(false)
+    expect(resolveLnurlServer({ network: 'bitcoin', walletPubkey: WALLET_A })).toBeUndefined()
+    expect(lnurlReceiver({ identity, arkadeAddress: ARK, network: 'bitcoin', walletPubkey: WALLET_A })).toBeUndefined()
+
+    const invalidValues = [
+      'not-json',
+      'true',
+      '[]',
+      JSON.stringify({ [WALLET_A]: true }),
+      JSON.stringify({
+        [WALLET_A]: { enabled: true, baseUrl: 'https://old.example', domain: 'arkade.money', network: 'bitcoin' },
+      }),
+      JSON.stringify({
+        [WALLET_A]: { enabled: true, baseUrl: 'https://lnurl.arkade.sh', domain: 'old.example', network: 'bitcoin' },
+      }),
+      JSON.stringify({
+        [WALLET_A]: { enabled: true, baseUrl: 'https://lnurl.arkade.sh', domain: 'arkade.money', network: 'testnet' },
+      }),
+    ]
+    for (const raw of invalidValues) {
+      localStorage.setItem(ARKADE_LNURL_OPT_IN_STORAGE_KEY, raw)
+      expect(isArkadeLnurlOptedIn(WALLET_A, 'bitcoin')).toBe(false)
+      expect(resolveLnurlServer({ network: 'bitcoin', walletPubkey: WALLET_A })).toBeUndefined()
+    }
+  })
+
+  it('persists opt-in per wallet on Bitcoin mainnet without leaking across wallets or networks', () => {
+    expect(setArkadeLnurlOptIn(WALLET_A, 'bitcoin', true)).toBe(true)
+    expect(isArkadeLnurlOptedIn(WALLET_A, 'bitcoin')).toBe(true)
+    expect(resolveLnurlServer({ network: 'bitcoin', walletPubkey: WALLET_A })).toEqual(ARKADE_PUBLIC_LNURL_SERVER)
+    expect(lnurlReceiver({ identity, arkadeAddress: ARK, network: 'bitcoin', walletPubkey: WALLET_A })).toBeDefined()
+
+    expect(isArkadeLnurlOptedIn(WALLET_B, 'bitcoin')).toBe(false)
+    expect(resolveLnurlServer({ network: 'bitcoin', walletPubkey: WALLET_B })).toBeUndefined()
+    expect(isArkadeLnurlOptedIn(undefined, 'bitcoin')).toBe(false)
+    expect(isArkadeLnurlOptedIn('invalid-pubkey', 'bitcoin')).toBe(false)
+
+    for (const network of ['testnet', 'mutinynet', 'signet', 'regtest', '', undefined, 'mainnet', 'unknown']) {
+      expect(isArkadeLnurlOptedIn(WALLET_A, network)).toBe(false)
+      expect(resolveLnurlServer({ network, walletPubkey: WALLET_A })).toBeUndefined()
+      expect(lnurlReceiver({ identity, arkadeAddress: ARK, network, walletPubkey: WALLET_A })).toBeUndefined()
+    }
+  })
+
+  it('opts out only the specified wallet and leaves other wallets untouched', () => {
+    expect(setArkadeLnurlOptIn(WALLET_A, 'bitcoin', true)).toBe(true)
+    expect(setArkadeLnurlOptIn(WALLET_B, 'bitcoin', true)).toBe(true)
+
+    expect(setArkadeLnurlOptIn(WALLET_A, 'bitcoin', false)).toBe(true)
+
+    expect(isArkadeLnurlOptedIn(WALLET_A, 'bitcoin')).toBe(false)
+    expect(isArkadeLnurlOptedIn(WALLET_B, 'bitcoin')).toBe(true)
+    expect(setArkadeLnurlOptIn(WALLET_B, 'bitcoin', false)).toBe(true)
+    expect(localStorage.getItem(ARKADE_LNURL_OPT_IN_STORAGE_KEY)).toBeNull()
+  })
+
+  it('refuses enabling outside Bitcoin mainnet, with an invalid pubkey, or when storage throws', () => {
+    expect(setArkadeLnurlOptIn(WALLET_A, 'testnet', true)).toBe(false)
+    expect(setArkadeLnurlOptIn(WALLET_A, 'unknown', true)).toBe(false)
+    expect(setArkadeLnurlOptIn('not-a-pubkey', 'bitcoin', true)).toBe(false)
+    expect(localStorage.getItem(ARKADE_LNURL_OPT_IN_STORAGE_KEY)).toBeNull()
+
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('quota exceeded')
+    })
+    try {
+      expect(setArkadeLnurlOptIn(WALLET_A, 'bitcoin', true)).toBe(false)
+      expect(isArkadeLnurlOptedIn(WALLET_A, 'bitcoin')).toBe(false)
+    } finally {
+      setItem.mockRestore()
+    }
+  })
+
+  it('always prefers an explicit VITE_LNURL_SERVER and never falls back to the public provider', () => {
+    expect(setArkadeLnurlOptIn(WALLET_A, 'bitcoin', true)).toBe(true)
+
+    vi.stubEnv('VITE_LNURL_SERVER', BASE_URL)
+    vi.stubEnv('VITE_LNURL_DOMAIN', 'custom.test')
+    expect(resolveLnurlServer({ network: 'bitcoin', walletPubkey: WALLET_A })).toEqual({
+      baseUrl: BASE_URL,
+      domain: 'custom.test',
+    })
+    expect(setArkadeLnurlOptIn(WALLET_B, 'bitcoin', true)).toBe(false)
+
+    vi.stubEnv('VITE_LNURL_SERVER', 'not-a-valid-url')
+    expect(resolveLnurlServer({ network: 'bitcoin', walletPubkey: WALLET_A })).toBeUndefined()
+  })
+
+  it('rejects malformed or non-HTTP(S) VITE_LNURL_SERVER values even when VITE_LNURL_DOMAIN is set', () => {
+    expect(setArkadeLnurlOptIn(WALLET_A, 'bitcoin', true)).toBe(true)
+
+    vi.stubEnv('VITE_LNURL_DOMAIN', '')
+    for (const [value, expected] of [
+      ['http://localhost:8080', { baseUrl: 'http://localhost:8080', domain: 'localhost' }],
+      ['http://127.0.0.1:7070/', { baseUrl: 'http://127.0.0.1:7070', domain: '127.0.0.1' }],
+      ['https://api.example.com/subpath/', { baseUrl: 'https://api.example.com/subpath', domain: 'api.example.com' }],
+    ] as const) {
+      vi.stubEnv('VITE_LNURL_SERVER', value)
+      expect(configuredLnurlServer()).toEqual(expected)
+    }
+
+    vi.stubEnv('VITE_LNURL_DOMAIN', 'custom.test')
+    for (const invalidBase of [
+      'not-a-valid-url',
+      '/relative/path',
+      'ftp://lnurl.test',
+      'javascript:alert(1)',
+      'https://lnurl.test/%2e%2e',
+      'https://user:pass@lnurl.test',
+      'https://lnurl.test?x=1',
+      'https://lnurl.test#x',
+      'https://lnurl.test\\@evil.com',
+    ]) {
+      vi.stubEnv('VITE_LNURL_SERVER', invalidBase)
+      expect(configuredLnurlServer()).toBeUndefined()
+      expect(resolveLnurlServer({ network: 'bitcoin', walletPubkey: WALLET_A })).toBeUndefined()
+      expect(
+        lnurlReceiver({ identity, arkadeAddress: ARK, network: 'bitcoin', walletPubkey: WALLET_A }),
+      ).toBeUndefined()
+    }
+
+    vi.stubEnv('VITE_LNURL_SERVER', BASE_URL)
+    for (const invalidDomain of ['evil.com/path', 'user@lnurl.test', 'lnurl.test%2f']) {
+      vi.stubEnv('VITE_LNURL_DOMAIN', invalidDomain)
+      expect(configuredLnurlServer()).toBeUndefined()
+      expect(resolveLnurlServer({ network: 'bitcoin', walletPubkey: WALLET_A })).toBeUndefined()
+    }
   })
 })

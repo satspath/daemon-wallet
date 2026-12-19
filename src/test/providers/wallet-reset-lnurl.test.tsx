@@ -86,6 +86,9 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('wallet LNURL destination refresh', () => {
+  beforeEach(() => vi.stubEnv('VITE_LNURL_SERVER', 'https://lnurl.test'))
+  afterEach(() => vi.unstubAllEnvs())
+
   it('binds what getAddress() answers, the Executor twin once renewal is registered', async () => {
     mocks.service.getAddress.mockResolvedValue('ark1twin')
     await renderWallet()

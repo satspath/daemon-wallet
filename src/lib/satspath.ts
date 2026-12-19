@@ -1,3 +1,4 @@
+import { canonicalizeSatspathAlias } from './satspathHistory'
 import { ArkAddress, isBtcAddress, type RouteQuote } from '@arkade-os/sdk'
 import { l1ScriptForAddress } from '@arkade-os/swap/protocol'
 import type { ArkNetwork, PrepareRequest, ProfileNetwork } from '@satspath/wasm/wallet'
@@ -94,8 +95,6 @@ const HEX_32_RE = /^[0-9a-f]{64}$/i
 const MIN_INVOICE_TTL = 60
 const WHOLE_SATS_RE = /^[0-9]+$/
 const BTC_DECIMAL_RE = /^([0-9]+)(?:\.([0-9]{1,8}))?$/
-const ALIAS_USER_RE = /^[a-z0-9._+-]{1,64}$/i
-const DNS_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i
 const ASCII_NO_WS_CTRL_RE = /^[\x21-\x7e]+$/
 
 const HANDOFF_KEYS = new Set(['alias', 'amount_sats', 'network', 'rail', 'payment_uri', 'proof'])
@@ -173,32 +172,7 @@ export const isValidOnchainAddressForNetwork = (address: string, walletNetwork: 
   return true
 }
 
-/**
- * Canonicalizes a BIP-353 / SatsPath alias (`user@domain` with optional leading `₿`).
- * Performs no network I/O and never logs input values.
- */
-export const canonicalizeSatspathAlias = (raw: string): string | null => {
-  if (typeof raw !== 'string') return null
-  let value = raw.trim()
-  if (value.startsWith('₿')) value = value.slice(1)
-  if (!value || value.length > 254 || !ASCII_NO_WS_CTRL_RE.test(value)) return null
-
-  const at = value.indexOf('@')
-  if (at <= 0 || at !== value.lastIndexOf('@') || at === value.length - 1) return null
-
-  const user = value.slice(0, at)
-  const rawDomain = value.slice(at + 1)
-  if (!ALIAS_USER_RE.test(user) || user.startsWith('.') || user.endsWith('.') || user.includes('..')) {
-    return null
-  }
-
-  const domain = rawDomain.endsWith('.') ? rawDomain.slice(0, -1) : rawDomain
-  if (!domain || domain.length > 253) return null
-  const labels = domain.split('.')
-  if (labels.length < 2 || labels.some((label) => !DNS_LABEL_RE.test(label))) return null
-
-  return `${user.toLowerCase()}@${domain.toLowerCase()}`
-}
+export { canonicalizeSatspathAlias }
 
 const dnsNameMatchesAlias = (dnsName: unknown, canonicalAlias: string): dnsName is string => {
   if (typeof dnsName !== 'string' || !dnsName || !ASCII_NO_WS_CTRL_RE.test(dnsName)) return false
@@ -748,6 +722,21 @@ export const resolveSatspath = async (
   const pin = normalizeIdentityPin(input.identityPin)
   if (!pin.ok || (rail === 'lightning' && !pin.value)) return { ok: false, code: 'invalid_identity_pin' }
 
+  // The pilot keeps each DNSSEC payment record single-purpose. Ask for the
+  // Bitcoin record by its exact name and validate that name before showing the logical alias.
+  // Preserve pre-existing names managed outside the two hosted directories.
+  const pilotBitcoin =
+    rail === 'onchain' &&
+    !pin.value &&
+    network === 'mainnet' &&
+    /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?@(?:daemon\.)?satspath\.com$/.test(canonicalAlias) &&
+    ![
+      'chello@daemon.satspath.com',
+      'chello@satspath.com',
+      'signet-onchain@satspath.com',
+      'mutinynet-ark@satspath.com',
+    ].includes(canonicalAlias)
+  const recordAlias = pilotBitcoin ? canonicalAlias.replace('@', '@btc.') : canonicalAlias
   let request: PrepareRequest
   if (rail === 'ark') {
     const aspOrigin = satspathOperatorOrigin(input.operatorUrl)
@@ -773,7 +762,7 @@ export const resolveSatspath = async (
   } else if (rail === 'onchain' && network !== 'mutinynet') {
     request = pin.value
       ? { rail, network, alias: canonicalAlias, amountSats, identityPin: pin.value }
-      : { rail, network, alias: input.alias.trim(), amountSats }
+      : { rail, network, alias: pilotBitcoin ? recordAlias : input.alias.trim(), amountSats }
   } else {
     return { ok: false, code: 'method_mismatch' }
   }
@@ -793,11 +782,11 @@ export const resolveSatspath = async (
   }
   try {
     const handoff = await adapter.prepare(request)
-    return verifySatspathHandoff(
+    const result = verifySatspathHandoff(
       handoff,
       {
         rail,
-        canonicalAlias,
+        canonicalAlias: recordAlias,
         amountSats,
         walletNetwork: expectedSatspathResponseNetwork(network),
         identityPin: pin.value,
@@ -807,6 +796,11 @@ export const resolveSatspath = async (
       },
       input.nowSec ?? Math.floor(Date.now() / 1000),
     )
+    if (!pilotBitcoin || !result.ok) return result
+    return {
+      ok: true,
+      verification: Object.freeze({ ...result.verification, alias: canonicalAlias, displayAlias: canonicalAlias }),
+    }
   } catch {
     // Resolver failures can contain profiles and invoices. Never surface the raw exception.
     return { ok: false, code: 'resolution_failed' }

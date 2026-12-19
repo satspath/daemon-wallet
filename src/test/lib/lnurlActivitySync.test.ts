@@ -3,9 +3,13 @@ import type { Identity } from '@arkade-os/sdk'
 import { syncPayments, type PaymentSyncStore } from '@arkade-os/lnurl-client'
 import { lnurlResyncOnPayment, syncLnurlActivity } from '../../lib/lnurlActivitySync'
 import { lnurlPaymentSyncStore } from '../../lib/lnurlPaymentRepository'
-import { configuredLnurlServer, lnurlReceiver } from '../../lib/receive/lnurlRail'
+import { configuredLnurlServer, lnurlReceiver, resolveLnurlServer } from '../../lib/receive/lnurlRail'
 
-vi.mock('../../lib/receive/lnurlRail', () => ({ configuredLnurlServer: vi.fn(), lnurlReceiver: vi.fn() }))
+vi.mock('../../lib/receive/lnurlRail', () => ({
+  configuredLnurlServer: vi.fn(),
+  resolveLnurlServer: vi.fn(),
+  lnurlReceiver: vi.fn(),
+}))
 vi.mock('@arkade-os/lnurl-client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@arkade-os/lnurl-client')>()),
   syncPayments: vi.fn(),
@@ -19,6 +23,8 @@ const server = { baseUrl: 'https://lnurl.test', domain: 'lnurl.test' }
 
 beforeEach(() => {
   vi.mocked(configuredLnurlServer).mockReturnValue(server)
+  vi.mocked(resolveLnurlServer).mockReturnValue(server)
+  receiverMock.mockReset()
   syncMock.mockReset().mockResolvedValue({ synced: 0, failures: [] })
 })
 
@@ -111,8 +117,56 @@ describe('syncLnurlActivity', () => {
 
   it('resolves to zero when no server is configured', async () => {
     vi.mocked(configuredLnurlServer).mockReturnValue(undefined)
+    vi.mocked(resolveLnurlServer).mockReturnValue(undefined)
 
     await expect(syncLnurlActivity(identity, ARKADE_ADDRESS)).resolves.toEqual({ synced: 0, failures: [] })
+    expect(receiverMock).not.toHaveBeenCalled()
+    expect(syncMock).not.toHaveBeenCalled()
+  })
+
+  it('forwards network and walletPubkey to resolveLnurlServer and uses the resolved server', async () => {
+    const pubkey = '02' + 'aa'.repeat(32)
+    receiverMock.mockReturnValue({
+      owned: vi.fn().mockResolvedValue({ handle: 'alice' }),
+      token: async () => 'test-token',
+    } as never)
+
+    await syncLnurlActivity(identity, ARKADE_ADDRESS, { network: 'bitcoin', walletPubkey: pubkey })
+
+    expect(resolveLnurlServer).toHaveBeenCalledWith({ network: 'bitcoin', walletPubkey: pubkey })
+    expect(receiverMock).toHaveBeenCalledWith(expect.objectContaining({ server }))
+  })
+
+  it('stops before deriving a token or syncing when consent is revoked during discovery', async () => {
+    const token = vi.fn().mockResolvedValue('secret-token')
+    vi.mocked(resolveLnurlServer).mockReturnValueOnce(server).mockReturnValueOnce(undefined)
+    receiverMock.mockReturnValue({
+      owned: vi.fn().mockResolvedValue({ handle: 'alice' }),
+      token,
+    } as never)
+
+    await expect(
+      syncLnurlActivity(identity, ARKADE_ADDRESS, { network: 'bitcoin', walletPubkey: '02' + 'aa'.repeat(32) }),
+    ).resolves.toEqual({ synced: 0, failures: [] })
+    expect(token).not.toHaveBeenCalled()
+    expect(syncMock).not.toHaveBeenCalled()
+  })
+
+  it('stops before deriving a token or syncing when the active server changes during discovery', async () => {
+    const token = vi.fn().mockResolvedValue('secret-token')
+    vi.mocked(resolveLnurlServer)
+      .mockReturnValueOnce(server)
+      .mockReturnValueOnce({ baseUrl: 'https://other.test', domain: 'other.test' })
+    receiverMock.mockReturnValue({
+      owned: vi.fn().mockResolvedValue({ handle: 'alice' }),
+      token,
+    } as never)
+
+    await expect(
+      syncLnurlActivity(identity, ARKADE_ADDRESS, { network: 'bitcoin', walletPubkey: '02' + 'aa'.repeat(32) }),
+    ).resolves.toEqual({ synced: 0, failures: [] })
+    expect(token).not.toHaveBeenCalled()
+    expect(syncMock).not.toHaveBeenCalled()
   })
 
   it('resolves to zero when the identity owns nothing there', async () => {

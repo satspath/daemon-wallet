@@ -1,7 +1,7 @@
 import { createLnurlClient, syncPayments, type FetchImpl, type PaymentSyncStore } from '@arkade-os/lnurl-client'
 import type { ArkadeSigner } from '@arkade-os/lnurl-client/arkade'
 import { consoleError } from './logs'
-import { configuredLnurlServer, lnurlReceiver } from './receive/lnurlRail'
+import { lnurlReceiver, resolveLnurlServer } from './receive/lnurlRail'
 import { lnurlPaymentSyncStore } from './lnurlPaymentRepository'
 
 const SYNC_REQUEST_TIMEOUT_MS = 10_000
@@ -28,21 +28,28 @@ const activityFetch =
   }
 
 /**
- * Pulls payment activity for the identity's address owned at the configured
+ * Pulls payment activity for the identity's address owned at the active
  * lnurl-server, writing through `store`. Resolves to zero rather than
- * throwing when there is no configured server or no owned address — the
- * caller (startup) must never be blocked by this. Writes stop once `signal`
- * aborts, which a lock does; a reset instead closes the store itself, so that
- * the writers this module does not own are covered too.
+ * throwing when there is no active server (unconfigured or opted out) or no
+ * owned address — the caller (startup) must never be blocked by this. Writes
+ * stop once `signal` aborts, which a lock or opt-out does; a reset instead
+ * closes the store itself, so that the writers this module does not own are
+ * covered too.
  */
 export async function syncLnurlActivity(
   identity: ArkadeSigner,
   arkadeAddress: string,
-  opts: { boardingAddress?: string; store?: PaymentSyncStore; signal?: AbortSignal } = {},
+  opts: {
+    boardingAddress?: string
+    store?: PaymentSyncStore
+    signal?: AbortSignal
+    network?: string
+    walletPubkey?: string
+  } = {},
 ) {
   const { signal } = opts
   if (signal?.aborted) return { synced: 0, failures: [] }
-  const server = configuredLnurlServer()
+  const server = resolveLnurlServer({ network: opts.network, walletPubkey: opts.walletPubkey })
   if (!server) return { synced: 0, failures: [] }
   const store = opts.store ?? lnurlPaymentSyncStore
   const client = createLnurlClient({ baseUrl: server.baseUrl, fetchImpl: activityFetch(signal) })
@@ -52,11 +59,16 @@ export async function syncLnurlActivity(
     boardingAddress: opts.boardingAddress,
     store,
     client,
+    server,
   })
   const receiver = await facade?.owned({ signal, refresh: true }).catch((err) => {
     if (!signal?.aborted) throw err
   })
   if (signal?.aborted || !receiver || !facade) return { synced: 0, failures: [] }
+  const currentServer = resolveLnurlServer({ network: opts.network, walletPubkey: opts.walletPubkey })
+  if (!currentServer || currentServer.baseUrl !== server.baseUrl || currentServer.domain !== server.domain) {
+    return { synced: 0, failures: [] }
+  }
   // Receiver.sync creates an unbounded client instead of retaining the facade's transport.
   return syncPayments([{ ...server, token: await facade.token(), handle: receiver.handle }], {
     client: () => client,
