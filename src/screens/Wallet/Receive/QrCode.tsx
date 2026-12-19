@@ -66,7 +66,6 @@ import { useTranslation } from '../../../providers/language'
 import { TokenOnChainLogo } from '../../../components/ChainLogo'
 import TokenLogo, { tokenLogoTickerForTicker } from '../../../components/TokenLogo'
 import AssetAvatar from '../../../components/AssetAvatar'
-import SmallLogo from '../../../components/SmallLogo'
 import { decodeCashInput } from '../../../lib/arkadeCash'
 import Scanner from '../../../components/Scanner'
 import { CashContext } from '../../../providers/cash'
@@ -76,6 +75,25 @@ import '../../sections.css'
 
 const railLogo = (rail: LnurlTokenRail, ring: string) => (
   <TokenOnChainLogo ticker={rail.unit.code} chainId={rail.asset?.chainId ?? ''} ring={ring} />
+)
+
+const arkadeMark = (className: string) => (
+  <img
+    src='/arkade-icon.svg'
+    alt=''
+    aria-hidden='true'
+    draggable={false}
+    className={`block shrink-0 rounded-full object-cover select-none ${className}`}
+  />
+)
+
+const lightningMark = (className: string) => (
+  <span
+    aria-hidden='true'
+    className={`inline-flex shrink-0 items-center justify-center rounded-full bg-yellow-500 text-[var(--brand-ink)] shadow-[inset_0_0_0_1px_rgba(5,5,6,0.12)] ${className}`}
+  >
+    <Zap className='size-[58%]' fill='currentColor' strokeWidth={1.5} aria-hidden='true' />
+  </span>
 )
 
 const AButton = (p: {
@@ -613,13 +631,13 @@ export default function ReceiveQRCode() {
       subtitle: t('receive.anyWalletSub'),
     },
     lnaddress: {
-      icon: <Zap size={18} strokeWidth={1.65} aria-hidden='true' />,
+      icon: lightningMark('size-6'),
       title: t('receive.unifiedAddress'),
       subtitle: t('receive.lnAddressSub'),
     },
     lightning: satoshis
       ? {
-          icon: <Zap size={18} strokeWidth={1.65} aria-hidden='true' />,
+          icon: lightningMark('size-6'),
           title: t('receive.lightningInvoice'),
           subtitle:
             invoiceMinutes > 0
@@ -627,16 +645,12 @@ export default function ReceiveQRCode() {
               : t('receive.invoiceFor', { amount: amountHeadline }),
         }
       : {
-          icon: <Zap size={18} strokeWidth={1.65} aria-hidden='true' />,
+          icon: lightningMark('size-6'),
           title: t('receive.methodLightning'),
           subtitle: t('receive.hintLnAddress'),
         },
     ark: {
-      icon: (
-        <span className='flex [&>svg]:size-5'>
-          <SmallLogo />
-        </span>
-      ),
+      icon: arkadeMark('size-6'),
       title: t('receive.arkadeAddress'),
       subtitle: t('receive.arkadeSub'),
     },
@@ -734,6 +748,15 @@ export default function ReceiveQRCode() {
   )
   const pillClass = 'sp-receive-asset'
   const showingQr = addressesCurrent && !hasError && !noPaymentMethods && Boolean(bip21Uri)
+  const qrLogo = isAssetReceive
+    ? undefined
+    : shown === 'token' && activeToken
+      ? railLogo(activeToken, '#ffffff')
+      : target?.kind === 'ark'
+        ? arkadeMark('size-full')
+        : target?.kind === 'lnaddress' || target?.kind === 'invoice' || target?.kind === 'lnurl'
+          ? lightningMark('size-full')
+          : undefined
 
   return (
     <>
@@ -854,10 +877,7 @@ export default function ReceiveQRCode() {
                             : `transform 240ms cubic-bezier(${EASE_OUT_QUINT.join(',')})`,
                         }}
                       >
-                        <QrCode
-                          value={qrCodeValue}
-                          logo={shown === 'token' && activeToken ? railLogo(activeToken, '#ffffff') : undefined}
-                        />
+                        <QrCode value={qrCodeValue} logo={qrLogo} />
                       </div>
                     </button>
                   )}

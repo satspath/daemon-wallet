@@ -406,14 +406,48 @@ describe('Receive QR Code screen', () => {
       fireEvent.click(screen.getByRole('radio', { name }))
     }
     const activeFormat = () => screen.getByRole('radio', { checked: true })
+    const expectArkadeMark = (el: HTMLElement) => {
+      const img = el.querySelector('img[src="/arkade-icon.svg"]')
+      expect(img).toBeInTheDocument()
+      expect(img).toHaveAttribute('alt', '')
+      expect(img).toHaveAttribute('aria-hidden', 'true')
+      expect(el.querySelector('img[src^="/brand/SatsPath-"]')).not.toBeInTheDocument()
+      expect(el.querySelector('svg.lucide-zap')).not.toBeInTheDocument()
+    }
+    const expectLightningMark = (el: HTMLElement) => {
+      const zap = el.querySelector('svg.lucide-zap')
+      expect(zap).toBeInTheDocument()
+      expect(zap).toHaveAttribute('fill', 'currentColor')
+      expect(zap).toHaveAttribute('aria-hidden', 'true')
+      expect(zap?.parentElement).toHaveAttribute('aria-hidden', 'true')
+      expect(zap?.parentElement).toHaveClass('rounded-full', 'bg-yellow-500')
+      expect(el.querySelector('img[src="/arkade-icon.svg"]')).not.toBeInTheDocument()
+      expect(el.querySelector('img[src^="/brand/SatsPath-"]')).not.toBeInTheDocument()
+    }
+    const expectSatspathQrMark = (el: HTMLElement) => {
+      expect(el.querySelector('img[src="/brand/SatsPath-04-Marfil.svg"]')).toBeInTheDocument()
+      expect(el.querySelector('img[src="/arkade-icon.svg"]')).not.toBeInTheDocument()
+      expect(el.querySelector('svg.lucide-zap')).not.toBeInTheDocument()
+    }
 
     it('defaults to the unified URI when a Lightning invoice exists', async () => {
       renderReceiveQrCode(amountFixture('lnbc10u1ptest'))
 
       await screen.findByTestId('bip21-address-copy')
+      expectSatspathQrMark(screen.getByRole('button', { name: 'Copy QR code' }))
       const copied = await clickQr()
       expect(copied).toContain('bitcoin:')
       expect(copied).toContain('lnbc10u1ptest')
+
+      await openFormats()
+      expectLightningMark(screen.getByRole('radio', { name: /^Lightning invoice/ }))
+      expectArkadeMark(screen.getByRole('radio', { name: /^Arkade address/ }))
+      expect(screen.getByRole('radio', { name: /^Any wallet/ }).querySelector('img[src="/arkade-icon.svg"]')).toBeNull()
+      expect(screen.getByRole('radio', { name: /^Any wallet/ }).querySelector('svg.lucide-zap')).toBeNull()
+      expect(
+        screen.getByRole('radio', { name: /^Bitcoin address/ }).querySelector('img[src="/arkade-icon.svg"]'),
+      ).toBeNull()
+      expect(screen.getByRole('radio', { name: /^Bitcoin address/ }).querySelector('svg.lucide-zap')).toBeNull()
     })
 
     it("names the Lightning invoice's minutes left in its row", async () => {
@@ -462,10 +496,12 @@ describe('Receive QR Code screen', () => {
 
       await pickFormat(/^Arkade address/)
       expect(await clickQr()).toBe(ark)
+      expectArkadeMark(screen.getByRole('button', { name: 'Copy QR code' }))
       expect(await copyFrom('ark-address-copy')).toBe(ark)
 
       await pickFormat(/^Bitcoin address/)
       expect(await clickQr()).toBe(btc)
+      expectSatspathQrMark(screen.getByRole('button', { name: 'Copy QR code' }))
       expect(await copyFrom('btc-address-copy')).toBe(btc)
     })
 
@@ -474,6 +510,7 @@ describe('Receive QR Code screen', () => {
 
       await pickFormat(/^Lightning invoice/)
       expect(await clickQr()).toBe('lnbc10u1ptest')
+      expectLightningMark(screen.getByRole('button', { name: 'Copy QR code' }))
       expect(await copyFrom('invoice-address-copy')).toBe('lnbc10u1ptest')
     })
 
@@ -549,6 +586,7 @@ describe('Receive QR Code screen', () => {
 
       await waitFor(() => expect(screen.queryByTestId('invoice-address-copy')).not.toBeInTheDocument())
       expect(await clickQr()).toMatch(/^bitcoin:/)
+      expectSatspathQrMark(screen.getByRole('button', { name: 'Copy QR code' }))
       await openFormats()
       expect(activeFormat()).toHaveAccessibleName(/^Any wallet/)
       expect(screen.queryByRole('radio', { name: /^Lightning/ })).not.toBeInTheDocument()
@@ -574,6 +612,7 @@ describe('Receive QR Code screen', () => {
       })
 
       expect(await clickQr()).toContain(`assetid=${assetId}`)
+      expectSatspathQrMark(screen.getByRole('button', { name: 'Copy QR code' }))
       expect(await copyFrom('bip21-address-copy')).toContain(`assetid=${assetId}`)
       expect(screen.getAllByTestId(/-address-copy$/)).toHaveLength(1)
       expect(screen.queryByRole('button', { name: /^Other formats/ })).not.toBeInTheDocument()

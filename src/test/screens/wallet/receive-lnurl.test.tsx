@@ -48,9 +48,15 @@ configure({ asyncUtilTimeout: 3_000 })
 // Every value the QR is rendered with, including renders the DOM no longer shows by the time a test looks.
 const qrValues = vi.hoisted(() => [] as string[])
 vi.mock('../../../components/QrCode', () => ({
-  default: ({ value }: { value: string }) => {
+  default: ({ value, logo }: { value: string; logo?: ReactNode }) => {
     qrValues.push(value)
-    return null
+    return logo ? (
+      <div data-testid='qr-logo' aria-hidden='true'>
+        {logo}
+      </div>
+    ) : (
+      <div data-testid='qr-default-logo' aria-hidden='true' />
+    )
   },
 }))
 // A closed sheet leaves the DOM at once, so the titles it shares with the screen stay unique.
@@ -205,6 +211,22 @@ const copyPart = async (testId: string) => {
   // So a QR copy of the same value cannot pass for this button's.
   copyToClipboard.mockClear()
   await act(async () => fireEvent.click(button))
+}
+const expectArkadeMark = (el: HTMLElement) => {
+  const img = el.querySelector('img[src="/arkade-icon.svg"]')
+  expect(img).toBeInTheDocument()
+  expect(img).toHaveAttribute('alt', '')
+  expect(img).toHaveAttribute('aria-hidden', 'true')
+  expect(el.querySelector('svg.lucide-zap')).not.toBeInTheDocument()
+}
+const expectLightningMark = (el: HTMLElement) => {
+  const zap = el.querySelector('svg.lucide-zap')
+  expect(zap).toBeInTheDocument()
+  expect(zap).toHaveAttribute('fill', 'currentColor')
+  expect(zap).toHaveAttribute('aria-hidden', 'true')
+  expect(zap?.parentElement).toHaveAttribute('aria-hidden', 'true')
+  expect(zap?.parentElement).toHaveClass('rounded-full', 'bg-yellow-500')
+  expect(el.querySelector('img[src="/arkade-icon.svg"]')).not.toBeInTheDocument()
 }
 
 let server: ReturnType<typeof fakeLnurlServer>
@@ -380,10 +402,13 @@ describe('Receive screen, rail composition', () => {
     serve({ modes: ['self'], addresses: [namedAddress('alice')] })
     const { unmount } = renderReceive()
     await waitFor(async () => expect(await copiedQr()).toBe(unifiedQr('alice')))
+    expectLightningMark(screen.getByTestId('qr-logo'))
     await copyPart('lnaddress')
     expect(copyToClipboard).toHaveBeenLastCalledWith('alice@lnurl.test')
     await pickMethod('Any wallet')
     expect(await qrLightning()).toMatch(/^lnurl1/i)
+    expect(screen.getByTestId('qr-default-logo')).toBeInTheDocument()
+    expect(screen.queryByTestId('qr-logo')).not.toBeInTheDocument()
     const qr = copyToClipboard.mock.calls.at(-1)![0]
     await copyPart('bip21')
     expect(copyToClipboard).toHaveBeenLastCalledWith(qr)
@@ -401,12 +426,19 @@ describe('Receive screen, rail composition', () => {
     renderReceive()
 
     await screen.findByTestId('lnaddress-address-copy')
-    const [first, second] = within(await openFormats()).getAllByRole('radio')
+    const sheet = await openFormats()
+    const [first, second, ark, btc] = within(sheet).getAllByRole('radio')
     expect(first).toHaveAccessibleName(/^Unified address/)
     expect(first).toBeChecked()
     expect(within(first).getByText('Default')).toBeInTheDocument()
+    expectLightningMark(first)
     expect(second).toHaveAccessibleName(/^Any wallet/)
     expect(within(second).queryByText('Default')).not.toBeInTheDocument()
+    expect(second.querySelector('img[src="/arkade-icon.svg"]')).toBeNull()
+    expect(second.querySelector('svg.lucide-zap')).toBeNull()
+    expectArkadeMark(ark)
+    expect(btc.querySelector('img[src="/arkade-icon.svg"]')).toBeNull()
+    expect(btc.querySelector('svg.lucide-zap')).toBeNull()
   })
 
   it('copies the whole link for a nameless receiver, which has no Lightning address', async () => {
@@ -424,10 +456,13 @@ describe('Receive screen, rail composition', () => {
     serve({ modes: ['session'], addresses: [namelessAddress()] })
     renderReceive()
 
-    await pickMethod('Lightning')
+    const lightningRow = await within(await openFormats()).findByRole('radio', { name: /^Lightning(?! address)/ })
+    expectLightningMark(lightningRow)
+    fireEvent.click(lightningRow)
 
     const qr = await copiedQr()
     expect(qr).toMatch(/^lnurl1/i)
+    expectLightningMark(screen.getByTestId('qr-logo'))
     expect(screen.getByText('Reusable · the payer picks the amount')).toBeInTheDocument()
     await copyPart('lnurl')
     expect(copyToClipboard).toHaveBeenLastCalledWith(qr)
@@ -442,6 +477,7 @@ describe('Receive screen, rail composition', () => {
 
     const invoice = fakeInvoice(10_000_000)
     await waitFor(async () => expect(await copiedQr()).toBe(invoice))
+    expectLightningMark(screen.getByTestId('qr-logo'))
     await copyPart('invoice')
     expect(copyToClipboard).toHaveBeenLastCalledWith(invoice)
   })
@@ -1110,14 +1146,17 @@ describe('Receive screen, token rails', () => {
     await pick('USDT on Arbitrum One')
     expect(await screen.findByText('Send exactly 17.156 USDT on Arbitrum One')).toBeInTheDocument()
     expect(await copiedQr()).toBe(arbitrumUri(20_000_000))
+    expect(screen.getByTestId('qr-logo').querySelector('.token-on-chain')).toBeInTheDocument()
     expect(tokenQuotes()).toHaveLength(1)
     await copyPart('token')
     expect(copyToClipboard).toHaveBeenLastCalledWith(TOKEN_DEPOSITS['ff-usdtarbitrum'])
 
     await pickMethod('Arkade address')
+    expectArkadeMark(screen.getByTestId('qr-logo'))
     await copyPart('ark')
     expect(copyToClipboard).toHaveBeenLastCalledWith(`bitcoin:?ark=${DECODABLE_ARK}&amount=0.0002`)
     await pickMethod('Bitcoin address')
+    expect(screen.getByTestId('qr-default-logo')).toBeInTheDocument()
     await copyPart('btc')
     expect(copyToClipboard).toHaveBeenLastCalledWith(`bitcoin:${WALLET_BOARDING_ADDRESS}?amount=0.0002`)
     expect(
