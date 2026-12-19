@@ -20,7 +20,6 @@ import HomeHeader from './HomeHeader'
 import PortfolioHero from './PortfolioHero'
 import HomeQuickActions from './HomeQuickActions'
 import AssetsSection from './AssetsSection'
-import UpsellsSection from './UpsellsSection'
 import RecentActivitySection from './RecentActivitySection'
 import { usePortfolioBalanceDisplay } from '../../hooks/usePortfolioBalanceDisplay'
 import { useReducedMotion } from '../../hooks/useReducedMotion'
@@ -193,9 +192,6 @@ export default function Wallet() {
               </div>
               <div className='dw-slot dw-slot--activity'>
                 <RecentActivitySection />
-              </div>
-              <div className='dw-slot dw-slot--extras'>
-                <UpsellsSection />
               </div>
             </div>
           </WalletStaggerChild>

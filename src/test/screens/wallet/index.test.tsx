@@ -39,7 +39,11 @@ describe('Wallet screen', () => {
     expect(screen.getByText('Accounts')).toBeInTheDocument()
     expect(screen.getByText('Bitcoin')).toBeInTheDocument()
     expect(screen.getByText('Recent activity')).toBeInTheDocument()
-    expect(screen.getByText('Do more with your money')).toBeInTheDocument()
+    expect(screen.getByTestId('alias-panel')).toBeInTheDocument()
+    expect(screen.queryByTestId('upsell-buy-sell')).not.toBeInTheDocument()
+    expect(screen.queryByText('Do more with your money')).not.toBeInTheDocument()
+    expect(screen.queryByText(/Buy or sell bitcoin/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/SEPA/i)).not.toBeInTheDocument()
     expect(screen.queryByText('Borrow against your bitcoin')).not.toBeInTheDocument()
     const primaryNav = screen.getByRole('navigation', { name: 'Primary navigation' })
     await user.click(within(primaryNav).getByRole('button', { name: 'Activity' }))
@@ -63,7 +67,10 @@ describe('Wallet screen', () => {
     await userEvent.click(screen.getByTestId('home-action-swap'))
 
     expect(navigate).not.toHaveBeenCalledWith(Pages.WalletSwap)
-    expect(screen.getByText(/Swaps are coming soon/i)).toBeInTheDocument()
+    const sheet = screen.getByTestId('swap-coming-soon-sheet')
+    expect(within(sheet).getByText(/Swaps are coming soon/i)).toBeInTheDocument()
+    expect(within(sheet).getByText('swapspath-engine is coming soon.')).toBeInTheDocument()
+    expect(sheet.querySelector('svg')).toHaveAttribute('fill', 'none')
   })
 
   it('shows the verified Mutinynet USDT asset as the USD account', () => {

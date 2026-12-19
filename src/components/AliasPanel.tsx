@@ -665,7 +665,7 @@ export default function AliasPanel() {
                         autoCorrect='off'
                         autoCapitalize='none'
                         spellCheck={false}
-                        placeholder='alice'
+                        placeholder='chelo'
                         value={claimName}
                         disabled={claiming || claimStep === 'confirm'}
                         aria-invalid={Boolean(claimName && !isNameValid)}
@@ -831,8 +831,12 @@ export default function AliasPanel() {
                   const errorText = keyErrors[field]
                   const inputId = `alias-key-${field}`
                   const errorId = `alias-key-error-${field}`
-                  const describedBy = errorText ? `${errorId} alias-keys-format-hint` : 'alias-keys-format-hint'
-                  const placeholder = field === 'identityPubkey' ? '02…' : '03…'
+                  const isIdentityField = field === 'identityPubkey'
+                  const helpId = isIdentityField ? 'alias-key-identity-help' : undefined
+                  const describedBy = [errorText ? errorId : null, helpId, 'alias-keys-format-hint']
+                    .filter(Boolean)
+                    .join(' ')
+                  const placeholder = isIdentityField ? '02…' : '03…'
 
                   return (
                     <div key={field} className='flex flex-col gap-1'>
@@ -870,6 +874,15 @@ export default function AliasPanel() {
                         onChange={(event) => handleKeyInputChange(field, event.target.value)}
                         className='w-full min-w-0 rounded-[10px] border border-border bg-background px-3 py-2 font-mono text-base text-foreground placeholder:text-muted-foreground/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] sm:text-xs'
                       />
+                      {isIdentityField ? (
+                        <p
+                          id={helpId}
+                          data-testid='alias-identity-key-help'
+                          className='text-xs leading-snug text-muted-foreground'
+                        >
+                          {t('alias.keysIdentityHelp')}
+                        </p>
+                      ) : null}
                       {errorText ? (
                         <p
                           id={errorId}

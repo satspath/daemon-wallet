@@ -204,11 +204,13 @@ describe('Wallet swap flow', () => {
   it('shows the unavailable state when the PR 784 swap service is unavailable', () => {
     renderSwap({ swap: { swapAvailable: false } })
     expect(screen.getByText('Swaps are unavailable')).toBeInTheDocument()
+    expect(screen.getByTestId('swap-engine-notice')).toHaveTextContent('swapspath-engine is coming soon.')
   })
 
   it('shows designated Mutinynet assets as separate USD and BRL accounts', () => {
     renderSwap()
     expect(screen.getByText('Choose asset to swap')).toBeInTheDocument()
+    expect(screen.getByTestId('swap-engine-notice')).toHaveTextContent('swapspath-engine is coming soon.')
     expect(screen.getByText('USD')).toBeInTheDocument()
     expect(screen.getByText('BRL')).toBeInTheDocument()
     expect(screen.queryByText('USDT')).not.toBeInTheDocument()

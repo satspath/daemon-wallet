@@ -961,6 +961,9 @@ function SwapUnavailableState() {
         <p>{t('swap.swapsUnavailable')}</p>
         <span>{t('swap.swapsUnavailableText')}</span>
       </div>
+      <p className='sp-swap-engine-note' data-testid='swap-engine-notice'>
+        {t('swap.comingSoonText')}
+      </p>
     </div>
   )
 }
@@ -988,9 +991,14 @@ function SwapAssetList({
 
   return (
     <div className='swap-asset-list-panel'>
-      <div className='swap-step-heading'>
-        <p>{title}</p>
-        <span>{t('swap.selectAssetToTradeFrom')}</span>
+      <div className='flex flex-col gap-1.5'>
+        <div className='swap-step-heading'>
+          <p>{title}</p>
+          <span>{t('swap.selectAssetToTradeFrom')}</span>
+        </div>
+        <p className='sp-swap-engine-note' data-testid='swap-engine-notice'>
+          {t('swap.comingSoonText')}
+        </p>
       </div>
       <label className='swap-search-field sp-swap-search'>
         <Search size={16} strokeWidth={1.75} className='shrink-0 text-[var(--sp-muted)]' aria-hidden='true' />

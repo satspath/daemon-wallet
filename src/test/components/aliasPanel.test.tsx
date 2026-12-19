@@ -118,6 +118,31 @@ describe('AliasPanel', () => {
     expect(screen.getByTestId('alias-tab-claim')).toHaveAttribute('aria-selected', 'true')
   })
 
+  it('shows chelo as the empty claim placeholder and describes the identity key vs on-chain addresses', () => {
+    saveWalletToStorage({ pubkey: IDENTITY_PUBKEY, network: 'bitcoin', nextRollover: 0 })
+    renderPanel()
+    fireEvent.click(screen.getByTestId('alias-open-claim'))
+
+    const aliasInput = screen.getByTestId('alias-claim-name-input')
+    expect(aliasInput).toHaveAttribute('placeholder', 'chelo')
+    expect(aliasInput).toHaveValue('')
+
+    fireEvent.click(screen.getByTestId('alias-tab-keys'))
+    const identityInput = screen.getByTestId('alias-input-identityPubkey')
+    const identityHelp = screen.getByTestId('alias-identity-key-help')
+    expect(identityHelp).toHaveTextContent(
+      'This key verifies your signed profile. To receive on-chain bitcoin, use a Bitcoin address.',
+    )
+    expect(identityInput.getAttribute('aria-describedby')).toBe('alias-key-identity-help alias-keys-format-hint')
+    expect(screen.getByText(/Never enter private keys, nsec values, or recovery phrases\./)).toBeInTheDocument()
+
+    fireEvent.change(identityInput, { target: { value: 'a'.repeat(64) } })
+    fireEvent.click(screen.getByTestId('alias-save-keys'))
+    expect(identityInput.getAttribute('aria-describedby')).toBe(
+      'alias-key-error-identityPubkey alias-key-identity-help alias-keys-format-hint',
+    )
+  })
+
   it('shows @daemon.satspath.com preview and blocks submission on localhost', () => {
     setLocation('http:', 'localhost')
     const fetchMock = vi.fn<typeof fetch>()

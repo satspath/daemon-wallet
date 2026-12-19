@@ -92,6 +92,7 @@ export const translations = {
       keysCopied: 'Copied',
       keysCopyAria: 'Copy {label}',
       keysFormatHint: '66-character compressed public key starting with 02 or 03.',
+      keysIdentityHelp: 'This key verifies your signed profile. To receive on-chain bitcoin, use a Bitcoin address.',
       keysIdentityLabel: 'SatsPath identity public key',
       keysInvalidIdentity:
         'Enter a valid compressed identity public key (66 hex chars, 02/03). Never enter a private key.',
@@ -664,7 +665,7 @@ export const translations = {
       errorAddressMismatch: 'Verified address no longer matches this recipient.',
       errorAmountMismatch: 'Verified amount does not match the payment amount.',
       errorExpiredProof: 'Verification proof expired. Resolve the alias again.',
-      errorInvalidAlias: 'Enter a valid alias such as alex@example.com.',
+      errorInvalidAlias: 'Enter a valid alias such as chelo@example.com.',
       errorInvalidAmount: 'Enter a positive whole number of sats.',
       errorInvalidIdentityPin: 'Enter a valid compressed identity public key (02/03 hex).',
       errorMethodMismatch: 'Payment method no longer matches the verified destination.',
@@ -999,7 +1000,7 @@ export const translations = {
       chooseAssetToReceive: 'Choose asset to receive',
       chooseAssetToSwap: 'Choose asset to swap',
       comingSoon: 'Swaps are coming soon',
-      comingSoonText: 'We are polishing the swap experience before turning it on here.',
+      comingSoonText: 'swapspath-engine is coming soon.',
       confirmSwap: 'Confirm swap',
       createdTapHome: 'Swap created. Tap to go home.',
       currencyAmount: '{currency} amount',
@@ -1148,11 +1149,6 @@ export const translations = {
       unlockWithPasskey: 'Unlock with your passkey',
       passkeyFailed: "Couldn't unlock with that passkey. Try again.",
     },
-    upsells: {
-      buySellDescription: 'Use a bank transfer in CHF or EUR via SEPA.',
-      buySellTitle: 'Buy or sell bitcoin',
-      title: 'Do more with your money',
-    },
     vtxos: {
       automaticRenewal: 'Automatic renewal occurs for virtual coins expiring within {time}.',
       belowDustLimit: 'Below dust limit',
@@ -1289,6 +1285,8 @@ export const translations = {
       keysCopied: 'Copiado',
       keysCopyAria: 'Copiar {label}',
       keysFormatHint: 'Clave pública comprimida de 66 caracteres que empieza con 02 o 03.',
+      keysIdentityHelp:
+        'Esta clave verifica tu perfil firmado. Para recibir bitcoin on-chain usá una dirección de Bitcoin.',
       keysIdentityLabel: 'Clave pública de identidad SatsPath',
       keysInvalidIdentity:
         'Ingresá una clave pública de identidad comprimida válida (66 hex, 02/03). Nunca ingreses una clave privada.',
@@ -1866,7 +1864,7 @@ export const translations = {
       errorAddressMismatch: 'La dirección verificada ya no coincide con este destinatario.',
       errorAmountMismatch: 'El monto verificado no coincide con el monto del pago.',
       errorExpiredProof: 'El comprobante de verificación venció. Resuelve el alias de nuevo.',
-      errorInvalidAlias: 'Ingresa un alias válido como alex@example.com.',
+      errorInvalidAlias: 'Ingresa un alias válido como chelo@example.com.',
       errorInvalidAmount: 'Ingresa un número entero positivo de sats.',
       errorInvalidIdentityPin: 'Ingresa una clave pública de identidad comprimida válida (hex 02/03).',
       errorMethodMismatch: 'La forma de pago ya no coincide con el destino verificado.',
@@ -2207,7 +2205,7 @@ export const translations = {
       chooseAssetToReceive: 'Elige el activo a recibir',
       chooseAssetToSwap: 'Elige el activo a intercambiar',
       comingSoon: 'Los swaps llegan pronto',
-      comingSoonText: 'Estamos puliendo la experiencia de swap antes de activarla aquí.',
+      comingSoonText: 'Próximamente se añadirá swapspath-engine.',
       confirmSwap: 'Confirmar swap',
       createdTapHome: 'Swap creado. Toca para ir al inicio.',
       currencyAmount: 'monto de {currency}',
@@ -2358,11 +2356,6 @@ export const translations = {
       unlockWithPasskey: 'Desbloquear con tu passkey',
       passkeyFailed: 'No se pudo desbloquear con esa passkey. Vuelve a intentarlo.',
     },
-    upsells: {
-      buySellDescription: 'Usa una transferencia bancaria en CHF o EUR vía SEPA.',
-      buySellTitle: 'Comprar o vender bitcoin',
-      title: 'Haz más con tu dinero',
-    },
     vtxos: {
       automaticRenewal: 'La renovación automática ocurre para monedas que expiran dentro de {time}.',
       belowDustLimit: 'Por debajo del límite de dust',
@@ -2500,6 +2493,8 @@ export const translations = {
       keysCopied: 'Copiado',
       keysCopyAria: 'Copiar {label}',
       keysFormatHint: 'Chave pública comprimida de 66 caracteres começando com 02 ou 03.',
+      keysIdentityHelp:
+        'Esta chave verifica seu perfil assinado. Para receber bitcoin on-chain, use um endereço Bitcoin.',
       keysIdentityLabel: 'Chave pública de identidade SatsPath',
       keysInvalidIdentity:
         'Informe uma chave pública de identidade comprimida válida (66 hex, 02/03). Nunca insira uma chave privada.',
@@ -3078,7 +3073,7 @@ export const translations = {
       errorAddressMismatch: 'O endereço verificado não corresponde mais a este destinatário.',
       errorAmountMismatch: 'O valor verificado não corresponde ao valor do pagamento.',
       errorExpiredProof: 'A prova de verificação expirou. Resolva o apelido novamente.',
-      errorInvalidAlias: 'Informe um apelido válido como alex@example.com.',
+      errorInvalidAlias: 'Informe um apelido válido como chelo@example.com.',
       errorInvalidAmount: 'Informe um número inteiro positivo de sats.',
       errorInvalidIdentityPin: 'Informe uma chave pública de identidade comprimida válida (hex 02/03).',
       errorMethodMismatch: 'A forma de pagamento não corresponde mais ao destino verificado.',
@@ -3414,7 +3409,7 @@ export const translations = {
       chooseAssetToReceive: 'Escolha o ativo para receber',
       chooseAssetToSwap: 'Escolha o ativo para trocar',
       comingSoon: 'Swaps em breve',
-      comingSoonText: 'Estamos aprimorando a experiência de swap antes de disponibilizá-la aqui.',
+      comingSoonText: 'Em breve o swapspath-engine será adicionado.',
       confirmSwap: 'Confirmar swap',
       createdTapHome: 'Swap criado. Toque para ir à tela inicial.',
       currencyAmount: 'valor em {currency}',
@@ -3560,11 +3555,6 @@ export const translations = {
       unlockWallet: 'Desbloquear carteira',
       unlockWithPasskey: 'Desbloquear com sua passkey',
       passkeyFailed: 'Não foi possível desbloquear com essa passkey. Tente de novo.',
-    },
-    upsells: {
-      buySellDescription: 'Use uma transferência bancária em CHF ou EUR via SEPA.',
-      buySellTitle: 'Comprar ou vender bitcoin',
-      title: 'Faça mais com seu dinheiro',
     },
     vtxos: {
       automaticRenewal: 'A renovação automática ocorre para moedas que vencem em até {time}.',

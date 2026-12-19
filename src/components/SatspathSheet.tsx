@@ -350,7 +350,7 @@ export default function SatspathSheet({
             spellCheck={false}
             aria-label={t('satspath.aliasLabel')}
             aria-describedby='satspath-method-desc'
-            placeholder='alex@example.com'
+            placeholder='chelo@example.com'
             className='input font-mono'
             value={alias}
             onChange={(e) => handleAliasChange(e.target.value)}

@@ -1532,6 +1532,24 @@ button.sp-receive-asset:focus-visible {
   color: var(--fg);
 }
 
+.sp-swap .sp-swap-engine-note {
+  margin: 0;
+  padding: 0 0.25rem;
+  color: var(--sp-muted);
+  font-family: var(--font-family-mono);
+  font-size: 0.75rem;
+  font-weight: 400;
+  line-height: 1.4;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.sp-swap .swap-unavailable-state .sp-swap-engine-note {
+  max-width: 18rem;
+  padding: 0.75rem 0.25rem 0;
+  border-top: 1px solid var(--sp-rule);
+}
+
 .sp-swap .swap-confirm-error {
   color: var(--sp-signal-text);
   font-family: var(--font-family-mono);
