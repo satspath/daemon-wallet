@@ -1,3 +1,4 @@
+import * as aliasHooks from '../../../hooks/useReceiveAliases'
 import { useState } from 'react'
 import userEvent from '@testing-library/user-event'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -302,6 +303,28 @@ describe('Transaction screen', () => {
     expect(screen.getByText('Amount issued')).toBeInTheDocument()
     expect(screen.queryByText('Direction')).not.toBeInTheDocument()
     expect(screen.getByTestId('Total')).toHaveTextContent('10,000')
+  })
+
+  it('shows each current address match separately without attributing a historic payment to either name', () => {
+    const names = ['alice@satspath.com', 'alice@daemon.satspath.com']
+    const lookup = vi
+      .spyOn(aliasHooks, 'useReceiveAliases')
+      .mockReturnValue({ aliases: names, pending: false, checkingDirectory: false })
+    try {
+      const tx = { ...mockTxInfo, boardingTxid: '', destination: 'ark1legacy', type: 'sent' }
+      render(
+        <FlowContext.Provider value={{ ...mockFlowContextValue, txInfo: tx }}>
+          <WalletContext.Provider value={{ ...mockWalletContextValue, txs: [tx] }}>
+            <Transaction />
+          </WalletContext.Provider>
+        </FlowContext.Provider>,
+      )
+      expect(screen.getByTestId('Current SatsPath alias (1/2)')).toHaveTextContent(names[0])
+      expect(screen.getByTestId('Current SatsPath alias (2/2)')).toHaveTextContent(names[1])
+      expect(screen.queryByTestId('Payment alias')).toBeNull()
+    } finally {
+      lookup.mockRestore()
+    }
   })
 
   it('shows the full paid alias even when it is longer than the receipt address preview', () => {

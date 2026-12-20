@@ -1,4 +1,4 @@
-import { useReceiveAliases } from '../../hooks/useReceiveAliases'
+import { useReceiveAliases, legacyArkDestination } from '../../hooks/useReceiveAliases'
 import { useContext, useEffect, useState, useSyncExternalStore } from 'react'
 import { AlertTriangle, Check, Clock } from 'lucide-react'
 import Button from '../../components/Button'
@@ -107,12 +107,7 @@ export default function Transaction() {
     !tx?.settled && boardingTx && tx?.createdAt && Date.now() / 1000 - tx?.createdAt > boardingExitDelay
 
   // Older receipts only stored an address. A current match is not evidence of what the sender entered.
-  const { aliases: currentAliases } = useReceiveAliases(
-    tx?.type === 'sent' && !tx.satspathAlias && !tx.boardingTxid && !tx.cash && !tx.assetAction
-      ? tx.destination
-      : undefined,
-    operatorInfo.network,
-  )
+  const { aliases: currentAliases } = useReceiveAliases(legacyArkDestination(tx), operatorInfo.network)
   const [buttonLabel, setButtonLabel] = useState(defaultButtonLabel)
   const [amountAboveDust, setAmountAboveDust] = useState(false)
   const [duration, setDuration] = useState(0)
@@ -346,7 +341,7 @@ export default function Transaction() {
         assetTotals,
         date,
         destination: tx.type === 'sent' && !boardingTx && !issuanceTx && !burnTx ? tx.destination : undefined,
-        currentAlias: currentAliases.length === 1 ? currentAliases[0] : undefined,
+        currentAliases,
         satspathAlias: tx.type === 'sent' && !boardingTx && !issuanceTx && !burnTx ? tx.satspathAlias : undefined,
         contactBadge,
         saveContactAction: canSaveContact

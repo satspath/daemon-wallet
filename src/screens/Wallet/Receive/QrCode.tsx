@@ -1,4 +1,5 @@
 import { useContext, useEffect, useRef, useState } from 'react'
+import EnableLightning from '../../../components/EnableLightning'
 import Button from '../../../components/Button'
 import Padded from '../../../components/Padded'
 import QrCode from '../../../components/QrCode'
@@ -263,7 +264,7 @@ export default function ReceiveQRCode() {
   }, [svcWallet, offchainAddr, boardingAddr, executorSettled, executorSettledCount])
 
   // A pending Receive-screen claim must not leave a swap invoice taking the QR's lightning= from the LNURL.
-  const { server: lnurlServer } = useLnurlServer(operatorInfo.network, wallet.pubkey)
+  const { server: lnurlServer, publicAvailable, optedIn } = useLnurlServer(operatorInfo.network, wallet.pubkey)
   const lnurlConfigured = Boolean(lnurlServer)
   const lnurlRail = useLnurlRail({
     enabled: lnurlConfigured && !isAssetReceive,
@@ -327,11 +328,16 @@ export default function ReceiveQRCode() {
     operatorInfo.network,
   )
   // Keep the payment link usable without briefly offering a different address to copy.
-  const unifiedAddress = useAliasLightningAddress(
-    receiveAliases[0],
-    lnurl,
+  const {
+    address: unifiedAddress,
+    checking: checkingLightning,
+    verified: verifiedLightning,
+  } = useAliasLightningAddress(
+    receiveAliases,
+    lnurlRail.status === 'ready' ? lnurl : '',
     checkingDirectory || aliasPending ? '' : lightningAddress,
   )
+  const isLightningAlias = !!unifiedAddress && receiveAliases.includes(unifiedAddress)
   const inputs: ReceiveInputs = {
     ark: addressesCurrent ? arkAddress : '',
     btc: addressesCurrent ? btcAddress : '',
@@ -662,7 +668,7 @@ export default function ReceiveQRCode() {
     },
     lnaddress: {
       icon: lightningMark('size-6'),
-      title: t('receive.unifiedAddress'),
+      title: isLightningAlias ? t('alias.lightningAlias') : t('receive.unifiedAddress'),
       subtitle: t('receive.lnAddressSub'),
     },
     lightning: satoshis
@@ -715,7 +721,7 @@ export default function ReceiveQRCode() {
   const copyLabel = target
     ? {
         bip21: t('receive.partLink'),
-        lnaddress: t('receive.unifiedAddress'),
+        lnaddress: isLightningAlias ? t('alias.lightningAlias') : t('settings.lightningAddress'),
         lnurl: t('receive.partLnurl'),
         invoice: t('receive.lightningInvoice'),
         ark: t('receive.arkadeAddress'),
@@ -918,18 +924,32 @@ export default function ReceiveQRCode() {
                   style={{ visibility: generating ? 'hidden' : 'visible' }}
                 >
                   {target && copyValue && !generating ? (
-                    <div className='sp-receive-address-bar'>
-                      <span
-                        className={
-                          target.kind === 'lnaddress'
-                            ? 'truncate font-mono text-sm font-medium tracking-[-0.01em] text-foreground'
-                            : 'truncate font-mono text-xs text-foreground'
-                        }
-                      >
-                        {target.kind === 'lnaddress' ? copyValue : prettyLongText(copyValue, 12)}
-                      </span>
+                    <div className='sp-receive-address-bar w-full'>
+                      {target.kind === 'lnaddress' ? (
+                        <button
+                          type='button'
+                          className='min-h-11 min-w-0 flex-1 text-left wrap-anywhere'
+                          data-testid='receive-lightning-address'
+                          onClick={() => handleCopy(copyValue)}
+                          disabled={copyDisabled}
+                        >
+                          <span className='block text-xs text-muted-foreground'>{copyLabel}</span>
+                          <span className='block font-mono text-sm font-medium text-foreground'>{copyValue}</span>
+                        </button>
+                      ) : (
+                        <div className='min-w-0 flex-1 text-left'>
+                          <span className='block text-xs text-muted-foreground'>{copyLabel}</span>
+                          <span className='block truncate font-mono text-xs text-foreground'>
+                            {prettyLongText(copyValue, 12)}
+                          </span>
+                        </div>
+                      )}
                       <CopyButton
-                        label={t('receive.copyAria', { title: copyLabel })}
+                        label={
+                          target.kind === 'lnaddress' && isLightningAlias
+                            ? t('alias.copyReceiveAlias')
+                            : t('receive.copyAria', { title: copyLabel })
+                        }
                         testId={`${target.kind}-address-copy`}
                         done={copied === copyValue}
                         onClick={() => handleCopy(copyValue)}
@@ -958,27 +978,61 @@ export default function ReceiveQRCode() {
                 {t('alias.receiveAliasPending')}
               </p>
             ) : null}
-            {showingQr && !generating && (shown === 'ark' || shown === 'full')
-              ? receiveAliases.map((alias) => (
-                  <div
-                    key={alias}
-                    data-testid='receive-satspath-alias'
-                    className='flex w-full max-w-85 items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2'
-                  >
-                    <div className='min-w-0 text-left'>
-                      <span className='block text-xs font-medium text-muted-foreground'>SatsPath · Arkade</span>
-                      <span className='font-mono text-xs font-semibold break-all select-all'>{alias}</span>
+            {showingQr && !generating && (shown === 'ark' || shown === 'full' || shown === 'lnaddress')
+              ? receiveAliases
+                  .filter(
+                    (alias) =>
+                      alias !== copyValue && (verifiedLightning.includes(alias) || (!optedIn && shown === 'ark')),
+                  )
+                  .map((alias) => (
+                    <div key={alias} data-testid='receive-satspath-alias' className='w-full max-w-85'>
+                      <button
+                        type='button'
+                        className='flex min-h-12 w-full touch-manipulation items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2 text-left'
+                        aria-label={t('alias.copyReceiveAlias') + ' · ' + alias}
+                        data-testid='receive-alias-copy'
+                        onClick={() => handleCopy(alias)}
+                      >
+                        <span className='min-w-0'>
+                          <span className='block text-xs font-medium text-muted-foreground'>
+                            {verifiedLightning.includes(alias) ? t('alias.lightningAlias') : 'SatsPath · Arkade'}
+                          </span>
+                          <span className='block font-mono text-xs font-semibold wrap-anywhere'>{alias}</span>
+                        </span>
+                        <span className='flex shrink-0 flex-col items-center gap-1 text-xs font-medium'>
+                          {copied === alias ? <Check size={16} aria-hidden /> : <Copy size={16} aria-hidden />}
+                          {copied === alias ? t('common.copied') : t('alias.copyAlias')}
+                        </span>
+                      </button>
                     </div>
-                    <CopyButton
-                      label={t('alias.copyReceiveAlias')}
-                      testId='receive-alias-copy'
-                      done={copied === alias}
-                      onClick={() => handleCopy(alias)}
-                    />
-                  </div>
-                ))
+                  ))
               : null}
-            {showingQr ? <LnurlRailPanel rail={lnurlRail} /> : null}
+            {showingQr &&
+            !isAssetReceive &&
+            !satoshis &&
+            shown !== 'token' &&
+            publicAvailable &&
+            !optedIn &&
+            wallet.pubkey ? (
+              <div className='w-full max-w-85'>
+                <EnableLightning network={operatorInfo.network} pubkey={wallet.pubkey} />
+              </div>
+            ) : null}
+            {showingQr &&
+            !isAssetReceive &&
+            !satoshis &&
+            optedIn &&
+            (lnurlRail.status === 'loading' ||
+              (receiveAliases.length > 0 && lnurlRail.status === 'ready' && !isLightningAlias)) ? (
+              <p role='status' className='max-w-85 text-center text-xs text-muted-foreground'>
+                {t(
+                  lnurlRail.status === 'loading' || checkingLightning
+                    ? 'alias.checkingLightning'
+                    : 'alias.lightningUnverified',
+                )}
+              </p>
+            ) : null}
+            {showingQr && !isLightningAlias ? <LnurlRailPanel rail={lnurlRail} /> : null}
             {/* In the flow, not a fixed footer: pinned, it covered the buttons on short phones. */}
             {showingQr && !isAssetReceive ? <FormatsCard onClick={() => setFormatsOpen(true)} /> : null}
           </FlexCol>

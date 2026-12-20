@@ -1,3 +1,5 @@
+import * as aliasHooks from '../../../hooks/useReceiveAliases'
+import * as lightningHooks from '../../../hooks/useAliasLightningAddress'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { ArkAddress, SingleKey } from '@arkade-os/sdk'
@@ -408,6 +410,38 @@ describe('Receive screen, rail composition', () => {
     }
     await screen.findByPlaceholderText('Choose a name')
     expect(receiveLightning).not.toHaveBeenCalled()
+  })
+
+  it('copies the exact SatsPath name from the Lightning field or the separate alias row after copying Arkade', async () => {
+    const alias = 'alice@satspath.com'
+    const names = vi
+      .spyOn(aliasHooks, 'useReceiveAliases')
+      .mockReturnValue({ aliases: [alias, 'other@daemon.satspath.com'], pending: false, checkingDirectory: false })
+    const verified = vi
+      .spyOn(lightningHooks, 'useAliasLightningAddress')
+      .mockReturnValue({ address: alias, checking: false, verified: [alias] })
+    try {
+      serve({ modes: ['self'], addresses: [namedAddress('alice')] })
+      renderReceive()
+      const field = await screen.findByTestId('receive-lightning-address')
+      expect(field).toHaveTextContent('Lightning address · SatsPath')
+      expect(screen.queryByText('other@daemon.satspath.com')).not.toBeInTheDocument()
+      await act(async () => fireEvent.click(field))
+      expect(copyToClipboard).toHaveBeenLastCalledWith(alias)
+      await copyPart('lnaddress')
+      expect(copyToClipboard).toHaveBeenLastCalledWith(alias)
+      await pickMethod('Arkade address')
+      await copyPart('ark')
+      expect(copyToClipboard).toHaveBeenLastCalledWith(DECODABLE_ARK)
+      copyToClipboard.mockClear()
+      const row = screen.getByTestId('receive-alias-copy')
+      await act(async () => fireEvent.click(within(row).getByText(alias)))
+      expect(copyToClipboard).toHaveBeenCalledTimes(1)
+      expect(copyToClipboard).toHaveBeenCalledWith(alias)
+    } finally {
+      names.mockRestore()
+      verified.mockRestore()
+    }
   })
 
   it('opens every visit on Unified address, remembering and backing up no picked format', async () => {
@@ -1232,6 +1266,18 @@ describe('Receive screen, Arkade public LNURL opt-in', () => {
 
   afterEach(() => {
     localStorage.clear()
+  })
+
+  it('offers activation in Receive without contacting Arkade before consent', async () => {
+    const fetchMock = fakeArkadeReceiveFetch()
+    vi.stubGlobal('fetch', fetchMock)
+    renderReceive(0, {}, {}, false, { wallet: { nextRollover: 0, pubkey: PUBKEY_A } }, 'bitcoin')
+    const summary = await screen.findByText('Activate Lightning with Arkade', { selector: 'summary' })
+    fireEvent.click(summary)
+    expect(fetchMock).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByTestId('alias-enable-lightning'))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    expect(screen.queryByTestId('alias-enable-lightning')).not.toBeInTheDocument()
   })
 
   it('keeps swap fallback and makes zero calls on Bitcoin mainnet before opt-in or for another wallet', async () => {

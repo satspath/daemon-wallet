@@ -1,3 +1,4 @@
+import { encodeLnurl } from '@arkade-os/lnurl-client/arkade'
 import { decodeInvoice } from '../../lib/bolt11'
 import { LIGHTNING_RAIL } from '../../lib/sendRouter'
 import lightning from './sdk-signed-lightning.json'
@@ -50,3 +51,6 @@ export const lnQuote = () => ({
 // Synthetic receiver from the SatsPath SDK adapter tests.
 export const pilotArkAddress =
   'ark1qzpq904am6clw3pgqwyh4p02708fy4xs0hcpwt7rwfdttuxsjameetl3ujgrw8089sl27rtp79aqcl0xspkahwnm4teg5lmhe47pxulw9m6rn8'
+
+export const pilotLnurl = encodeLnurl('https://arkade.money/lnurl/' + 'c'.repeat(32)).toUpperCase()
+export const pilotBitcoinAddress = 'bc1pqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqfy7ys3'

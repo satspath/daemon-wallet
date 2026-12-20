@@ -32,7 +32,7 @@ The SDK receives no spending credentials. Resolution uses `createWalletAdapter(s
 
 [Architecture diagram in Spanish](./daemon-wallet-architecture.svg) · [Editable Mermaid diagram](./daemon-wallet-architecture.mmd)
 
-The alias panel uses the Arkade and Bitcoin boarding addresses from `getDisplayAddresses` after Executor registration. It adds the active receiver’s stable LNURL when the user has enabled Arkade Lightning. An unavailable enabled receiver blocks a claim. With Lightning disabled the review explains that the claim will publish only Arkade and Bitcoin. Linking these destinations publicly can reveal that they belong to one wallet.
+The alias panel uses the Arkade and Bitcoin boarding addresses from `getDisplayAddresses` after Executor registration. Both pilot domains require all three routes. If the local Lightning receiver is off, expand **Activate Lightning with Arkade** and review the disclosure before enabling it. The wallet waits for the active receiver’s stable LNURL before review. The service rejects incomplete authenticated claims before reservation. The initial name-only tester challenge remains available. Linking these destinations publicly can reveal that they belong to one wallet.
 
 Use [the HTTPS wallet](https://daemon.satspath.com) for both types of claim. Local HTTP previews cannot submit credentials.
 
@@ -47,11 +47,13 @@ In the records below, `<domain>` is the selected domain. The wallet rechecks wal
 
 The dashboard and Receive compare the active Arkade address digest locally against the public directory. The pilot wallet accepts at most 512 entries across both domains. A larger response hides aliases in the dashboard and Receive until the directory is paginated or the limit is revised. The wallet checks the matching name with both DNSSEC providers using a 1,000-sat reference amount. This check moves no funds. DNS providers can observe the name. Verification pauses in the background, resumes when visible and retries after 30 seconds if a record is still pending. A cached negative DNS answer may delay discovery. The wallet hides expired or mismatched aliases and keeps amount-specific requests and token payments separate.
 
+Receive labels the verified Lightning address and lets you copy it by tapping the name. In the Arkade format the deposit address and the alias have separate copy actions. Tapping the QR copies the encoded payment request. A different device may require local activation of Arkade Lightning. The wallet tries the other verified names if the first callback fails to match the active receiver.
+
 ## Activity and historical receipts
 
 Activity displays the full alias on its own line. The receipt shows the paid alias and the underlying destination separately. Both remain readable on narrow screens. If two aliases resolve to one Arkade address, each payment retains the name recorded for its own transaction ID.
 
-New outgoing SatsPath payments store the canonical alias with the local transaction ID only if the verified rail and destination match the funded payment. Activity and the receipt show the alias. The actual destination remains available to copy. The local activity metadata limit is 250 entries. A restored wallet may lack those labels. A historical Arkade receipt without an alias may show a unique verified **current** alias. That lookup cannot establish which name was originally entered.
+New outgoing SatsPath payments store the canonical alias with the local transaction ID only if the verified rail and destination match the funded payment. Activity and the receipt show the alias. The actual destination remains available to copy. The local activity metadata limit is 250 entries. A restored wallet may lack those labels. When an older send has a stored Arkade destination and no saved alias, recent activity, history and receipts label all verified matches as **current**. Each list matches address hashes locally against one directory response and rechecks only matching names over DNSSEC. This can reveal those names to the DNS providers. Matches expire and are never written into the original receipt. The name originally entered cannot be reconstructed from the address. Incoming payments do not reveal the sender’s alias.
 
 ## Automatic Nostr publication
 

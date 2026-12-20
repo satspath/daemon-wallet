@@ -1,6 +1,8 @@
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { ArrowDownLeft, ArrowUpRight, Clock } from 'lucide-react'
 import { useContext, useLayoutEffect, useRef, useState } from 'react'
+import { useHistoryAliases } from '../hooks/useReceiveAliases'
+import { OperatorContext } from '../providers/operator'
 import { WalletContext } from '../providers/wallet'
 import { Currencies, Tx } from '../lib/types'
 import { isBurn, isIssuance, prettyDate } from '../lib/format'
@@ -32,11 +34,13 @@ import '../screens/sections.css'
 
 const TransactionLine = ({
   tx,
+  currentAliases,
   onClick,
   isFirst,
   mode,
 }: {
   tx: Tx
+  currentAliases: string[]
   onClick: () => void
   isFirst?: boolean
   mode: 'virtual' | 'static'
@@ -185,6 +189,18 @@ const TransactionLine = ({
       <div className='activity-row__copy'>
         <Kind />
         {alias ? <span className='text-xs font-medium wrap-anywhere text-foreground'>{alias}</span> : null}
+        {currentAliases.length ? (
+          <div className='flex min-w-0 flex-col gap-0.5 text-xs wrap-anywhere'>
+            <span className='text-muted-foreground'>
+              {t(currentAliases.length === 1 ? 'alias.currentAlias' : 'alias.currentAliases')}
+            </span>
+            {currentAliases.map((name) => (
+              <span className='font-medium text-foreground' key={name}>
+                {name}
+              </span>
+            ))}
+          </div>
+        ) : null}
         <When />
       </div>
     </div>
@@ -282,6 +298,8 @@ export default function TransactionsList({
     .filter((tx) => !typeFilter || tx.type === typeFilter)
   const txs = mode === 'static' && limit ? visibleTxs.slice(0, limit) : visibleTxs
 
+  const { operatorInfo } = useContext(OperatorContext)
+  const currentAliases = useHistoryAliases(txs, operatorInfo.network)
   const focusedRef = useRef(false)
   const focusedIndexRef = useRef(0)
   const parentRef = useRef<HTMLDivElement>(null)
@@ -362,7 +380,11 @@ export default function TransactionsList({
           ? t('transaction.exited')
           : t('transaction.received')
     const label = t('transaction.keyboardNavAria', { type: typeLabel, amount: String(tx.amount) })
-    return tx.type === 'sent' && tx.satspathAlias ? `${label} · ${tx.satspathAlias}` : label
+    if (tx.type === 'sent' && tx.satspathAlias) return `${label} · ${tx.satspathAlias}`
+    const names = currentAliases(tx)
+    return names.length
+      ? `${label} · ${t(names.length === 1 ? 'alias.currentAlias' : 'alias.currentAliases')} · ${names.join(', ')}`
+      : label
   }
 
   const handleClick = (tx: Tx) => {
@@ -387,7 +409,13 @@ export default function TransactionsList({
             onEnter={() => handleClick(tx)}
             ariaLabel={ariaLabel(tx)}
           >
-            <TransactionLine onClick={() => handleClick(tx)} tx={tx} isFirst={index === 0} mode={mode} />
+            <TransactionLine
+              currentAliases={currentAliases(tx)}
+              onClick={() => handleClick(tx)}
+              tx={tx}
+              isFirst={index === 0}
+              mode={mode}
+            />
           </Focusable>
         ))}
       </div>
@@ -432,6 +460,7 @@ export default function TransactionsList({
                   ariaLabel={ariaLabel(tx)}
                 >
                   <TransactionLine
+                    currentAliases={currentAliases(tx)}
                     onClick={() => handleClick(tx)}
                     tx={tx}
                     isFirst={virtualItem.index === 0}

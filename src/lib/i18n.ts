@@ -66,7 +66,13 @@ export const translations = {
       publishScope:
         'Claiming publicly links this wallet’s Bitcoin and Arkade addresses and its active Lightning receiver. Arkade may include its own identifier in invoice metadata.',
       lightningUnavailable: 'The Lightning receiver is not ready. Check Lightning address in Advanced and try again.',
-      noLightning: 'Lightning is off. To include it, enable Lightning address in Advanced before claiming.',
+      currentAliases: 'Current SatsPath aliases',
+      enableLightning: 'Activate Lightning with Arkade',
+      noLightning: 'An alias requires Arkade, Bitcoin and Lightning. Enable Lightning to continue.',
+      checkingLightning: 'Checking Lightning address…',
+      copyAlias: 'Copy alias',
+      lightningAlias: 'Lightning address · SatsPath',
+      lightningUnverified: 'Could not verify this alias for Lightning. Check the receiver in Advanced.',
       nostrCheck: 'Verify via Nostr',
       nostrNotice:
         'This checks the alias with the domain and relays. A known public key skips the domain query. It does not authorize payments or save keys.',
@@ -1297,8 +1303,13 @@ export const translations = {
         'El alias vincula públicamente las direcciones Bitcoin y Arkade y el receptor Lightning activo. Arkade puede incluir su identificador en la factura.',
       lightningUnavailable:
         'El receptor Lightning todavía no está listo. Revisá Dirección Lightning en Avanzado y volvé a intentarlo.',
-      noLightning:
-        'Lightning está desactivado. Para incluirlo, activá Dirección Lightning en Avanzado antes de reclamar.',
+      currentAliases: 'Alias actuales de SatsPath',
+      enableLightning: 'Activar Lightning con Arkade',
+      noLightning: 'El alias requiere Arkade, Bitcoin y Lightning. Activá Lightning para continuar.',
+      checkingLightning: 'Verificando la dirección Lightning…',
+      copyAlias: 'Copiar alias',
+      lightningAlias: 'Dirección Lightning · SatsPath',
+      lightningUnverified: 'No se pudo verificar este alias para Lightning. Revisá el receptor en Avanzado.',
       nostrCheck: 'Verificar por Nostr',
       nostrNotice:
         'Consulta el alias en su dominio y en los relays. Si indicás una clave pública, se omite la consulta al dominio. No autoriza pagos ni guarda claves.',
@@ -2544,8 +2555,13 @@ export const translations = {
         'O apelido vincula publicamente os endereços Bitcoin e Arkade e o receptor Lightning ativo. A Arkade pode incluir seu identificador na fatura.',
       lightningUnavailable:
         'O receptor Lightning ainda não está pronto. Confira o endereço Lightning em Avançado e tente novamente.',
-      noLightning:
-        'Lightning está desativado. Para incluí-lo, ative o endereço Lightning em Avançado antes de reivindicar.',
+      currentAliases: 'Apelidos atuais do SatsPath',
+      enableLightning: 'Ativar Lightning com Arkade',
+      noLightning: 'O apelido requer Arkade, Bitcoin e Lightning. Ative Lightning para continuar.',
+      checkingLightning: 'Verificando o endereço Lightning…',
+      copyAlias: 'Copiar apelido',
+      lightningAlias: 'Endereço Lightning · SatsPath',
+      lightningUnverified: 'Não foi possível verificar o apelido para Lightning. Confira o receptor em Avançado.',
       nostrCheck: 'Verificar pelo Nostr',
       nostrNotice:
         'Consulta o apelido no domínio e nos relays. Com uma chave pública, a consulta ao domínio é omitida. Não autoriza pagamentos nem salva chaves.',

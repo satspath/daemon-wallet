@@ -35,6 +35,7 @@ import { readWalletFromStorage } from '../lib/storage'
 import { useTranslation } from '../providers/language'
 import { OperatorContext } from '../providers/operator'
 import { useReceiveAliases } from '../hooks/useReceiveAliases'
+import EnableLightning from './EnableLightning'
 import { useLnurlRail, useLnurlServer } from '../lib/receive/lnurlRail'
 import { ConfigContext } from '../providers/config'
 import { WalletContext } from '../providers/wallet'
@@ -91,7 +92,7 @@ export default function AliasPanel() {
   const [claiming, setClaiming] = useState(false)
   const [claimError, setClaimError] = useState('')
   const [registeredAlias, setRegisteredAlias] = useState<string | null>(null)
-  const [reviewed, setReviewed] = useState<{ arkAddress: string; onchainAddress: string; lnurl?: string }>()
+  const [reviewed, setReviewed] = useState<{ arkAddress: string; onchainAddress: string; lnurl: string }>()
   const [testerAuthRequired, setTesterAuthRequired] = useState(false)
 
   const claimInFlightRef = useRef(false)
@@ -138,7 +139,7 @@ export default function AliasPanel() {
   const previewFullAlias = isNameValid ? formatFullAlias(claimName, displayDomain) : ''
 
   const { config } = useContext(ConfigContext)
-  const { optedIn, server } = useLnurlServer(operatorNetwork, wallet.pubkey)
+  const { optedIn, server, publicAvailable } = useLnurlServer(operatorNetwork, wallet.pubkey)
   const [display, setDisplay] = useState<{
     owner: typeof svcWallet
     scope: string
@@ -192,7 +193,7 @@ export default function AliasPanel() {
     server,
   })
   const stableLnurl = optedIn && receiver.status === 'ready' ? receiver.receiver?.lnurl?.toUpperCase() : undefined
-  const receiverUnavailable = optedIn && !isPilotLnurl(stableLnurl)
+  const receiverUnavailable = !isPilotLnurl(stableLnurl)
   const currentLnurl = useRef(stableLnurl)
   currentLnurl.current = stableLnurl
 
@@ -432,11 +433,11 @@ export default function AliasPanel() {
       })
       if (!isPilotAddress(arkAddress) || !isPilotBitcoinAddress(onchainAddress) || !isActiveWalletScopeValid()) return
       if (
-        optedIn &&
-        (!isPilotLnurl(stableLnurl) ||
-          stableLnurl !== currentLnurl.current ||
-          current?.ark !== arkAddress ||
-          current?.bitcoin !== onchainAddress)
+        !optedIn ||
+        !isPilotLnurl(stableLnurl) ||
+        stableLnurl !== currentLnurl.current ||
+        current?.ark !== arkAddress ||
+        current?.bitcoin !== onchainAddress
       )
         return
       return { arkAddress, onchainAddress, lnurl: stableLnurl }
@@ -1023,6 +1024,25 @@ export default function AliasPanel() {
                     </div>
                   ) : null}
 
+                  {isTesterAuthHost && receiverUnavailable ? (
+                    <div
+                      className='flex min-w-0 flex-col gap-2 text-xs leading-relaxed text-muted-foreground'
+                      data-testid='alias-lightning-required'
+                    >
+                      {!optedIn && publicAvailable ? (
+                        <>
+                          <p>{t('alias.noLightning')}</p>
+                          <EnableLightning network={operatorNetwork} pubkey={wallet.pubkey} />
+                        </>
+                      ) : (
+                        <p role='status'>
+                          {receiver.status === 'loading'
+                            ? t('alias.checkingLightning')
+                            : t('alias.lightningUnavailable')}
+                        </p>
+                      )}
+                    </div>
+                  ) : null}
                   {claimError ? (
                     <div
                       role='alert'
@@ -1050,7 +1070,7 @@ export default function AliasPanel() {
                     <div className='flex flex-col gap-1.5'>
                       <Button
                         label={t('alias.claimConfirmAction')}
-                        disabled={claiming}
+                        disabled={claiming || (isTesterAuthHost && receiverUnavailable)}
                         loading={claiming}
                         testId='alias-confirm-claim'
                         onClick={handleConfirmClaim}
@@ -1072,7 +1092,7 @@ export default function AliasPanel() {
                   ) : (
                     <Button
                       label={t('alias.claimPreviewAction')}
-                      disabled={!isNameValid || claiming}
+                      disabled={!isNameValid || claiming || (isTesterAuthHost && receiverUnavailable)}
                       testId='alias-review-claim'
                       onClick={handleReviewClaim}
                     />

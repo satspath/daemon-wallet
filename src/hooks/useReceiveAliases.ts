@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react'
 import { hex } from '@scure/base'
 import { hostedAliasDomain, isExactTesterAuthOrigin, isPilotAddress, MAINNET_OPERATOR } from '../lib/aliasClaim'
+import type { Tx } from '../lib/types'
 import { resolveSatspath } from '../lib/satspath'
 
-type VerifiedAlias = { alias: string; expiresAtMs: number }
+type Match = { alias: string; address: string }
+type VerifiedAlias = Match & { expiresAtMs: number }
 
 // Match the public directory on-device. Never send a wallet identifier or
 // receive address to discover an alias, and never trust a directory as proof.
-async function candidates(address: string, signal: AbortSignal): Promise<string[]> {
+async function candidates(addresses: string[], signal: AbortSignal): Promise<Match[]> {
   const response = await fetch('/api/aliases/published', {
     credentials: 'omit',
     redirect: 'error',
@@ -25,14 +27,22 @@ async function candidates(address: string, signal: AbortSignal): Promise<string[
     payload.routes.length > 512
   )
     return []
-  const digest = hex.encode(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(address))))
+  const byDigest = new Map(
+    await Promise.all(
+      addresses.map(async (address) => {
+        const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(address))
+        return [hex.encode(new Uint8Array(digest)), address] as const
+      }),
+    ),
+  )
   const seen = new Set<string>()
-  const matches: string[] = []
+  const matches: Match[] = []
   for (const row of payload.routes) {
     if (!row || typeof row.alias !== 'string' || seen.has(row.alias)) return []
     if (!hostedAliasDomain(row.alias)) return []
     seen.add(row.alias)
-    if (row.digest === digest) matches.push(row.alias)
+    const address = byDigest.get(row.digest)
+    if (address) matches.push({ alias: row.alias, address })
   }
   return matches
 }
@@ -54,21 +64,20 @@ async function verifyAlias(alias: string, address: string, isCurrent: () => bool
   const proof = result.verification
   if (proof.alias !== alias || proof.address !== address || proof.proofSource !== 'dnssec' || !proof.expiresAt)
     return null
-  return { alias, expiresAtMs: proof.expiresAt * 1000 }
+  return { alias, address, expiresAtMs: proof.expiresAt * 1000 }
 }
 
-export function useReceiveAliases(
-  arkAddress: string | undefined,
-  network: string | undefined,
-): { aliases: string[]; pending: boolean; checkingDirectory: boolean } {
-  // The isolated local browser pilot mirrors only the read-only directory.
+// Group the visible history by destination before reading the directory. Only
+// matched names go to the resolvers. Never persist a reverse match as a paid alias.
+function useVerifiedAliases(addresses: (string | undefined)[], network: string | undefined, progressive = false) {
   const site = isExactTesterAuthOrigin() || window.location.origin === 'http://127.0.0.1:18983'
-  const address = site && network === 'bitcoin' && isPilotAddress(arkAddress) ? arkAddress : ''
-  const [state, setState] = useState<{ address: string; entries: VerifiedAlias[]; unlisted?: boolean }>()
+  const key = site && network === 'bitcoin' ? [...new Set(addresses)].filter(isPilotAddress).sort().join('\n') : ''
+  const [state, setState] = useState<{ key: string; entries: VerifiedAlias[]; unlisted?: boolean }>()
 
   useEffect(() => {
     setState(undefined)
-    if (!address) return
+    if (!key) return
+    const targets = key.split('\n')
     let current: AbortController | undefined
     let retry: number
     let timeout: number
@@ -86,39 +95,56 @@ export function useReceiveAliases(
       const controller = new AbortController()
       current = controller
       const isCurrent = () => !controller.signal.aborted
+      let publish: (() => VerifiedAlias[]) | undefined
       // A stalled DNS request must not block later checks or publish a late result.
       timeout = window.setTimeout(() => {
+        publish?.()
         controller.abort()
         retry = window.setTimeout(run, 30_000)
       }, 20_000)
       let delay = 30_000
       try {
-        const names = await candidates(address, controller.signal)
+        const matches = await candidates(targets, controller.signal)
         if (!isCurrent()) return
-        if (!names.length) {
-          setState({ address, entries: [], unlisted: true })
+        if (!matches.length) {
+          setState({ key, entries: [], unlisted: true })
           return
         }
         setState((prev) => ({
-          address,
-          entries: prev?.address === address ? prev.entries.filter((entry) => names.includes(entry.alias)) : [],
+          key,
+          entries:
+            prev?.key === key
+              ? prev.entries.filter((entry) =>
+                  matches.some((m) => m.alias === entry.alias && m.address === entry.address),
+                )
+              : [],
         }))
-        const results = await Promise.allSettled(names.map((alias) => verifyAlias(alias, address, isCurrent)))
-        if (!isCurrent()) return
-        const entries: VerifiedAlias[] = []
-        for (const row of results) {
-          if (row.status === 'fulfilled' && row.value && row.value.expiresAtMs > Date.now()) entries.push(row.value)
+        const results = new Map<string, VerifiedAlias>()
+        publish = () => {
+          const entries = matches
+            .flatMap(({ alias }) => results.get(alias) ?? [])
+            .filter((entry) => entry.expiresAtMs > Date.now())
+          setState({ key, entries })
+          return entries
         }
-        setState({ address, entries })
+        await Promise.allSettled(
+          matches.map(async ({ alias, address }) => {
+            const proof = await verifyAlias(alias, address, isCurrent)
+            if (!isCurrent() || !proof) return
+            results.set(alias, proof)
+            if (progressive) publish?.()
+          }),
+        )
+        if (!isCurrent()) return
+        const entries = publish()
         if (entries.length) {
           const remaining = Math.min(...entries.map((entry) => entry.expiresAtMs)) - Date.now()
           const refresh = Math.max(5000, remaining - 5000)
-          delay = entries.length === names.length ? refresh : Math.min(delay, refresh)
+          delay = entries.length === matches.length ? refresh : Math.min(delay, refresh)
         }
       } catch {
         // Keep the waiting message only if the directory already matched this wallet.
-        if (isCurrent())
-          setState((prev) => (prev?.address === address && !prev.unlisted ? { address, entries: [] } : undefined))
+        if (isCurrent()) setState((prev) => (prev?.key === key && !prev.unlisted ? { key, entries: [] } : undefined))
       } finally {
         if (isCurrent()) {
           window.clearTimeout(timeout)
@@ -132,17 +158,17 @@ export function useReceiveAliases(
       document.removeEventListener('visibilitychange', run)
       stop()
     }
-  }, [address])
+  }, [key, progressive])
 
   useEffect(() => {
-    if (!state?.entries.length || state.address !== address) return
+    if (!state?.entries.length || state.key !== key) return
     const next = Math.min(...state.entries.map((entry) => entry.expiresAtMs))
     const expiry = window.setTimeout(
       () => {
         setState((prev) =>
           prev === state
             ? {
-                address,
+                key,
                 entries: prev.entries.filter((entry) => entry.expiresAtMs > Date.now()),
               }
             : prev,
@@ -151,15 +177,44 @@ export function useReceiveAliases(
       Math.max(0, next - Date.now()),
     )
     return () => window.clearTimeout(expiry)
-  }, [address, state])
+  }, [key, state])
 
-  const aliases =
-    address && state?.address === address
-      ? state.entries.filter((entry) => entry.expiresAtMs > Date.now()).map((entry) => entry.alias)
-      : []
+  const current = state?.key === key ? state : undefined
+  const aliases = new Map<string, string[]>()
+  for (const entry of current?.entries ?? []) {
+    if (entry.expiresAtMs > Date.now()) {
+      const names = aliases.get(entry.address) ?? []
+      names.push(entry.alias)
+      aliases.set(entry.address, names)
+    }
+  }
   return {
     aliases,
-    pending: !!address && state?.address === address && !state.unlisted && aliases.length === 0,
-    checkingDirectory: !!address && state?.address !== address,
+    pending: !!current && !current.unlisted && aliases.size === 0,
+    checkingDirectory: !!key && !current,
   }
+}
+
+export function useReceiveAliases(arkAddress: string | undefined, network: string | undefined) {
+  const result = useVerifiedAliases([arkAddress], network)
+  return { ...result, aliases: (arkAddress && result.aliases.get(arkAddress)) || [] }
+}
+
+export function legacyArkDestination(tx?: Tx) {
+  return tx?.type === 'sent' &&
+    !tx.satspathAlias &&
+    !tx.boardingTxid &&
+    !tx.cash &&
+    !tx.assetAction &&
+    !tx.lnurl &&
+    !tx.lnSend &&
+    typeof tx.destination === 'string' &&
+    tx.destination.startsWith('ark1')
+    ? tx.destination
+    : undefined
+}
+
+export function useHistoryAliases(txs: Tx[], network: string | undefined) {
+  const { aliases } = useVerifiedAliases(txs.map(legacyArkDestination), network, true)
+  return (tx: Tx) => aliases.get(legacyArkDestination(tx) ?? '') ?? []
 }

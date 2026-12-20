@@ -41,7 +41,7 @@ export interface DetailsProps {
   date?: string
   destination?: string
   satspathAlias?: string
-  currentAlias?: string
+  currentAliases?: string[]
   direction?: string
   /** Rendered as a small action beside the destination when it is savable. */
   saveContactAction?: { label: string; onClick: () => void }
@@ -97,7 +97,7 @@ export default function Details({ details, variant }: { details?: DetailsProps; 
     direction,
     destination,
     satspathAlias,
-    currentAlias,
+    currentAliases = [],
     contactBadge,
     saveContactAction,
     expiry,
@@ -217,7 +217,16 @@ export default function Details({ details, variant }: { details?: DetailsProps; 
     [t('accounts.address'), address, <TypeIcon key='address-icon' />],
     [t('accounts.arknote'), arknote, <NotesIcon key='notes-icon' small />],
     [t('accounts.invoice'), invoice, <TypeIcon key='invoice-icon' />],
-    [t('alias.currentAlias'), currentAlias, <TypeIcon key='current-alias-icon' />, undefined, undefined, 'full'],
+    ...currentAliases.map((alias, index): TableData[number] => [
+      currentAliases.length > 1
+        ? `${t('alias.currentAlias')} (${index + 1}/${currentAliases.length})`
+        : t('alias.currentAlias'),
+      alias,
+      <TypeIcon key={alias} />,
+      undefined,
+      undefined,
+      'full',
+    ]),
     [t('satspath.aliasLabel'), satspathAlias, <TypeIcon key='satspath-alias-icon' />, undefined, undefined, 'full'],
     [
       t('accounts.destination'),

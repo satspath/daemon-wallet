@@ -5,7 +5,12 @@ import { getLocalPublicKeysStorageKey, saveLocalPublicKeys } from '../../lib/ali
 import { saveWalletToStorage } from '../../lib/storage'
 import { OperatorContext } from '../../providers/operator'
 import { WalletContext } from '../../providers/wallet'
-import { operatorPin, pilotArkAddress as PILOT_ARK } from '../fixtures/satspath'
+import {
+  operatorPin,
+  pilotArkAddress as PILOT_ARK,
+  pilotLnurl,
+  pilotBitcoinAddress as PILOT_BTC,
+} from '../fixtures/satspath'
 import lightning from '../fixtures/sdk-signed-lightning.json'
 import { mockOperatorContextValue, mockWalletContextValue, mockSvcWallet } from '../screens/mocks'
 
@@ -18,7 +23,11 @@ vi.mock('../../components/SheetModal', () => ({
     ) : null,
 }))
 
-const PILOT_BTC = 'bc1pqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqfy7ys3'
+vi.mock('../../lib/receive/lnurlRail', async (original) => ({
+  ...(await original<typeof import('../../lib/receive/lnurlRail')>()),
+  useLnurlRail: ({ enabled }: { enabled: boolean }) =>
+    enabled ? { status: 'ready', receiver: { lnurl: pilotLnurl } } : { status: 'off' },
+}))
 const receiveNames = vi.hoisted(() => vi.fn(() => ({ aliases: [] as string[], pending: false })))
 vi.mock('../../hooks/useReceiveAliases', () => ({ useReceiveAliases: () => receiveNames() }))
 const IDENTITY_PUBKEY = lightning.signed.profile.identity_pubkey
@@ -239,6 +248,7 @@ describe('AliasPanel', () => {
           alias: 'alice@satspath.com',
           arkAddress: PILOT_ARK,
           onchainAddress: PILOT_BTC,
+          lnurl: pilotLnurl,
           published: true,
         }),
       )
@@ -248,6 +258,12 @@ describe('AliasPanel', () => {
     expect(screen.getByTestId('alias-claim-domain')).toHaveTextContent(/^satspath\.com$/)
     expect(screen.getByTestId('alias-nostr-publication')).toHaveTextContent('Nostr')
     fireEvent.change(screen.getByTestId('alias-claim-name-input'), { target: { value: 'alice' } })
+    expect(screen.getByTestId('alias-review-claim')).toBeDisabled()
+    expect(screen.getByTestId('alias-lightning-required')).toHaveTextContent('Bitcoin and Lightning')
+    expect(fetchMock).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByText('Activate Lightning with Arkade', { selector: 'summary' }))
+    fireEvent.click(screen.getByTestId('alias-enable-lightning'))
+    await waitFor(() => expect(screen.getByTestId('alias-review-claim')).toBeEnabled())
     fireEvent.click(screen.getByTestId('alias-review-claim'))
     const password = await screen.findByLabelText('Founders access code')
     expect(password).toHaveAttribute('type', 'password')
@@ -272,6 +288,7 @@ describe('AliasPanel', () => {
       domain: 'satspath.com',
       arkAddress: PILOT_ARK,
       onchainAddress: PILOT_BTC,
+      lnurl: pilotLnurl,
     })
     expect(JSON.stringify(localStorage)).not.toContain(code)
     fireEvent.click(screen.getByTestId('alias-close-sheet'))
@@ -293,6 +310,7 @@ describe('AliasPanel', () => {
           status: 'registered',
           alias: 'alice@' + domain,
           onchainAddress: PILOT_BTC,
+          lnurl: pilotLnurl,
           arkAddress: PILOT_ARK,
           published: true,
         }),
@@ -301,9 +319,16 @@ describe('AliasPanel', () => {
     renderPanel()
     fireEvent.click(screen.getByTestId('alias-open-claim'))
     fireEvent.change(screen.getByTestId('alias-claim-name-input'), { target: { value: 'alice' } })
+    expect(screen.getByTestId('alias-review-claim')).toBeDisabled()
+    expect(screen.getByTestId('alias-lightning-required')).toHaveTextContent('Bitcoin and Lightning')
+    expect(fetchMock).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByText('Activate Lightning with Arkade', { selector: 'summary' }))
+    fireEvent.click(screen.getByTestId('alias-enable-lightning'))
+    await waitFor(() => expect(screen.getByTestId('alias-review-claim')).toBeEnabled())
     fireEvent.click(screen.getByTestId('alias-review-claim'))
     const submit = await screen.findByTestId('alias-confirm-claim')
     expect(screen.getByTestId('alias-reviewed-address')).toHaveTextContent(PILOT_ARK)
+    expect(screen.getByTestId('alias-reviewed-ln')).toHaveTextContent(pilotLnurl)
     expect(screen.getByTestId('alias-reviewed-btc')).toHaveTextContent(PILOT_BTC)
     fireEvent.click(submit)
     const password = await screen.findByLabelText('Tester access code')
@@ -332,6 +357,7 @@ describe('AliasPanel', () => {
         name: 'alice',
         domain,
         onchainAddress: PILOT_BTC,
+        lnurl: pilotLnurl,
         arkAddress: PILOT_ARK,
       })
     }

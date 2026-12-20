@@ -239,7 +239,8 @@ const runAliasClaim = async (
   if (testerCode !== undefined && (!isTesterHost || !isValidTesterCode(testerCode))) {
     return { ok: false, code: 'unauthorized' }
   }
-  if (isTesterHost && testerCode && !arkAddress) return { ok: false, code: 'bad_request' }
+  if (isTesterHost && (testerCode || founder) && (!arkAddress || !onchainAddress || !lnurl))
+    return { ok: false, code: 'bad_request' }
   if (signal?.aborted) return { ok: false, code: 'aborted' }
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return { ok: false, code: 'offline' }
   if (!requestFn) return { ok: false, code: 'unavailable' }

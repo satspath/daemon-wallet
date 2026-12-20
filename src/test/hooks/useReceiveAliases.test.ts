@@ -1,7 +1,8 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { createHash } from 'node:crypto'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { useReceiveAliases } from '../../hooks/useReceiveAliases'
+import type { Tx } from '../../lib/types'
+import { useHistoryAliases, useReceiveAliases } from '../../hooks/useReceiveAliases'
 import { MAINNET_OPERATOR } from '../../lib/aliasClaim'
 import { resolveSatspath } from '../../lib/satspath'
 import { pilotArkAddress as address } from '../fixtures/satspath'
@@ -209,4 +210,54 @@ it('selects only the matching wallet when both domains have the same label', asy
   await waitFor(() => expect(result.current.aliases).toEqual([founder]))
   expect(resolveSatspath).toHaveBeenCalledTimes(1)
   expect(resolveSatspath).toHaveBeenCalledWith(expect.objectContaining({ alias: founder }))
+})
+
+it('batches repeated historical destinations, labels both names and leaves the original transaction untouched', async () => {
+  const other = 'alice@satspath.com'
+  const paid = { type: 'sent', destination: address, satspathAlias: 'old@example.com' } as Tx
+  const legacy = { type: 'sent', destination: address } as Tx
+  const incoming = { type: 'received', destination: address } as Tx
+  const txs = [legacy, { ...legacy }, paid, incoming]
+  vi.stubGlobal(
+    'fetch',
+    list([
+      { alias: other, digest },
+      { alias, digest },
+      { alias: 'bob@daemon.satspath.com', digest: 'other' },
+    ]),
+  )
+  vi.mocked(resolveSatspath).mockImplementation(async ({ alias: name }) => {
+    const data = proof()
+    return { ...data, verification: { ...data.verification, alias: name } }
+  })
+  const { result, rerender } = renderHook((transactions: Tx[]) => useHistoryAliases(transactions, 'bitcoin'), {
+    initialProps: txs,
+  })
+  await waitFor(() => expect(result.current(legacy)).toEqual([other, alias]))
+  expect(result.current(paid)).toEqual([])
+  expect(result.current(incoming)).toEqual([])
+  expect(legacy.satspathAlias).toBeUndefined()
+  rerender([...txs].reverse())
+  expect(fetch).toHaveBeenCalledTimes(1)
+  expect(resolveSatspath).toHaveBeenCalledTimes(2)
+  expect(JSON.stringify(vi.mocked(fetch).mock.calls)).not.toContain(address)
+  rerender([paid])
+  expect(result.current(legacy)).toEqual([])
+})
+
+it('shows confirmed history names even if another DNS lookup stalls', async () => {
+  const legacy = { type: 'sent', destination: address } as Tx
+  vi.stubGlobal(
+    'fetch',
+    list([
+      { alias: 'alice@satspath.com', digest },
+      { alias, digest },
+    ]),
+  )
+  const stalled = Promise.withResolvers<ReturnType<typeof proof>>()
+  vi.mocked(resolveSatspath).mockReturnValueOnce(stalled.promise).mockResolvedValueOnce(proof())
+  const { result, unmount } = renderHook(() => useHistoryAliases([legacy], 'bitcoin'))
+  await waitFor(() => expect(result.current(legacy)).toEqual([alias]))
+  unmount()
+  stalled.resolve(proof())
 })

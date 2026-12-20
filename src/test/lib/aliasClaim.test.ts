@@ -14,7 +14,7 @@ import {
   submitAliasClaimWithDeps,
   validateCompressedPubkey,
 } from '../../lib/aliasClaim'
-import { operatorPin, pilotArkAddress } from '../fixtures/satspath'
+import { operatorPin, pilotArkAddress, pilotBitcoinAddress, pilotLnurl } from '../fixtures/satspath'
 import lightning from '../fixtures/sdk-signed-lightning.json'
 
 const IDENTITY_PUBKEY = lightning.signed.profile.identity_pubkey
@@ -117,7 +117,13 @@ describe('submitAliasClaim', () => {
     const testerCode = Array.from(crypto.getRandomValues(new Uint8Array(24)), (v) =>
       v.toString(16).padStart(2, '0'),
     ).join('')
-    const claim = { name: 'alice', testerCode, arkAddress: pilotArkAddress }
+    const claim = {
+      name: 'alice',
+      testerCode,
+      arkAddress: pilotArkAddress,
+      onchainAddress: pilotBitcoinAddress,
+      lnurl: pilotLnurl,
+    }
     const receipt = { status: 'registered', alias: 'alice@' + domain }
     for (const extra of [
       {},
@@ -131,6 +137,16 @@ describe('submitAliasClaim', () => {
       expect(result).toEqual({ ok: false, code: 'publication_incomplete' })
     }
     const fetchImpl = vi.fn<typeof fetch>()
+    for (const override of [
+      { lnurl: undefined },
+      { onchainAddress: undefined },
+      { testerCode: undefined, founderCode: crypto.randomUUID(), lnurl: undefined },
+    ]) {
+      expect(await submitAliasClaimWithDeps({ ...claim, ...override }, { location, fetchImpl })).toEqual({
+        ok: false,
+        code: 'bad_request',
+      })
+    }
     for (const arkAddress of ['t' + pilotArkAddress, undefined, '']) {
       expect((await submitAliasClaimWithDeps({ ...claim, arkAddress }, { location, fetchImpl })).ok).toBe(false)
     }

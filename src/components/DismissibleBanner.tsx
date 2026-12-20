@@ -53,11 +53,14 @@ function TextButton({ onClick, label, testId }: { onClick: () => void; label: st
 }
 
 const baseStyle: React.CSSProperties = {
+  minWidth: 0,
   width: '100%',
   touchAction: 'manipulation',
 }
 
 const containerStyle: React.CSSProperties = {
+  boxSizing: 'border-box',
+  overflowWrap: 'anywhere',
   backgroundColor: 'var(--purple10)',
   borderRadius: '0.75rem',
   boxShadow: BANNER_SHADOW,
@@ -80,8 +83,8 @@ function BannerContent({ icon, title, description, descriptionTestId, action, on
     <div style={containerStyle}>
       <FlexRow gap='0.75rem' alignItems='flex-start'>
         <div style={iconStyle}>{icon}</div>
-        <FlexCol gap='0'>
-          <Text color='black' medium heading>
+        <FlexCol gap='0' className='min-w-0 flex-1'>
+          <Text color='black' medium heading wrap>
             {title}
           </Text>
           {description ? (
@@ -92,10 +95,10 @@ function BannerContent({ icon, title, description, descriptionTestId, action, on
             </div>
           ) : null}
           <div style={{ marginTop: description ? '0' : '0.25rem' }}>
-            <FlexRow gap='1rem'>
+            <div className='flex w-full flex-wrap items-center gap-x-4'>
               {action ? <TextButton onClick={action.onClick} label={action.label} testId={action.testId} /> : null}
               <TextButton onClick={onDismiss} label={t('common.dismiss')} />
-            </FlexRow>
+            </div>
           </div>
         </FlexCol>
       </FlexRow>
