@@ -1,0 +1,94 @@
+--- a/worker.mjs
++++ b/worker.mjs
+@@ -1 +1,4 @@
++import {transfer} from './transfer.mjs'
++import {arkKey} from './nostr.mjs'
++import {relayDns} from "./dns.mjs";
+ import {
+@@ -342,2 +345,4 @@
+       if (root) return jsonErr(404, "Not found");
++      if(path==='/api/aliases/transfer')return transfer(request,env,{slot,readRoutes,arkKey,checkProviderBinding})
++      if (path === "/api/aliases/dns") return relayDns(request);
+       if (path === "/api/aliases/register") return founderClaim(request, env, readClaimJson, DAEMON);
+@@ -347,2 +352,3 @@
+         const cursor=url.searchParams.get("after");
++        if(request.method==="GET"&&/^[a-z0-9-]{1,63}@satspath\.com$/.test(cursor))return mergeDirectory(await proxyBackend(new Request(PUBLIC_ORIGIN+"/api/aliases/published"),env,"/api/aliases/published","GET",false),env,cursor)
+         if(request.method!=="GET" || !/^[a-z0-9-]{1,63}@daemon\.satspath\.com$/.test(cursor)) return jsonErr(400,"invalid_cursor");
+--- a/founders.mjs
++++ b/founders.mjs
+@@ -143,3 +143,3 @@
+ }
+-export async function mergeDirectory(response, env) {
++export async function mergeDirectory(response, env,after="") {
+   if (!response.ok || !env.PAYMENT_ROUTES) return response;
+@@ -147,3 +147,4 @@
+   if (!Array.isArray(payload?.routes)) return fail(502, "directory");
+-  const [founders, users] = await Promise.all([listed(env).catch(()=>null), nextDirectory(env).catch(()=>null)]);
++  const [founders, users] = await Promise.all([directory(env,FOUNDERS).publicPage(after).catch(()=>null), nextDirectory(env).catch(()=>null)]);
++  if(founders?.length>128) return Response.json({routes:founders.slice(0,128),after:founders[127].alias},{headers});
+   const unique = new Map();
+--- a/index.mjs
++++ b/index.mjs
+@@ -1 +1,5 @@
++import {beginTransfer,finishTransfer} from './transfer.mjs'
++import {replaceDns} from './replace.mjs'
++import * as dns from './publish.mjs'
++import {digestAddress,slot} from './routes.mjs'
+ import { reconcileFounder } from "./founders.mjs";
+@@ -21,2 +25,12 @@
+   }
++  beginTransfer(next,revision,expires) {
++    return beginTransfer(this.ctx.storage,next,revision,expires)
++  }
++  async replaceDigest(alias,oldDigest,digest){
++    return this.ctx.storage.transaction(async tx=>{
++      const k='alias:'+alias, row=await tx.get(k)
++      if(!row||![oldDigest,digest].includes(row.digest))throw Error('directory')
++      await tx.put(k,{alias,digest})
++    })
++  }
+   identity() {
+@@ -43,2 +57,9 @@
+     await this.ctx.storage.setAlarm(Date.now() + 300000);
++    if(await this.ctx.storage.get("transfer")){
++      await finishTransfer(this.ctx.storage,(old,next)=>replaceDns(this.env,old,next,dns),async(old,next)=>{
++        const dir=slot(this.env,next.domain==='satspath.com'?'#founders-directory':'#daemon-directory')
++        await dir.replaceDigest(next.name+'@'+next.domain,await digestAddress(old.arkAddress),await digestAddress(next.arkAddress))
++      })
++      return
++    }
+     await reconcileFounder(this.env, active);
+--- a/nostr.mjs
++++ b/nostr.mjs
+@@ -175,3 +175,3 @@
+   let job = await storage.get("publication");
+-  if (!job || checkPrevious(job, row) || job.expires - now <= 7 * DAY) {
++  if (!job || (job.revision??0)!==(row.revision??0) || checkPrevious(job, row) || job.expires - now <= 7 * DAY) {
+     let key = (await storage.get("nostr-key"))?.slice();
+@@ -184,2 +184,3 @@
+       job = makePublication(row, key, now, job);
++      job.revision=row.revision??0;
+       await storage.put("publication", job);
+@@ -208,3 +209,3 @@
+       !current?.live ||
+-      current.lnurl !== row.lnurl ||
++      current.arkAddress !== row.arkAddress || current.lnurl !== row.lnurl ||
+       current.onchainAddress !== row.onchainAddress
+@@ -212,2 +213,3 @@
+       return;
++    if (await tx.get("transfer")) return;
+     await tx.put("publication", job);
+--- a/publish.mjs
++++ b/publish.mjs
+@@ -1 +1,2 @@
++export {listRecords,request,isExact}
+ const DEFAULT_HOST = "daemon.satspath.com";
+--- a/wrangler.toml
++++ b/wrangler.toml
+@@ -38 +38,6 @@
+ new_sqlite_classes = ["AliasRoutes"]
++
++[[ratelimits]]
++name="TRANSFER_LIMIT"
++namespace_id="49175"
++simple={limit=120,period=60}

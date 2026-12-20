@@ -50,8 +50,11 @@ async function candidates(addresses: string[], signal: AbortSignal): Promise<Mat
     if (cursor === undefined) break
     if (
       typeof cursor !== 'string' ||
-      hostedAliasDomain(cursor) !== 'daemon.satspath.com' ||
-      cursor <= after ||
+      !hostedAliasDomain(cursor) ||
+      (after !== '' &&
+        (hostedAliasDomain(after) === hostedAliasDomain(cursor)
+          ? cursor <= after
+          : hostedAliasDomain(after) !== 'satspath.com')) ||
       cursor !== payload.routes.at(-1)?.alias
     )
       return []
@@ -139,7 +142,7 @@ function useVerifiedAliases(addresses: (string | undefined)[], network: string |
             const proof = await verifyAlias(alias, address, isCurrent)
             if (!isCurrent() || !proof) return
             results.set(alias, proof)
-            if (progressive) publish?.()
+            publish?.()
           }),
         )
         if (!isCurrent()) return

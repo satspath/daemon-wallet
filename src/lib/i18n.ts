@@ -56,6 +56,31 @@ export const translations = {
       valueUnavailable: 'Unavailable',
       when: 'When',
     },
+    linkWallet: {
+      title: 'Link another wallet',
+      new: 'New wallet',
+      old: 'Current wallet',
+      newHint:
+        'Enter the existing alias. Signing shares your three public payment destinations and contract parameters with SatsPath. Send the code only to your current wallet.',
+      oldHint:
+        'First create a code in your new wallet. Paste only your own signed code here. Never paste a recovery phrase.',
+      enable: 'Lightning must be active and ready.',
+      code: 'Signed linking code',
+      generate: 'Sign and generate code',
+      review: 'Verify and review',
+      from: 'Current Arkade destination',
+      to: 'New public destinations',
+      expires: 'Expires at',
+      copy: 'Copy signed code',
+      consent:
+        'I compared all three destinations with my own new wallet. It will control this alias and receive future payments. Keep the old wallet until DNS updates.',
+      sign: 'Sign and transfer alias',
+      accepted: 'Accepted for publication. Verify the alias in the new wallet before sharing it. Keep both wallets.',
+      copied: 'Signed code copied',
+      working: 'Checking…',
+      failed:
+        'Could not confirm. Check the alias, wallet compatibility and code expiration. Verify the destinations before trying again.',
+    },
     alias: {
       cardDescription: 'Alias and public keys',
       claimAction: 'Claim alias',
@@ -1285,6 +1310,32 @@ export const translations = {
       unverifiedAssetAmount: 'Monto de activo sin verificar',
       valueUnavailable: 'No disponible',
       when: 'Cuándo',
+    },
+    linkWallet: {
+      title: 'Vincular otra wallet',
+      new: 'Wallet nueva',
+      old: 'Wallet actual',
+      newHint:
+        'Ingresá el alias existente. Al firmar compartís tus tres destinos públicos y parámetros de contrato con SatsPath. Pasá el código solo a tu wallet actual.',
+      oldHint:
+        'Primero creá un código en la wallet nueva. Pegá solo tu propio código firmado. Nunca pegues una frase de recuperación.',
+      enable: 'Necesitás tener Lightning activo y listo.',
+      code: 'Código firmado de vinculación',
+      generate: 'Firmar y generar código',
+      review: 'Verificar y revisar',
+      from: 'Destino Arkade actual',
+      to: 'Nuevos destinos públicos',
+      expires: 'Vence a las',
+      copy: 'Copiar código firmado',
+      consent:
+        'Comparé los tres destinos con mi wallet nueva. Pasará a controlar este alias y recibirá los próximos pagos. Conservaré la anterior hasta que se actualice el DNS.',
+      sign: 'Firmar y transferir alias',
+      accepted:
+        'Cambio aceptado para publicación. Verificá el alias en la nueva wallet antes de compartirlo. Conservá ambas wallets.',
+      copied: 'Código firmado copiado',
+      working: 'Comprobando…',
+      failed:
+        'No se pudo confirmar. Revisá el alias, la compatibilidad de la wallet y el vencimiento del código. Verificá los destinos antes de reintentar.',
     },
     alias: {
       cardDescription: 'Alias y claves públicas',
@@ -2531,6 +2582,32 @@ export const translations = {
       unverifiedAssetAmount: 'Valor do ativo não verificado',
       valueUnavailable: 'Indisponível',
       when: 'Quando',
+    },
+    linkWallet: {
+      title: 'Vincular outra carteira',
+      new: 'Nova carteira',
+      old: 'Carteira atual',
+      newHint:
+        'Digite o alias existente. Ao assinar, você compartilha os três destinos públicos e parâmetros de contrato com o SatsPath. Passe o código apenas para sua carteira atual.',
+      oldHint:
+        'Primeiro crie um código na nova carteira. Cole apenas seu próprio código assinado. Nunca cole uma frase de recuperação.',
+      enable: 'O Lightning precisa estar ativo e pronto.',
+      code: 'Código de vinculação assinado',
+      generate: 'Assinar e gerar código',
+      review: 'Verificar e revisar',
+      from: 'Destino Arkade atual',
+      to: 'Novos destinos públicos',
+      expires: 'Expira às',
+      copy: 'Copiar código assinado',
+      consent:
+        'Comparei os três destinos com a minha nova carteira. Ela controlará o alias e receberá os próximos pagamentos. Manterei a anterior até a atualização do DNS.',
+      sign: 'Assinar e transferir alias',
+      accepted:
+        'Alteração aceita para publicação. Verifique o alias na nova carteira antes de compartilhá-lo. Mantenha as duas carteiras.',
+      copied: 'Código assinado copiado',
+      working: 'Verificando…',
+      failed:
+        'Não foi possível confirmar. Confira o alias, a compatibilidade da carteira e a validade do código. Verifique os destinos antes de tentar novamente.',
     },
     alias: {
       cardDescription: 'Apelido e chaves públicas',

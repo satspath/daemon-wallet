@@ -117,3 +117,15 @@ To run the focused unit tests on Linux with two CPUs:
 ```bash
 taskset -c 0,1 pnpm vitest run --maxWorkers 2 src/test/lib/satspath.test.ts src/test/lib/satspathWasm.test.ts src/test/screens/wallet/send-satspath.test.tsx src/test/lib/i18n.parity.test.ts
 ```
+
+## Moving a hosted alias
+
+In **SatsPath → Link another wallet**, use **New wallet** first. Enter the existing alias, sign and copy the 15-minute public offer. This shares the payment destinations and public contract parameters with the hosted service. Use only a wallet you control. Never paste a seed or private key. On the current wallet, paste that offer, verify the alias and compare all three destinations against the new device. Signing transfers future control of that alias. Existing balances and other aliases stay with the old wallet.
+
+The service checks the two wallets’ signatures, reconstructs the Ark and boarding scripts and checks the Lightning provider binding. This flow supports hosted, fully registered mainnet aliases with compatible Arkade contracts and a single signing identity. An invite or a saved public key cannot authorize changes. The per-alias Nostr identity stays with the service. Keep both wallets until DNS, Lightning and Nostr have converged. Acceptance queues publication. Cached records can still point to the old wallet.
+
+If a mobile network blocks direct DNS over HTTPS, the hosted site may relay the public SatsPath DNS question and chain queries to the same two providers. This reveals those questions to the host. The browser SDK still checks both DNSSEC chains and consensus.
+
+### Worker integration
+
+The private deployment uses the changes in `server/aliases/worker.patch` against the previous Worker release (642d660b). Copy the DNS, transfer and replace modules alongside the Worker entrypoint. Bundle ownership.mjs as browser ESM against this checkout’s SDK with esbuild. Run `node --test server/aliases/*.test.mjs` and the Worker tests before deployment. Preserve Durable Object bindings, alarms and existing DNS configuration. The two hosted domains share zone quota. Each full alias uses two TXT records. Check remaining quota before a registration event.

@@ -252,3 +252,18 @@ it('checks further directory pages without sending a wallet-specific query', asy
     expect.objectContaining({ credentials: 'omit' }),
   )
 })
+
+it('follows founder pages before the public directory even when the domain transition sorts backwards', async () => {
+  const first = 'z@satspath.com'
+  const second = 'a@daemon.satspath.com'
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ routes: [{ alias: first, digest: 'other' }], after: first }))
+    .mockResolvedValueOnce(Response.json({ routes: [{ alias: second, digest: 'other' }], after: second }))
+    .mockResolvedValueOnce(Response.json({ routes: [{ alias, digest }] }))
+  vi.stubGlobal('fetch', request)
+  vi.mocked(resolveDisplayAlias).mockResolvedValue(proof())
+  const { result } = renderHook(() => useReceiveAliases(address, 'bitcoin'))
+  await waitFor(() => expect(result.current.aliases).toEqual([alias]))
+  expect(request).toHaveBeenCalledTimes(3)
+})

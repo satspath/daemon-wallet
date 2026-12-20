@@ -20,6 +20,19 @@ export default defineConfig({
     ],
   },
   plugins: [
+    {
+      name: 'satspath-dns-transport',
+      enforce: 'pre' as const,
+      transform(code: string, id: string) {
+        if (!id.endsWith('/signed-profile/satspath_wasm.js')) return
+        const original = 'arg0.fetch(arg1)'
+        if (!code.includes(original)) throw new Error('Check SatsPath SDK DNS transport compatibility')
+        return (
+          "import {fetchWithDnsRelay} from '@/lib/aliasDnsTransport'\n" +
+          code.replace(original, 'fetchWithDnsRelay(arg0,arg1)')
+        )
+      },
+    },
     basicAuth(),
     react(),
     tailwindcss(),

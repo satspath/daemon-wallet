@@ -1,3 +1,4 @@
+import LinkWallet from './LinkWallet'
 import { useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Crown, AtSign, Check, Copy, KeyRound, ShieldAlert, X } from 'lucide-react'
 import NostrAliasCheck from './NostrAliasCheck'
@@ -176,8 +177,9 @@ export default function AliasPanel() {
       ? display
       : undefined
   const { aliases, pending, pendingNames, retry } = useReceiveAliases(current?.ark, operatorNetwork)
+  const [linkOpen, setLinkOpen] = useState(false)
   const receiver = useLnurlRail({
-    enabled: isTesterAuthHost && isOpen && activeTab === 'claim' && optedIn && !!current,
+    enabled: isTesterAuthHost && (linkOpen || (isOpen && activeTab === 'claim')) && optedIn && !!current,
     identity: svcWallet?.identity,
     arkadeAddress: current?.ark,
     boardingAddress: current?.bitcoin,
@@ -699,6 +701,19 @@ export default function AliasPanel() {
                 <span>Founders</span>
                 <span className='font-mono text-muted-foreground'>@satspath.com</span>
               </button>
+            ) : null}
+            {isTesterAuthHost && svcWallet && current && network === 'bitcoin' && !hasNetworkMismatch ? (
+              <LinkWallet
+                key={scopeKey + current.ark}
+                open={linkOpen}
+                toggle={setLinkOpen}
+                wallet={svcWallet}
+                ark={current.ark}
+                bitcoin={current.bitcoin}
+                aliases={aliases}
+                lnurl={stableLnurl}
+                valid={isActiveWalletScopeValid}
+              />
             ) : null}
           </div>
         </div>
