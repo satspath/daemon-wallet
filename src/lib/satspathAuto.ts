@@ -1,6 +1,7 @@
 import { arkRail, PaymentRouter, type IWallet, type PaymentRequest, type RouteQuote } from '@arkade-os/sdk'
 import { chooseLowestFeePreview, type FeePreviewQuote, type PreviewNetwork } from '@satspath/wasm/wallet'
 import { discoverSatspathProfile } from './satspathProfile'
+import { fetchAliasRails, isEligibleRailsContext } from './aliasRails'
 import { isHostedLightningAlias, type HostedLightningFn } from './hostedLightning'
 import {
   canonicalizeSatspathAlias,
@@ -77,6 +78,7 @@ const COMPRESSED_PUBKEY_RE = /^(02|03)[0-9a-f]{64}$/i
 const HEX_32_RE = /^[0-9a-f]{64}$/i
 const AUTO_PRICE_TTL_SEC = 60
 const MIN_INVOICE_TTL_SEC = 60
+const RAILS_BUDGET_MS = 3_000
 
 const ARK_RAILS = new Set(['ark'])
 const ONCHAIN_RAILS = new Set([WALLET_EXIT_RAIL, ONCHAIN_SWAP_RAIL])
@@ -481,24 +483,62 @@ export const selectSatspathRoute = async (input: SatspathAutoInput): Promise<Sat
 
   const arkOrigin = satspathOperatorOrigin(input.operatorUrl)
   const arkPins = deriveArkPins(input.operatorSigner)
-  const onchainOk = Boolean(onchainNet) && input.onchainAllowed
-  const lnOk = Boolean(lnNet) && input.offchainAllowed && input.requestInvoice === true
-  const arkOk = Boolean(arkNet) && input.offchainAllowed && Boolean(arkOrigin) && arkPins.length > 0
+  let onchainOk = Boolean(onchainNet) && input.onchainAllowed
+  let lnOk = Boolean(lnNet) && input.offchainAllowed && input.requestInvoice === true
+  let arkOk = Boolean(arkNet) && input.offchainAllowed && Boolean(arkOrigin) && arkPins.length > 0
+
+  const pickNoRouteCode = (arkEligible: boolean, lnEligible: boolean, onchainEligible: boolean): SatspathErrorCode => {
+    if (!input.onchainAllowed && !input.offchainAllowed) {
+      return onchainEligible ? 'onchain_not_allowed' : 'offchain_not_allowed'
+    }
+    if (onchainEligible && !input.onchainAllowed && !arkEligible && !lnEligible) return 'onchain_not_allowed'
+    if ((arkEligible || lnEligible) && !input.offchainAllowed && !onchainEligible) return 'offchain_not_allowed'
+    if (arkEligible && input.offchainAllowed && !arkOrigin) return 'invalid_operator_origin'
+    if (arkEligible && input.offchainAllowed && arkPins.length === 0) return 'invalid_operator_pin'
+    if (lnEligible && input.offchainAllowed && !input.requestInvoice) return 'invoice_consent_required'
+    return 'resolution_failed'
+  }
 
   if (!onchainOk && !lnOk && !arkOk) {
-    if (!input.onchainAllowed && !input.offchainAllowed) {
-      return { ok: false, code: onchainNet ? 'onchain_not_allowed' : 'offchain_not_allowed' }
-    }
-    if (onchainNet && !input.onchainAllowed && !arkNet && !lnNet) return { ok: false, code: 'onchain_not_allowed' }
-    if ((arkNet || lnNet) && !input.offchainAllowed && !onchainNet) return { ok: false, code: 'offchain_not_allowed' }
-    if (arkNet && input.offchainAllowed && !arkOrigin) return { ok: false, code: 'invalid_operator_origin' }
-    if (arkNet && input.offchainAllowed && arkPins.length === 0) return { ok: false, code: 'invalid_operator_pin' }
-    if (lnNet && input.offchainAllowed && !input.requestInvoice) return { ok: false, code: 'invoice_consent_required' }
-    return { ok: false, code: 'resolution_failed' }
+    return { ok: false, code: pickNoRouteCode(Boolean(arkNet), Boolean(lnNet), Boolean(onchainNet)) }
   }
 
   if (!Number.isSafeInteger(input.availableBalance) || input.availableBalance < amountSats) {
     return { ok: false, code: 'insufficient_funds' }
+  }
+
+  // Authoritative registry veto before DNS/WASM/invoice tasks; never authorizes a route.
+  const loc = typeof window !== 'undefined' ? window.location : undefined
+  if (isHostedLightningAlias(alias) && isEligibleRailsContext(input.walletNetwork, loc)) {
+    const controller = new AbortController()
+    const bounded = await runBounded(
+      input.isCurrent,
+      () => fetchAliasRails(alias, { network: input.walletNetwork, signal: controller.signal }),
+      RAILS_BUDGET_MS,
+    )
+    if (!input.isCurrent() || !bounded.ok) {
+      controller.abort()
+      return { ok: false, code: 'resolution_failed' }
+    }
+    if (!bounded.value.ok) {
+      if (bounded.value.code !== 'not_eligible') return { ok: false, code: 'resolution_failed' }
+    } else {
+      const { pending, rails } = bounded.value.state
+      if (pending) return { ok: false, code: 'resolution_failed' }
+      arkOk = arkOk && rails.ark
+      lnOk = lnOk && rails.lightning
+      onchainOk = onchainOk && rails.onchain
+      if (!onchainOk && !lnOk && !arkOk) {
+        return {
+          ok: false,
+          code: pickNoRouteCode(
+            Boolean(arkNet) && rails.ark,
+            Boolean(lnNet) && rails.lightning,
+            Boolean(onchainNet) && rails.onchain,
+          ),
+        }
+      }
+    }
   }
 
   const amountSatsText = String(amountSats)

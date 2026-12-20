@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { disabledMarker, publishHosted, useAuthority } from './authoritative.mjs'
+import {
+  disabledMarker,
+  hostedProfileHash,
+  isHostedLightningEligible,
+  publishHosted,
+  useAuthority,
+} from './authoritative.mjs'
+import { isBlinkAddress } from './blink.mjs'
 import { replaceDns } from './replace.mjs'
 
 test('a misconfigured private publisher cannot fall back to public DNS', async () => {
@@ -120,5 +127,72 @@ test('publishHosted validates profileHash payload and enforces symmetric marker 
       publishHosted(env, name, host, address, false, false, true, address, true, false, null, h1),
       /unavailable/,
     )
+  }
+})
+
+test('hosted Lightning eligibility permits native and canonical @blink.sv only', () => {
+  const hash = 'a'.repeat(64)
+  const base = {
+    name: 'alice',
+    domain: 'daemon.satspath.com',
+    publicRegistration: true,
+    live: true,
+    btcPinned: true,
+    lnurl: 'https://ark.example/lnurlp/alice',
+    rails: { ark: false, lightning: true, onchain: false },
+    lnProfile: { hash, signed: '{}' },
+  }
+
+  assert.equal(isHostedLightningEligible(base), true)
+  assert.equal(hostedProfileHash(base, false), hash)
+  assert.equal(hostedProfileHash(base, true), null)
+
+  for (const addr of ['alice@blink.sv', 'a.b_c+d-e@blink.sv', '_@blink.sv']) {
+    const blinkRow = { ...base, lightningAddress: addr }
+    assert.equal(isBlinkAddress(addr), true, addr)
+    assert.equal(isHostedLightningEligible(blinkRow), true, addr)
+    assert.equal(hostedProfileHash(blinkRow, false), hash, addr)
+  }
+
+  const badAddresses = [
+    null,
+    '',
+    'alice@example.com',
+    'alice@sub.blink.sv',
+    'alice@blink.sv.evil.com',
+    'alice@BLINK.SV',
+    'Alice@blink.sv',
+    ' alice@blink.sv',
+    'alice@blink.sv ',
+    '@blink.sv',
+    '.@blink.sv',
+    '..@blink.sv',
+    'a@b@blink.sv',
+    'a'.repeat(65) + '@blink.sv',
+  ]
+  for (const addr of badAddresses) {
+    const row = { ...base, lightningAddress: addr }
+    assert.equal(isBlinkAddress(addr), false, String(addr))
+    assert.equal(isHostedLightningEligible(row), false, String(addr))
+    assert.equal(hostedProfileHash(row, false), null, String(addr))
+  }
+
+  for (const rejected of [
+    { ...base, bolt12: 'lno1test' },
+    { ...base, bolt12: '' },
+    { ...base, bolt12: null },
+    { ...base, lightningAddress: 'alice@blink.sv', bolt12: 'lno1test' },
+    { ...base, lightningAddress: 'alice@blink.sv', name: 'chello' },
+    { ...base, lightningAddress: 'alice@blink.sv', name: 'mutinynet-ark' },
+    { ...base, lightningAddress: 'alice@blink.sv', name: 'signet-onchain' },
+    { ...base, lightningAddress: 'alice@blink.sv', publicRegistration: false },
+    { ...base, lightningAddress: 'alice@blink.sv', rails: { ark: true, lightning: true, onchain: false } },
+    { ...base, lightningAddress: 'alice@blink.sv', rails: { ark: false, lightning: false, onchain: true } },
+    { ...base, lightningAddress: 'alice@blink.sv', live: false },
+    { ...base, lightningAddress: 'alice@blink.sv', btcPinned: false },
+    { ...base, lightningAddress: 'alice@blink.sv', lnurl: '' },
+  ]) {
+    assert.equal(isHostedLightningEligible(rejected), false)
+    assert.equal(hostedProfileHash(rejected, false), null)
   }
 })

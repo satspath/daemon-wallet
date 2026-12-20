@@ -1,12 +1,14 @@
 import { secp256k1 } from '@noble/curves/secp256k1.js'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { hex } from '@scure/base'
+import { externalAddress } from './externalLightning'
 import { hostedInvoiceTerms } from './hostedInvoice'
 import { SATSPATH_MAX_SATS, verifySatspathHandoff, type SatspathErrorCode, type SatspathVerification } from './satspath'
 
 export const HOSTED_INVOICE_ENDPOINT = 'https://daemon.satspath.com/api/aliases/invoice'
 export const HOSTED_INVOICE_DOMAIN_TAG = 'SatsPath/daemon.satspath.com/mainnet/hosted-invoice/v1'
 export const HOSTED_LIGHTNING_LABEL = 'Arkade LNURL v1'
+export const BLINK_LIGHTNING_LABEL = 'Blink LNURL v1'
 export const MIN_HOSTED_INVOICE_TTL_SEC = 60
 export const MAX_HOSTED_INVOICE_TTL_SEC = 120
 
@@ -71,6 +73,18 @@ const isPubkey = (v: unknown): v is string =>
 export const isHostedLightningAlias = (alias: unknown): alias is string =>
   typeof alias === 'string' && ALIAS_RE.test(alias) && !LEGACY_LABELS.has(alias.slice(0, alias.indexOf('@')))
 
+const isValidHostedMethod = (m: Record<string, unknown>, alias: string): boolean => {
+  if (m.label === HOSTED_LIGHTNING_LABEL) return m.lightning_address === alias
+  if (m.label === BLINK_LIGHTNING_LABEL) {
+    return (
+      typeof m.lightning_address === 'string' &&
+      m.lightning_address.endsWith('@blink.sv') &&
+      externalAddress(m.lightning_address) === m.lightning_address
+    )
+  }
+  return false
+}
+
 export const isHostedLightningProfile = (profile: unknown, alias: string, now = nowSec()): boolean => {
   if (!isHostedLightningAlias(alias) || !isPlainObject(profile) || !hasExactKeys(profile, PROFILE_KEYS)) return false
   if (profile.alias !== alias || !isPubkey(profile.identity_pubkey)) return false
@@ -82,11 +96,10 @@ export const isHostedLightningProfile = (profile: unknown, alias: string, now = 
     isPlainObject(m) &&
     hasExactKeys(m, METHOD_KEYS) &&
     m.bolt12 === null &&
-    m.label === HOSTED_LIGHTNING_LABEL &&
-    m.lightning_address === alias &&
     m.lnurl === null &&
     m.receiver_pubkey === null &&
-    m.type === 'Lightning'
+    m.type === 'Lightning' &&
+    isValidHostedMethod(m, alias)
   )
 }
 

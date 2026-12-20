@@ -5,6 +5,8 @@ import {
   ALIAS_RAILS_TTL_MS,
   aliasRailsMessage,
   fetchAliasRails,
+  isAliasRailsCommitConfirmed,
+  isValidBlinkAddress,
   saveAliasRails,
   type AliasRailsState,
 } from '../../lib/aliasRails'
@@ -158,7 +160,7 @@ describe('aliasRails', () => {
     const cases: [number, string][] = [
       [400, 'bad_request'],
       [401, 'unauthorized'],
-      [403, 'not_eligible'],
+      [403, 'unauthorized'],
       [404, 'not_eligible'],
       [409, 'conflict'],
       [429, 'rate_limited'],
@@ -442,6 +444,651 @@ describe('aliasRails', () => {
         { location: PILOT_LOCATION, fetchImpl },
       )
       expect(result).toEqual({ ok: false, code: 'invalid_response' })
+    }
+  })
+
+  it('builds the exact SHA-256 signing message for rails v2 with external address and null', async () => {
+    const expires = 1_700_000_300_000
+    const rails = { ark: false, lightning: true, onchain: false }
+
+    const withBlink = await aliasRailsMessage({
+      alias: ALIAS_DAEMON,
+      arkAddress: ARK_ADDR,
+      revision: 4,
+      rails,
+      expires,
+      lightningAddress: 'alice@blink.sv',
+    })
+    const expectedBlink = createHash('sha256')
+      .update(
+        JSON.stringify([
+          'SatsPath/daemon.satspath.com/mainnet/rails/v2',
+          ALIAS_DAEMON,
+          ARK_ADDR,
+          4,
+          false,
+          true,
+          false,
+          'alice@blink.sv',
+          expires,
+        ]),
+      )
+      .digest()
+    expect(Buffer.from(withBlink).equals(expectedBlink)).toBe(true)
+
+    const withNull = await aliasRailsMessage({
+      alias: ALIAS_DAEMON,
+      arkAddress: ARK_ADDR,
+      revision: 4,
+      rails,
+      expires,
+      lightningAddress: null,
+    })
+    const expectedNull = createHash('sha256')
+      .update(
+        JSON.stringify([
+          'SatsPath/daemon.satspath.com/mainnet/rails/v2',
+          ALIAS_DAEMON,
+          ARK_ADDR,
+          4,
+          false,
+          true,
+          false,
+          null,
+          expires,
+        ]),
+      )
+      .digest()
+    expect(Buffer.from(withNull).equals(expectedNull)).toBe(true)
+  })
+
+  it('validates optional lightningAddress and hasBolt12 in GET strictly and rejects offer or disabled address', async () => {
+    const validExternal = baseState({ lightningAddress: 'alice@getalby.com' })
+    expect(
+      await fetchAliasRails(
+        ALIAS_DAEMON,
+        { network: 'bitcoin' },
+        { location: PILOT_LOCATION, fetchImpl: vi.fn<typeof fetch>(async () => json(validExternal, 200)) },
+      ),
+    ).toEqual({ ok: true, state: validExternal })
+
+    const validBolt12 = baseState({ hasBolt12: true })
+    expect(
+      await fetchAliasRails(
+        ALIAS_DAEMON,
+        { network: 'bitcoin' },
+        { location: PILOT_LOCATION, fetchImpl: vi.fn<typeof fetch>(async () => json(validBolt12, 200)) },
+      ),
+    ).toEqual({ ok: true, state: validBolt12 })
+
+    const invalidPayloads = [
+      baseState({ rails: { ark: true, lightning: false, onchain: true }, lightningAddress: 'alice@blink.sv' }),
+      { ...baseState(), lightningAddress: 'Alice@blink.sv' },
+      { ...baseState(), lightningAddress: 'not-an-address' },
+      { ...baseState(), hasBolt12: false },
+      { ...baseState(), hasBolt12: true, lightningAddress: 'alice@blink.sv' },
+      { ...baseState(), bolt12: 'lno1secret' },
+    ]
+    for (const payload of invalidPayloads) {
+      expect(
+        await fetchAliasRails(
+          ALIAS_DAEMON,
+          { network: 'bitcoin' },
+          { location: PILOT_LOCATION, fetchImpl: vi.fn<typeof fetch>(async () => json(payload, 200)) },
+        ),
+      ).toEqual({ ok: false, code: 'invalid_response' })
+    }
+  })
+
+  it('signs v2 POST for Blink address or null even when rails stay the same and validates strict Blink rules', async () => {
+    const now = 1_700_000_000_000
+    const expires = now + ALIAS_RAILS_TTL_MS
+    const wallet = makeWallet()
+    const phases: string[] = []
+    const rails = { ark: true, lightning: true, onchain: true }
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(json({ status: 'accepted', alias: ALIAS_DAEMON, revision: 4 }, 202))
+      .mockResolvedValueOnce(json({ status: 'accepted', alias: ALIAS_DAEMON, revision: 5 }, 202))
+
+    const toBlink = await saveAliasRails(
+      {
+        alias: ALIAS_DAEMON,
+        state: baseState({ revision: 3, rails }),
+        rails,
+        lightningAddress: 'alice@blink.sv',
+        wallet,
+        arkAddress: ARK_ADDR,
+        unilateralExitDelay: DELAY,
+        network: 'bitcoin',
+        isScopeValid: () => true,
+        onPhaseChange: (p) => phases.push(p),
+      },
+      { location: PILOT_LOCATION, fetchImpl, now: () => now },
+    )
+    expect(toBlink).toEqual({ ok: true, alias: ALIAS_DAEMON, revision: 4 })
+    expect(phases).toEqual(['signing', 'posting'])
+    expect(prove).toHaveBeenNthCalledWith(
+      1,
+      wallet,
+      ARK_ADDR,
+      DELAY,
+      await aliasRailsMessage({
+        alias: ALIAS_DAEMON,
+        arkAddress: ARK_ADDR,
+        revision: 3,
+        rails,
+        expires,
+        lightningAddress: 'alice@blink.sv',
+      }),
+    )
+    expect(JSON.parse(String(fetchImpl.mock.calls[0][1]?.body))).toEqual({
+      alias: ALIAS_DAEMON,
+      revision: 3,
+      rails,
+      lightningAddress: 'alice@blink.sv',
+      expires,
+      owner: FAKE_PROOF,
+    })
+
+    const toNative = await saveAliasRails(
+      {
+        alias: ALIAS_DAEMON,
+        state: baseState({ revision: 4, rails, lightningAddress: 'alice@blink.sv' }),
+        rails,
+        lightningAddress: null,
+        wallet,
+        arkAddress: ARK_ADDR,
+        unilateralExitDelay: DELAY,
+        network: 'bitcoin',
+        isScopeValid: () => true,
+      },
+      { location: PILOT_LOCATION, fetchImpl, now: () => now },
+    )
+    expect(toNative).toEqual({ ok: true, alias: ALIAS_DAEMON, revision: 5 })
+    expect(JSON.parse(String(fetchImpl.mock.calls[1][1]?.body))).toMatchObject({
+      revision: 4,
+      lightningAddress: null,
+    })
+
+    expect(isValidBlinkAddress('alice@blink.sv')).toBe(true)
+    expect(isValidBlinkAddress('Alice@blink.sv')).toBe(false)
+    expect(isValidBlinkAddress('alice@sub.blink.sv')).toBe(false)
+    expect(isValidBlinkAddress('alice@blink.sv.evil.com')).toBe(false)
+    expect(isValidBlinkAddress('alice@getalby.com')).toBe(false)
+
+    vi.mocked(prove).mockClear()
+    const rejectedCases = [
+      { state: baseState(), rails, lightningAddress: 'alice@getalby.com' },
+      { state: baseState(), rails, lightningAddress: 'Alice@blink.sv' },
+      { state: baseState(), rails, lightningAddress: 'alice@sub.blink.sv' },
+      { state: baseState(), rails: { ark: true, lightning: false, onchain: true }, lightningAddress: 'alice@blink.sv' },
+      { state: baseState(), rails: { ark: true, lightning: false, onchain: true }, lightningAddress: null },
+      { state: baseState({ hasBolt12: true }), rails, lightningAddress: 'alice@blink.sv' },
+      { state: baseState({ hasBolt12: true }), rails, lightningAddress: null },
+    ]
+    for (const c of rejectedCases) {
+      expect(
+        await saveAliasRails(
+          {
+            alias: ALIAS_DAEMON,
+            state: c.state,
+            rails: c.rails,
+            lightningAddress: c.lightningAddress,
+            wallet,
+            arkAddress: ARK_ADDR,
+            unilateralExitDelay: DELAY,
+            network: 'bitcoin',
+            isScopeValid: () => true,
+          },
+          { location: PILOT_LOCATION, fetchImpl },
+        ),
+      ).toEqual({ ok: false, code: 'invalid_lightning' })
+    }
+    expect(prove).not.toHaveBeenCalled()
+  })
+
+  it('confirms committed state only on exact revision, flags, and destination', () => {
+    const rails = { ark: false, lightning: true, onchain: false }
+    const lnOff = { ark: true, lightning: false, onchain: true }
+
+    // Explicit external address & native (v2)
+    expect(
+      isAliasRailsCommitConfirmed(
+        baseState({ revision: 4, rails, lightningAddress: 'alice@blink.sv', pending: false }),
+        { revision: 4, rails, lightningAddress: 'alice@blink.sv' },
+      ),
+    ).toBe(true)
+    expect(
+      isAliasRailsCommitConfirmed(baseState({ revision: 4, rails, pending: false }), {
+        revision: 4,
+        rails,
+        lightningAddress: 'alice@blink.sv',
+      }),
+    ).toBe(false)
+    expect(
+      isAliasRailsCommitConfirmed(baseState({ revision: 4, rails, lightningAddress: 'bob@blink.sv', pending: false }), {
+        revision: 4,
+        rails,
+        lightningAddress: 'alice@blink.sv',
+      }),
+    ).toBe(false)
+    expect(
+      isAliasRailsCommitConfirmed(baseState({ revision: 5, rails, pending: false }), {
+        revision: 4,
+        rails,
+        lightningAddress: null,
+      }),
+    ).toBe(false)
+    // Explicit null or address must never accept hasBolt12
+    expect(
+      isAliasRailsCommitConfirmed(baseState({ revision: 4, rails, hasBolt12: true, pending: false }), {
+        revision: 4,
+        rails,
+        lightningAddress: null,
+      }),
+    ).toBe(false)
+    expect(
+      isAliasRailsCommitConfirmed(baseState({ revision: 4, rails, hasBolt12: true, pending: false }), {
+        revision: 4,
+        rails,
+        lightningAddress: 'alice@blink.sv',
+      }),
+    ).toBe(false)
+    expect(
+      isAliasRailsCommitConfirmed(baseState({ revision: 4, rails, pending: false }), {
+        revision: 4,
+        rails,
+        lightningAddress: null,
+        priorHasBolt12: true,
+      }),
+    ).toBe(false)
+
+    // Preserving external address, BOLT12, or native (v1)
+    expect(
+      isAliasRailsCommitConfirmed(
+        baseState({ revision: 4, rails, lightningAddress: 'alice@blink.sv', pending: false }),
+        { revision: 4, rails, priorLightningAddress: 'alice@blink.sv' },
+      ),
+    ).toBe(true)
+    expect(
+      isAliasRailsCommitConfirmed(baseState({ revision: 4, rails, pending: false }), {
+        revision: 4,
+        rails,
+        priorLightningAddress: 'alice@blink.sv',
+      }),
+    ).toBe(false)
+    expect(
+      isAliasRailsCommitConfirmed(baseState({ revision: 4, rails, pending: false }), {
+        revision: 4,
+        rails,
+        priorHasBolt12: true,
+      }),
+    ).toBe(false)
+    expect(
+      isAliasRailsCommitConfirmed(baseState({ revision: 4, rails, hasBolt12: true, pending: false }), {
+        revision: 4,
+        rails,
+        priorHasBolt12: true,
+      }),
+    ).toBe(true)
+    expect(
+      isAliasRailsCommitConfirmed(baseState({ revision: 4, rails, hasBolt12: true, pending: false }), {
+        revision: 4,
+        rails,
+      }),
+    ).toBe(false)
+    // Keeping native must reject redirection
+    expect(
+      isAliasRailsCommitConfirmed(baseState({ revision: 4, rails, pending: false }), {
+        revision: 4,
+        rails,
+      }),
+    ).toBe(true)
+    expect(
+      isAliasRailsCommitConfirmed(
+        baseState({ revision: 4, rails, lightningAddress: 'alice@blink.sv', pending: false }),
+        { revision: 4, rails },
+      ),
+    ).toBe(false)
+
+    // Resuming LN from disabled allows unknown preserved address only when explicitly marked
+    expect(
+      isAliasRailsCommitConfirmed(
+        baseState({ revision: 4, rails, lightningAddress: 'alice@blink.sv', pending: false }),
+        { revision: 4, rails, priorLightningDisabled: true },
+      ),
+    ).toBe(true)
+    expect(
+      isAliasRailsCommitConfirmed(baseState({ revision: 4, rails, pending: false }), {
+        revision: 4,
+        rails,
+        priorLightningDisabled: true,
+      }),
+    ).toBe(true)
+    expect(
+      isAliasRailsCommitConfirmed(baseState({ revision: 4, rails, hasBolt12: true, pending: false }), {
+        revision: 4,
+        rails,
+        priorLightningDisabled: true,
+      }),
+    ).toBe(false)
+    expect(
+      isAliasRailsCommitConfirmed(baseState({ revision: 4, rails, hasBolt12: true, pending: false }), {
+        revision: 4,
+        rails,
+        priorLightningDisabled: true,
+        priorHasBolt12: true,
+      }),
+    ).toBe(true)
+    expect(
+      isAliasRailsCommitConfirmed(baseState({ revision: 4, rails, pending: false }), {
+        revision: 4,
+        rails,
+        priorLightningDisabled: true,
+        priorHasBolt12: true,
+      }),
+    ).toBe(false)
+
+    // When LN is off, address must be absent and BOLT12 flag must match
+    expect(
+      isAliasRailsCommitConfirmed(baseState({ revision: 4, rails: lnOff, pending: false }), {
+        revision: 4,
+        rails: lnOff,
+      }),
+    ).toBe(true)
+    expect(
+      isAliasRailsCommitConfirmed(
+        baseState({ revision: 4, rails: lnOff, lightningAddress: 'alice@blink.sv', pending: false }),
+        { revision: 4, rails: lnOff },
+      ),
+    ).toBe(false)
+    expect(
+      isAliasRailsCommitConfirmed(baseState({ revision: 4, rails: lnOff, pending: false }), {
+        revision: 4,
+        rails: lnOff,
+        lightningAddress: null,
+      }),
+    ).toBe(false)
+    expect(
+      isAliasRailsCommitConfirmed(baseState({ revision: 4, rails: lnOff, hasBolt12: true, pending: false }), {
+        revision: 4,
+        rails: lnOff,
+        priorHasBolt12: true,
+      }),
+    ).toBe(true)
+    expect(
+      isAliasRailsCommitConfirmed(baseState({ revision: 4, rails: lnOff, pending: false }), {
+        revision: 4,
+        rails: lnOff,
+        priorHasBolt12: true,
+      }),
+    ).toBe(false)
+    expect(
+      isAliasRailsCommitConfirmed(baseState({ revision: 4, rails: lnOff, hasBolt12: true, pending: false }), {
+        revision: 4,
+        rails: lnOff,
+      }),
+    ).toBe(false)
+
+    // Invalid combined BOLT12 + external address state is never confirmed
+    expect(
+      isAliasRailsCommitConfirmed(
+        baseState({ revision: 4, rails, hasBolt12: true, lightningAddress: 'alice@blink.sv', pending: false }),
+        { revision: 4, rails, priorHasBolt12: true },
+      ),
+    ).toBe(false)
+  })
+
+  it('times out a hung initial getAddress, clears timers, and never signs or posts later', async () => {
+    vi.useFakeTimers()
+    try {
+      const addrDeferred = Promise.withResolvers<string>()
+      const getAddress = vi.fn(() => addrDeferred.promise)
+      const wallet = { getAddress } as unknown as ServiceWorkerWallet
+      const fetchImpl = vi.fn<typeof fetch>()
+      const phases: string[] = []
+
+      const promise = saveAliasRails(
+        {
+          alias: ALIAS_DAEMON,
+          state: baseState({ revision: 3 }),
+          rails: { ark: false, lightning: true, onchain: true },
+          wallet,
+          arkAddress: ARK_ADDR,
+          unilateralExitDelay: DELAY,
+          network: 'bitcoin',
+          isScopeValid: () => true,
+          onPhaseChange: (p) => phases.push(p),
+        },
+        { location: PILOT_LOCATION, fetchImpl },
+      )
+
+      await vi.waitFor(() => expect(getAddress).toHaveBeenCalledTimes(1))
+      await vi.advanceTimersByTimeAsync(45_000)
+      expect(await promise).toEqual({ ok: false, code: 'unavailable' })
+      expect(vi.getTimerCount()).toBe(0)
+
+      addrDeferred.resolve(ARK_ADDR)
+      await Promise.resolve()
+      await vi.runAllTimersAsync()
+
+      expect(phases).toEqual([])
+      expect(prove).not.toHaveBeenCalled()
+      expect(getAddress).toHaveBeenCalledTimes(1)
+      expect(fetchImpl).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('times out hung signing, ignores late resolution, and never posts', async () => {
+    vi.useFakeTimers()
+    try {
+      const proveDeferred = Promise.withResolvers<typeof FAKE_PROOF>()
+      vi.mocked(prove).mockImplementationOnce(() => proveDeferred.promise)
+      const getAddress = vi.fn(async () => ARK_ADDR)
+      const wallet = { getAddress } as unknown as ServiceWorkerWallet
+      const fetchImpl = vi.fn<typeof fetch>()
+      const phases: string[] = []
+
+      const promise = saveAliasRails(
+        {
+          alias: ALIAS_DAEMON,
+          state: baseState({ revision: 3 }),
+          rails: { ark: false, lightning: true, onchain: true },
+          wallet,
+          arkAddress: ARK_ADDR,
+          unilateralExitDelay: DELAY,
+          network: 'bitcoin',
+          isScopeValid: () => true,
+          onPhaseChange: (p) => phases.push(p),
+        },
+        { location: PILOT_LOCATION, fetchImpl },
+      )
+
+      await vi.waitFor(() => expect(prove).toHaveBeenCalledTimes(1))
+      await vi.advanceTimersByTimeAsync(45_000)
+      expect(await promise).toEqual({ ok: false, code: 'unavailable' })
+      expect(vi.getTimerCount()).toBe(0)
+
+      proveDeferred.resolve(FAKE_PROOF)
+      await Promise.resolve()
+      await vi.runAllTimersAsync()
+
+      expect(phases).toEqual(['signing'])
+      expect(getAddress).toHaveBeenCalledTimes(1)
+      expect(fetchImpl).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('times out a hung final getAddress before POST, ignores late resolution, and never posts', async () => {
+    vi.useFakeTimers()
+    try {
+      const secondAddr = Promise.withResolvers<string>()
+      const getAddress = vi
+        .fn()
+        .mockResolvedValueOnce(ARK_ADDR)
+        .mockImplementationOnce(() => secondAddr.promise)
+      const wallet = { getAddress } as unknown as ServiceWorkerWallet
+      const fetchImpl = vi.fn<typeof fetch>()
+      const phases: string[] = []
+
+      const promise = saveAliasRails(
+        {
+          alias: ALIAS_DAEMON,
+          state: baseState({ revision: 3 }),
+          rails: { ark: false, lightning: true, onchain: true },
+          wallet,
+          arkAddress: ARK_ADDR,
+          unilateralExitDelay: DELAY,
+          network: 'bitcoin',
+          isScopeValid: () => true,
+          onPhaseChange: (p) => phases.push(p),
+        },
+        { location: PILOT_LOCATION, fetchImpl },
+      )
+
+      await vi.waitFor(() => expect(getAddress).toHaveBeenCalledTimes(2))
+      await vi.advanceTimersByTimeAsync(45_000)
+      expect(await promise).toEqual({ ok: false, code: 'unavailable' })
+      expect(vi.getTimerCount()).toBe(0)
+
+      secondAddr.resolve(ARK_ADDR)
+      await Promise.resolve()
+      await vi.runAllTimersAsync()
+
+      expect(phases).toEqual(['signing'])
+      expect(fetchImpl).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('aborts hung signing immediately, clears timers, and ignores late wallet resolution', async () => {
+    vi.useFakeTimers()
+    try {
+      const controller = new AbortController()
+      const proveDeferred = Promise.withResolvers<typeof FAKE_PROOF>()
+      vi.mocked(prove).mockImplementationOnce(() => proveDeferred.promise)
+      const getAddress = vi.fn(async () => ARK_ADDR)
+      const wallet = { getAddress } as unknown as ServiceWorkerWallet
+      const fetchImpl = vi.fn<typeof fetch>()
+      const phases: string[] = []
+
+      const promise = saveAliasRails(
+        {
+          alias: ALIAS_DAEMON,
+          state: baseState({ revision: 3 }),
+          rails: { ark: false, lightning: true, onchain: true },
+          wallet,
+          arkAddress: ARK_ADDR,
+          unilateralExitDelay: DELAY,
+          network: 'bitcoin',
+          isScopeValid: () => true,
+          signal: controller.signal,
+          onPhaseChange: (p) => phases.push(p),
+        },
+        { location: PILOT_LOCATION, fetchImpl },
+      )
+
+      await vi.waitFor(() => expect(prove).toHaveBeenCalledTimes(1))
+      controller.abort()
+      expect(await promise).toEqual({ ok: false, code: 'aborted' })
+      expect(vi.getTimerCount()).toBe(0)
+
+      proveDeferred.resolve(FAKE_PROOF)
+      await Promise.resolve()
+      await vi.runAllTimersAsync()
+
+      expect(phases).toEqual(['signing'])
+      expect(getAddress).toHaveBeenCalledTimes(1)
+      expect(fetchImpl).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps the separate 30s POST timeout independent of pre-POST wait time', async () => {
+    vi.useFakeTimers()
+    try {
+      const proveDeferred = Promise.withResolvers<typeof FAKE_PROOF>()
+      vi.mocked(prove).mockImplementationOnce(() => proveDeferred.promise)
+      const fetchStarted = Promise.withResolvers<void>()
+      const fetchImpl = vi.fn<typeof fetch>((_input, init) => {
+        fetchStarted.resolve()
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }))
+          })
+        })
+      })
+
+      const promise = saveAliasRails(
+        {
+          alias: ALIAS_DAEMON,
+          state: baseState({ revision: 3 }),
+          rails: { ark: false, lightning: true, onchain: true },
+          wallet: makeWallet(),
+          arkAddress: ARK_ADDR,
+          unilateralExitDelay: DELAY,
+          network: 'bitcoin',
+          isScopeValid: () => true,
+        },
+        { location: PILOT_LOCATION, fetchImpl },
+      )
+
+      await vi.waitFor(() => expect(prove).toHaveBeenCalledTimes(1))
+      await vi.advanceTimersByTimeAsync(20_000)
+      proveDeferred.resolve(FAKE_PROOF)
+      await fetchStarted.promise
+
+      // At 29s into POST (49s total), POST must still be pending because pre-POST timer was cleared.
+      await vi.advanceTimersByTimeAsync(29_000)
+      expect(vi.getTimerCount()).toBe(1)
+
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(await promise).toEqual({ ok: false, code: 'unavailable' })
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('times out a hung POST and returns unavailable instead of hanging forever', async () => {
+    vi.useFakeTimers()
+    try {
+      const fetchStarted = Promise.withResolvers<void>()
+      const fetchImpl = vi.fn<typeof fetch>((_input, init) => {
+        fetchStarted.resolve()
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }))
+          })
+        })
+      })
+
+      const promise = saveAliasRails(
+        {
+          alias: ALIAS_DAEMON,
+          state: baseState({ revision: 3 }),
+          rails: { ark: false, lightning: true, onchain: true },
+          wallet: makeWallet(),
+          arkAddress: ARK_ADDR,
+          unilateralExitDelay: DELAY,
+          network: 'bitcoin',
+          isScopeValid: () => true,
+        },
+        { location: PILOT_LOCATION, fetchImpl },
+      )
+
+      await fetchStarted.promise
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(await promise).toEqual({ ok: false, code: 'unavailable' })
+    } finally {
+      vi.useRealTimers()
     }
   })
 })

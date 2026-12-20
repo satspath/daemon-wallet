@@ -45,6 +45,7 @@ const SINGLETON_TAGS = new Set([
 ])
 
 const MAINNET_AMOUNT_RE = /^([1-9][0-9]*)([munp]?)$/
+const HEX64_RE = /^[0-9a-f]{64}$/
 
 const utf8Decoder = new TextDecoder('utf-8', { fatal: true })
 
@@ -101,7 +102,12 @@ const bytesEqual = (a: Uint8Array, b: Uint8Array): boolean => {
  * and the invoice's absolute expiry in unix seconds (`expiresAt`), or `null` on
  * any structural, network, amount, expiry, tag, or signature violation.
  */
-export function hostedInvoiceTerms(invoice: string, amountSats: number, nowSec: number): HostedInvoiceTerms | null {
+export function hostedInvoiceTerms(
+  invoice: string,
+  amountSats: number,
+  nowSec: number,
+  expectedMetadataHash?: string,
+): HostedInvoiceTerms | null {
   if (typeof invoice !== 'string' || invoice.length < MIN_INVOICE_LENGTH || invoice.length > MAX_INVOICE_LENGTH) {
     return null
   }
@@ -109,6 +115,12 @@ export function hostedInvoiceTerms(invoice: string, amountSats: number, nowSec: 
     return null
   }
   if (typeof nowSec !== 'number' || !Number.isSafeInteger(nowSec) || nowSec < 1) {
+    return null
+  }
+  if (
+    expectedMetadataHash !== undefined &&
+    (typeof expectedMetadataHash !== 'string' || !HEX64_RE.test(expectedMetadataHash))
+  ) {
     return null
   }
 
@@ -131,6 +143,7 @@ export function hostedInvoiceTerms(invoice: string, amountSats: number, nowSec: 
     let hasPaymentHash = false
     let hasDescription = false
     let hasDescriptionHash = false
+    let descriptionHash: Uint8Array | undefined
     let expiry = DEFAULT_EXPIRY_SECONDS
     let explicitPayee: Uint8Array | undefined
 
@@ -161,7 +174,9 @@ export function hostedInvoiceTerms(invoice: string, amountSats: number, nowSec: 
         hasDescription = true
       } else if (tag === TAG_DESCRIPTION_HASH) {
         if (hasDescription || fieldLen !== HASH_WORDS) return null
-        if (bech32.fromWords(fieldWords).length !== 32) return null
+        const descHash = bech32.fromWords(fieldWords)
+        if (descHash.length !== 32) return null
+        descriptionHash = descHash
         hasDescriptionHash = true
       } else if (tag === TAG_EXPIRY) {
         if (fieldLen < 1 || fieldLen > MAX_UINT_FIELD_WORDS) return null
@@ -183,6 +198,10 @@ export function hostedInvoiceTerms(invoice: string, amountSats: number, nowSec: 
     }
 
     if (!hasPaymentHash || !(hasDescription !== hasDescriptionHash)) return null
+    if (expectedMetadataHash !== undefined) {
+      if (!hasDescriptionHash || descriptionHash === undefined) return null
+      if (!bytesEqual(descriptionHash, hex.decode(expectedMetadataHash))) return null
+    }
 
     const expiresAt = timestamp + expiry
     if (!Number.isSafeInteger(expiresAt) || expiresAt < nowSec + MIN_REMAINING_SECONDS) return null

@@ -7,8 +7,10 @@ import {
   fetchAliasRails,
   filterEligibleRailsAliases,
   hasActiveRail,
+  isAliasRailsCommitConfirmed,
   isEligibleRailsContext,
   isRailsEqual,
+  isValidBlinkAddress,
   saveAliasRails,
   sha256Hex,
   translateAliasRailsError,
@@ -20,6 +22,17 @@ import { OperatorContext } from '../providers/operator'
 import Button from './Button'
 
 type RailKey = keyof AliasRailsFlags
+type LightningMode = 'keep' | 'external' | 'native'
+type SavePhase = 'signing' | 'posting'
+type AwaitingPublish = {
+  readonly revision: number
+  readonly rails: AliasRailsFlags
+  readonly lightningAddress?: string | null
+  readonly priorLightningAddress?: string
+  readonly priorHasBolt12?: true
+  readonly priorLightningDisabled?: true
+}
+
 const RAIL_ORDER: readonly RailKey[] = ['lightning', 'ark', 'onchain']
 const MAX_AUTO_REFRESH = 4
 const AUTO_REFRESH_MS = 10_000
@@ -32,6 +45,8 @@ type Props = {
   hasNetworkMismatch: boolean
   isScopeValid: () => boolean
   scopeKey: string
+  savedLightningAddress?: string
+  onBusyChange?: (busy: boolean) => void
   onPublished?: () => void
 }
 
@@ -43,9 +58,15 @@ type EditorProps = {
   arkAddress: string | undefined
   network: string | undefined
   isScopeValid: () => boolean
-  awaitingRevision: number | undefined
-  onAwaitRevision: (alias: string, revision: number) => void
-  onConfirmed: (alias: string) => void
+  savedLightningAddress?: string
+  awaiting: AwaitingPublish | undefined
+  confirmed: AliasRailsState | undefined
+  onAwaitPublish: (alias: string, awaiting: AwaitingPublish) => void
+  onClearAwaiting: (alias: string) => void
+  onConfirmed: (alias: string, info: AliasRailsState) => void
+  onClearConfirmed: (alias: string) => void
+  onLegacyPendingCleared: () => void
+  onBusyChange: (busy: boolean) => void
 }
 
 function AliasRailsEditor({
@@ -56,9 +77,15 @@ function AliasRailsEditor({
   arkAddress,
   network,
   isScopeValid,
-  awaitingRevision,
-  onAwaitRevision,
+  savedLightningAddress,
+  awaiting,
+  confirmed,
+  onAwaitPublish,
+  onClearAwaiting,
   onConfirmed,
+  onClearConfirmed,
+  onLegacyPendingCleared,
+  onBusyChange,
 }: EditorProps) {
   const { t } = useTranslation()
   const { operatorInfo } = useContext(OperatorContext)
@@ -67,17 +94,21 @@ function AliasRailsEditor({
   const lightningId = useId()
   const arkId = useId()
   const onchainId = useId()
+  const receiverGroupName = useId()
 
   const [state, setState] = useState<AliasRailsState>()
   const [draft, setDraft] = useState<AliasRailsFlags>()
+  const [lightningMode, setLightningMode] = useState<LightningMode>('keep')
+  const [selectedExternal, setSelectedExternal] = useState<string>()
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [savePhase, setSavePhase] = useState<SavePhase>()
   const [digestMismatch, setDigestMismatch] = useState(false)
   const [error, setError] = useState<string>()
 
   const mountedRef = useRef(true)
-  const awaitingRef = useRef(awaitingRevision)
-  awaitingRef.current = awaitingRevision
+  const awaitingRef = useRef(awaiting)
+  awaitingRef.current = awaiting
   const wasPendingRef = useRef(false)
   const readSeqRef = useRef(0)
   const readAbortRef = useRef<AbortController | null>(null)
@@ -85,6 +116,10 @@ function AliasRailsEditor({
   const saveAbortRef = useRef<AbortController | null>(null)
   const timerRef = useRef<number | undefined>(undefined)
   const autoCountRef = useRef(0)
+  const onBusyChangeRef = useRef(onBusyChange)
+  onBusyChangeRef.current = onBusyChange
+
+  const validBlinkProposal = isValidBlinkAddress(savedLightningAddress) ? savedLightningAddress : undefined
 
   const clearTimer = useCallback(() => {
     if (timerRef.current !== undefined) {
@@ -115,6 +150,8 @@ function AliasRailsEditor({
         if (awaitingRef.current === undefined) {
           setState(undefined)
           setDraft(undefined)
+          setLightningMode('keep')
+          setSelectedExternal(undefined)
         } else if (autoCountRef.current < MAX_AUTO_REFRESH) {
           autoCountRef.current += 1
           timerRef.current = window.setTimeout(() => void loadRails({ isAuto: true }), AUTO_REFRESH_MS)
@@ -132,14 +169,42 @@ function AliasRailsEditor({
       setDigestMismatch(mismatch)
       setState(res.state)
       setDraft({ ...res.state.rails })
+      setLightningMode('keep')
+      setSelectedExternal(undefined)
       if (mismatch) {
         setError(t('alias.railsErrorDigestMismatch'))
         return
       }
 
-      const targetRev = awaitingRef.current
-      const stillPending = res.state.pending || (targetRev !== undefined && res.state.revision < targetRev)
-      if (stillPending) {
+      if (res.state.pending) onClearConfirmed(alias)
+
+      const currentAwaiting = awaitingRef.current
+      if (currentAwaiting !== undefined) {
+        const stillPending = res.state.pending || res.state.revision < currentAwaiting.revision
+        if (stillPending) {
+          wasPendingRef.current = true
+          if (autoCountRef.current < MAX_AUTO_REFRESH) {
+            autoCountRef.current += 1
+            timerRef.current = window.setTimeout(() => void loadRails({ isAuto: true }), AUTO_REFRESH_MS)
+          }
+          return
+        }
+
+        wasPendingRef.current = false
+        awaitingRef.current = undefined
+        autoCountRef.current = 0
+        if (isAliasRailsCommitConfirmed(res.state, currentAwaiting)) {
+          onConfirmed(alias, res.state)
+          if (!opts?.preserveError) setError(undefined)
+        } else {
+          onClearAwaiting(alias)
+          onClearConfirmed(alias)
+          setError(t('alias.railsErrorConflict'))
+        }
+        return
+      }
+
+      if (res.state.pending) {
         wasPendingRef.current = true
         if (autoCountRef.current < MAX_AUTO_REFRESH) {
           autoCountRef.current += 1
@@ -148,14 +213,14 @@ function AliasRailsEditor({
         return
       }
 
-      if (targetRev !== undefined || wasPendingRef.current) {
+      if (wasPendingRef.current) {
         wasPendingRef.current = false
-        onConfirmed(alias)
+        onLegacyPendingCleared()
       }
       autoCountRef.current = 0
       if (!opts?.preserveError) setError(undefined)
     },
-    [alias, arkAddress, clearTimer, network, onConfirmed, t],
+    [alias, arkAddress, clearTimer, network, onClearAwaiting, onClearConfirmed, onConfirmed, onLegacyPendingCleared, t],
   )
 
   useEffect(() => {
@@ -168,20 +233,113 @@ function AliasRailsEditor({
       readAbortRef.current?.abort()
       saveSeqRef.current += 1
       saveAbortRef.current?.abort()
+      onBusyChangeRef.current(false)
     }
   }, [clearTimer, loadRails])
 
-  const isPending = Boolean(state?.pending || awaitingRevision !== undefined)
+  useEffect(() => {
+    onBusyChangeRef.current(saving)
+  }, [saving])
+
+  // Prevent stale destination selection if the saved proposal changes or is removed.
+  useEffect(() => {
+    if (lightningMode === 'external' && (!validBlinkProposal || selectedExternal !== validBlinkProposal)) {
+      setLightningMode('keep')
+      setSelectedExternal(undefined)
+    }
+  }, [lightningMode, selectedExternal, validBlinkProposal])
+
+  // Prevent stale destination selection when LN is disabled or alias has a BOLT12 offer.
+  useEffect(() => {
+    if (lightningMode !== 'keep' && (!draft?.lightning || state?.hasBolt12)) {
+      setLightningMode('keep')
+      setSelectedExternal(undefined)
+    }
+  }, [draft?.lightning, lightningMode, state?.hasBolt12])
+
+  const isPending = Boolean(state?.pending || awaiting !== undefined)
   const locked = loading || saving || !state || !draft || isPending || digestMismatch
-  const isDirty = Boolean(state && draft && !isRailsEqual(draft, state.rails))
+
+  const canSelectExternal = Boolean(
+    state &&
+      draft &&
+      !state.hasBolt12 &&
+      draft.lightning &&
+      validBlinkProposal &&
+      state.lightningAddress !== validBlinkProposal,
+  )
+  const canSelectNative = Boolean(
+    state &&
+      draft &&
+      !state.hasBolt12 &&
+      draft.lightning &&
+      (state.lightningAddress !== undefined || !state.rails.lightning),
+  )
+
+  const requestedLightningAddress: string | null | undefined =
+    state && draft && !state.hasBolt12 && draft.lightning
+      ? lightningMode === 'external' &&
+        selectedExternal &&
+        selectedExternal === validBlinkProposal &&
+        selectedExternal !== state.lightningAddress
+        ? selectedExternal
+        : lightningMode === 'native' && canSelectNative
+          ? null
+          : undefined
+      : undefined
+
+  const confirmationMatches =
+    confirmed &&
+    state &&
+    !digestMismatch &&
+    confirmed.alias === alias &&
+    confirmed.revision === state.revision &&
+    isRailsEqual(confirmed.rails, state.rails) &&
+    confirmed.lightningAddress === state.lightningAddress &&
+    confirmed.hasBolt12 === state.hasBolt12
+  const isRailsDirty = Boolean(state && draft && !isRailsEqual(draft, state.rails))
+  const isDestinationDirty = requestedLightningAddress !== undefined
+  const isDirty = isRailsDirty || isDestinationDirty
   const activeCount = draft ? (draft.ark ? 1 : 0) + (draft.lightning ? 1 : 0) + (draft.onchain ? 1 : 0) : 0
   const canSign = Boolean(wallet && arkAddress && isPilotAddress(arkAddress))
+
+  const showReceiverSection = Boolean(
+    state &&
+      draft &&
+      (state.hasBolt12 ||
+        state.lightningAddress !== undefined ||
+        savedLightningAddress !== undefined ||
+        (!state.rails.lightning && draft.lightning)),
+  )
 
   const handleToggle = (rail: RailKey, next: boolean) => {
     if (locked || !draft) return
     const updated = { ...draft, [rail]: next }
     if (!hasActiveRail(updated)) return
     setDraft(updated)
+    if (rail === 'lightning' && !next) {
+      setLightningMode('keep')
+      setSelectedExternal(undefined)
+    }
+    onClearConfirmed(alias)
+    setError(undefined)
+  }
+
+  const handleLightningModeChange = (mode: LightningMode) => {
+    if (locked || !state || !draft || state.hasBolt12 || !draft.lightning) return
+    if (mode === 'external') {
+      if (!canSelectExternal || !validBlinkProposal) return
+      setLightningMode('external')
+      setSelectedExternal(validBlinkProposal)
+    } else if (mode === 'native') {
+      if (!canSelectNative) return
+      setLightningMode('native')
+      setSelectedExternal(undefined)
+    } else {
+      setLightningMode('keep')
+      setSelectedExternal(undefined)
+    }
+    onClearConfirmed(alias)
     setError(undefined)
   }
 
@@ -191,28 +349,38 @@ function AliasRailsEditor({
       setError(t('alias.railsErrorWalletMismatch'))
       return
     }
+    const nextLightningAddress = requestedLightningAddress
     saveSeqRef.current += 1
     saveAbortRef.current?.abort()
     const seq = saveSeqRef.current
     const controller = new AbortController()
     saveAbortRef.current = controller
+    onClearConfirmed(alias)
     setSaving(true)
+    setSavePhase('signing')
+    onBusyChangeRef.current(true)
     setError(undefined)
 
     const res = await saveAliasRails({
       alias,
       state,
       rails: draft,
+      ...(nextLightningAddress !== undefined ? { lightningAddress: nextLightningAddress } : {}),
       wallet,
       arkAddress,
       unilateralExitDelay: operatorInfo.unilateralExitDelay,
       network,
       isScopeValid,
       signal: controller.signal,
+      onPhaseChange: (phase) => {
+        if (mountedRef.current && saveSeqRef.current === seq) setSavePhase(phase)
+      },
     })
     if (!mountedRef.current || saveSeqRef.current !== seq) return
     saveAbortRef.current = null
     setSaving(false)
+    setSavePhase(undefined)
+    onBusyChangeRef.current(false)
 
     if (!res.ok) {
       if (res.code === 'aborted') return
@@ -221,9 +389,19 @@ function AliasRailsEditor({
       return
     }
 
-    awaitingRef.current = res.revision
+    const nextAwaiting: AwaitingPublish = {
+      revision: res.revision,
+      rails: { ...draft },
+      ...(nextLightningAddress !== undefined ? { lightningAddress: nextLightningAddress } : {}),
+      ...(state.lightningAddress !== undefined ? { priorLightningAddress: state.lightningAddress } : {}),
+      ...(state.hasBolt12 === true ? { priorHasBolt12: true as const } : {}),
+      ...(!state.rails.lightning ? { priorLightningDisabled: true as const } : {}),
+    }
+    awaitingRef.current = nextAwaiting
     setDraft({ ...state.rails })
-    onAwaitRevision(alias, res.revision)
+    setLightningMode('keep')
+    setSelectedExternal(undefined)
+    onAwaitPublish(alias, nextAwaiting)
     void loadRails()
   }
 
@@ -235,9 +413,10 @@ function AliasRailsEditor({
 
   return (
     <section
+      tabIndex={-1}
       aria-label={t('alias.railsTitle')}
       data-testid='alias-rails-section'
-      className='flex flex-col gap-2 rounded-[12px] border border-border bg-background p-3'
+      className='flex flex-col gap-2 rounded-[12px] border border-border bg-background p-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)]'
     >
       <div className='flex items-center justify-between gap-2'>
         <h3 className='font-heading text-xs font-semibold text-foreground'>{t('alias.railsTitle')}</h3>
@@ -273,6 +452,17 @@ function AliasRailsEditor({
         ))}
       </select>
 
+      {saving ? (
+        <p
+          role='status'
+          aria-live='polite'
+          data-testid='alias-rails-signing'
+          className='rounded-[8px] border border-border bg-card px-2.5 py-1.5 text-[11px] leading-snug text-foreground'
+        >
+          {savePhase === 'posting' ? t('alias.railsPostingStatus') : t('alias.railsSigningStatus')}
+        </p>
+      ) : null}
+
       {isPending ? (
         <p
           role='status'
@@ -280,8 +470,26 @@ function AliasRailsEditor({
           data-testid='alias-rails-pending'
           className='rounded-[8px] border border-border bg-card px-2.5 py-1.5 text-[11px] leading-snug text-foreground'
         >
-          {t('alias.railsPendingNotice')}
+          <span className='font-mono font-semibold wrap-anywhere'>{alias}</span> · {t('alias.railsPendingNotice')}
         </p>
+      ) : null}
+
+      {!isPending && !saving && confirmationMatches ? (
+        <div
+          role='status'
+          aria-live='polite'
+          data-testid='alias-rails-confirmed'
+          className='flex flex-col gap-1 rounded-[8px] border border-border bg-card px-2.5 py-2 text-xs leading-snug wrap-anywhere text-foreground'
+        >
+          <p>{t('alias.railsConfirmedNotice', { alias: confirmed.alias })}</p>
+          {confirmed.rails.lightning && !confirmed.hasBolt12 ? (
+            <p className='font-mono wrap-anywhere text-muted-foreground'>
+              {confirmed.lightningAddress === undefined
+                ? t('alias.railsConfirmedNative')
+                : t('alias.railsConfirmedExternal', { destination: confirmed.lightningAddress })}
+            </p>
+          ) : null}
+        </div>
       ) : null}
 
       {state && draft ? (
@@ -312,6 +520,111 @@ function AliasRailsEditor({
         <p role='status' data-testid='alias-rails-loading' className='font-mono text-xs text-muted-foreground'>
           {t('alias.railsLoading')}
         </p>
+      ) : null}
+
+      {showReceiverSection && state && draft ? (
+        <fieldset
+          data-testid='alias-rails-lightning-receiver'
+          className='flex min-w-0 flex-col gap-2 rounded-[10px] border border-border bg-card p-3'
+        >
+          <legend className='max-w-full px-1 text-xs font-semibold wrap-anywhere text-foreground'>
+            {t('alias.railsLightningLegend', { alias })}
+          </legend>
+
+          {state.hasBolt12 ? (
+            <p data-testid='alias-rails-bolt12-locked' className='text-[11px] leading-snug text-muted-foreground'>
+              {t('alias.railsLightningBolt12Locked')}
+            </p>
+          ) : !draft.lightning ? (
+            <p data-testid='alias-rails-lightning-disabled' className='text-[11px] leading-snug text-muted-foreground'>
+              {t('alias.railsLightningDisabledNote')}
+            </p>
+          ) : (
+            <>
+              {state.rails.lightning ? (
+                <p
+                  data-testid='alias-rails-current-receiver'
+                  className='text-[11px] leading-snug wrap-anywhere text-muted-foreground'
+                >
+                  {state.lightningAddress
+                    ? t('alias.railsLightningCurrentExternal', { address: state.lightningAddress })
+                    : t('alias.railsLightningCurrentNative')}
+                </p>
+              ) : null}
+
+              <div className='flex flex-col gap-1.5'>
+                <label className='flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-[8px] border border-border bg-background px-2.5 py-2 text-xs text-foreground'>
+                  <input
+                    type='radio'
+                    name={receiverGroupName}
+                    value='keep'
+                    checked={lightningMode === 'keep'}
+                    disabled={locked}
+                    onChange={() => handleLightningModeChange('keep')}
+                    data-testid='alias-rails-ln-keep'
+                    className='size-4 shrink-0 accent-foreground'
+                  />
+                  <span className='min-w-0 leading-snug'>{t('alias.railsLightningKeepOption')}</span>
+                </label>
+
+                {canSelectExternal && validBlinkProposal ? (
+                  <label className='flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-[8px] border border-border bg-background px-2.5 py-2 text-xs text-foreground'>
+                    <input
+                      type='radio'
+                      name={receiverGroupName}
+                      value='external'
+                      checked={lightningMode === 'external'}
+                      disabled={locked}
+                      onChange={() => handleLightningModeChange('external')}
+                      data-testid='alias-rails-ln-external'
+                      className='size-4 shrink-0 accent-foreground'
+                    />
+                    <span className='min-w-0 wrap-anywhere leading-snug'>
+                      {t('alias.railsLightningUseSaved', { address: validBlinkProposal })}
+                    </span>
+                  </label>
+                ) : null}
+
+                {canSelectNative ? (
+                  <label className='flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-[8px] border border-border bg-background px-2.5 py-2 text-xs text-foreground'>
+                    <input
+                      type='radio'
+                      name={receiverGroupName}
+                      value='native'
+                      checked={lightningMode === 'native'}
+                      disabled={locked}
+                      onChange={() => handleLightningModeChange('native')}
+                      data-testid='alias-rails-ln-native'
+                      className='size-4 shrink-0 accent-foreground'
+                    />
+                    <span className='min-w-0 leading-snug'>{t('alias.railsLightningNativeOption')}</span>
+                  </label>
+                ) : null}
+              </div>
+
+              {savedLightningAddress && !validBlinkProposal ? (
+                <p data-testid='alias-rails-blink-only-note' className='text-[11px] leading-snug text-muted-foreground'>
+                  {t('alias.railsLightningOnlyBlink')}
+                </p>
+              ) : null}
+            </>
+          )}
+        </fieldset>
+      ) : null}
+
+      {requestedLightningAddress !== undefined ? (
+        <div
+          role='note'
+          data-testid='alias-rails-destination-review'
+          className='flex flex-col gap-1 rounded-[10px] border border-border bg-card p-3 text-[11px] leading-snug text-foreground'
+        >
+          <p className='font-semibold'>{t('alias.railsReviewHeading')}</p>
+          <p className='wrap-anywhere'>
+            {requestedLightningAddress === null
+              ? t('alias.railsReviewNative', { alias })
+              : t('alias.railsReviewExternal', { alias, address: requestedLightningAddress })}
+          </p>
+        </div>
       ) : null}
 
       {state && draft && (isDirty || activeCount <= 1) ? (
@@ -349,6 +662,8 @@ export default function AliasRails({
   hasNetworkMismatch,
   isScopeValid,
   scopeKey,
+  savedLightningAddress,
+  onBusyChange,
   onPublished,
 }: Props) {
   const eligible = isEligibleRailsContext(network) && !hasNetworkMismatch
@@ -356,25 +671,69 @@ export default function AliasRails({
     () => (eligible ? filterEligibleRailsAliases(candidates, network) : []),
     [candidates, eligible, network],
   )
-  const [selectedAlias, setSelectedAlias] = useState('')
   const scopeId = `${scopeKey}|${arkAddress ?? ''}`
-  const [awaitingState, setAwaitingState] = useState<{ scopeId: string; map: Record<string, number> }>({
+  const onPublishedRef = useRef(onPublished)
+  onPublishedRef.current = onPublished
+  const onBusyChangeRef = useRef(onBusyChange)
+  onBusyChangeRef.current = onBusyChange
+
+  const [remembered, setRemembered] = useState<{ scopeId: string; aliases: string[]; selected: string }>({
+    scopeId,
+    aliases: [],
+    selected: '',
+  })
+  const [awaitingState, setAwaitingState] = useState<{ scopeId: string; map: Record<string, AwaitingPublish> }>({
     scopeId,
     map: {},
   })
-  const awaitingMap = awaitingState.scopeId === scopeId ? awaitingState.map : {}
+  const [confirmedState, setConfirmedState] = useState<{ scopeId: string; map: Record<string, AliasRailsState> }>({
+    scopeId,
+    map: {},
+  })
+
+  useEffect(() => {
+    if (!eligible || aliases.length === 0) return
+    setRemembered((prev) => {
+      const prevSelected = prev.scopeId === scopeId ? prev.selected : ''
+      const selected = aliases.includes(prevSelected) ? prevSelected : aliases[0]
+      if (
+        prev.scopeId === scopeId &&
+        prev.selected === selected &&
+        prev.aliases.length === aliases.length &&
+        prev.aliases.every((a, i) => a === aliases[i])
+      ) {
+        return prev
+      }
+      return { scopeId, aliases, selected }
+    })
+  }, [aliases, eligible, scopeId])
+
+  useEffect(() => {
+    if (!eligible) onBusyChangeRef.current?.(false)
+  }, [eligible])
+
+  const handleSelectAlias = useCallback(
+    (next: string) => {
+      setRemembered((prev) => ({
+        scopeId,
+        aliases: prev.scopeId === scopeId ? prev.aliases : aliases,
+        selected: next,
+      }))
+    },
+    [aliases, scopeId],
+  )
 
   const handleAwait = useCallback(
-    (alias: string, revision: number) => {
+    (alias: string, awaiting: AwaitingPublish) => {
       setAwaitingState((prev) => ({
         scopeId,
-        map: { ...(prev.scopeId === scopeId ? prev.map : {}), [alias]: revision },
+        map: { ...(prev.scopeId === scopeId ? prev.map : {}), [alias]: awaiting },
       }))
     },
     [scopeId],
   )
 
-  const handleConfirmed = useCallback(
+  const handleClearAwaiting = useCallback(
     (alias: string) => {
       setAwaitingState((prev) => {
         if (prev.scopeId !== scopeId || !(alias in prev.map)) return prev
@@ -382,27 +741,76 @@ export default function AliasRails({
         delete next[alias]
         return { scopeId, map: next }
       })
-      onPublished?.()
     },
-    [onPublished, scopeId],
+    [scopeId],
   )
 
-  if (!eligible || aliases.length === 0) return null
-  const activeAlias = aliases.includes(selectedAlias) ? selectedAlias : aliases[0]
+  const handleConfirmed = useCallback(
+    (alias: string, info: AliasRailsState) => {
+      setAwaitingState((prev) => {
+        if (prev.scopeId !== scopeId || !(alias in prev.map)) return prev
+        const next = { ...prev.map }
+        delete next[alias]
+        return { scopeId, map: next }
+      })
+      setConfirmedState((prev) => ({
+        scopeId,
+        map: { ...(prev.scopeId === scopeId ? prev.map : {}), [alias]: info },
+      }))
+      onPublishedRef.current?.()
+    },
+    [scopeId],
+  )
+
+  const handleClearConfirmed = useCallback(
+    (alias: string) => {
+      setConfirmedState((prev) => {
+        if (prev.scopeId !== scopeId || !(alias in prev.map)) return prev
+        const next = { ...prev.map }
+        delete next[alias]
+        return { scopeId, map: next }
+      })
+    },
+    [scopeId],
+  )
+
+  const handleLegacyPendingCleared = useCallback(() => {
+    onPublishedRef.current?.()
+  }, [])
+
+  const handleBusyChange = useCallback((busy: boolean) => {
+    onBusyChangeRef.current?.(busy)
+  }, [])
+
+  const effectiveAliases =
+    eligible && aliases.length > 0 ? aliases : eligible && remembered.scopeId === scopeId ? remembered.aliases : []
+
+  if (!eligible || effectiveAliases.length === 0) return null
+
+  const preferredSelected = remembered.scopeId === scopeId ? remembered.selected : ''
+  const activeAlias = effectiveAliases.includes(preferredSelected) ? preferredSelected : effectiveAliases[0]
+  const awaitingMap = awaitingState.scopeId === scopeId ? awaitingState.map : {}
+  const confirmedMap = confirmedState.scopeId === scopeId ? confirmedState.map : {}
 
   return (
     <AliasRailsEditor
       key={`${scopeId}|${activeAlias}`}
       alias={activeAlias}
-      aliases={aliases}
-      onSelectAlias={setSelectedAlias}
+      aliases={effectiveAliases}
+      onSelectAlias={handleSelectAlias}
       wallet={wallet}
       arkAddress={arkAddress}
       network={network}
       isScopeValid={isScopeValid}
-      awaitingRevision={awaitingMap[activeAlias]}
-      onAwaitRevision={handleAwait}
+      savedLightningAddress={savedLightningAddress}
+      awaiting={awaitingMap[activeAlias]}
+      confirmed={confirmedMap[activeAlias]}
+      onAwaitPublish={handleAwait}
+      onClearAwaiting={handleClearAwaiting}
       onConfirmed={handleConfirmed}
+      onClearConfirmed={handleClearConfirmed}
+      onLegacyPendingCleared={handleLegacyPendingCleared}
+      onBusyChange={handleBusyChange}
     />
   )
 }

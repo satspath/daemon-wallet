@@ -383,4 +383,249 @@ describe('AliasRails', () => {
     await waitFor(() => expect(screen.getByTestId('alias-rails-error')).toBeInTheDocument())
     await waitFor(() => expect(getCount).toBe(2))
   })
+
+  it('defaults to KEEP unchanged, never auto-applies saved Blink address, and confirms v2 only on exact GET match', async () => {
+    const onPublished = vi.fn()
+    const onBusyChange = vi.fn()
+    let getCount = 0
+    const fetchMock = vi.fn<typeof fetch>(async (_input, init) => {
+      if (!init || init.method === 'GET') {
+        getCount += 1
+        if (getCount === 1) {
+          return json({
+            alias: ALIAS_A,
+            digest: DIGEST,
+            revision: 1,
+            rails: { ark: false, lightning: true, onchain: false },
+            pending: false,
+          })
+        }
+        return json({
+          alias: ALIAS_A,
+          digest: DIGEST,
+          revision: 2,
+          rails: { ark: false, lightning: true, onchain: false },
+          lightningAddress: 'alice@blink.sv',
+          pending: false,
+        })
+      }
+      return json({ status: 'accepted', alias: ALIAS_A, revision: 2 }, 202)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const view = renderRails({
+      candidates: [ALIAS_A, ALIAS_B],
+      savedLightningAddress: 'alice@blink.sv',
+      onPublished,
+      onBusyChange,
+    })
+
+    await waitFor(() => expect(screen.getByTestId('alias-rails-ln-keep')).toBeChecked())
+    // Even with Lightning-only rails, saved Blink address is NOT auto-selected or enabled for save.
+    expect(screen.getByTestId('alias-rails-ln-external')).not.toBeChecked()
+    expect(screen.getByTestId('alias-rails-save')).toHaveTextContent('Publish alias changes')
+    expect(screen.getByTestId('alias-rails-save')).toBeDisabled()
+    expect(screen.queryByTestId('alias-rails-destination-review')).toBeNull()
+
+    // Explicit selection shows full review with alias + destination + public redirect notice even when rails stay the same.
+    fireEvent.click(screen.getByTestId('alias-rails-ln-external'))
+    const review = screen.getByTestId('alias-rails-destination-review')
+    expect(review).toHaveTextContent(ALIAS_A)
+    expect(review).toHaveTextContent('alice@blink.sv')
+    expect(review).toHaveTextContent('public and sends future Lightning payments')
+    expect(screen.getByTestId('alias-rails-save')).toBeEnabled()
+
+    fireEvent.click(screen.getByTestId('alias-rails-save'))
+    await waitFor(() => expect(screen.getByTestId('alias-rails-confirmed')).toBeInTheDocument())
+    const confirmed = screen.getByTestId('alias-rails-confirmed')
+    expect(confirmed).toHaveTextContent(ALIAS_A)
+    expect(confirmed).toHaveTextContent('alice@blink.sv')
+    expect(confirmed).toHaveTextContent('5 minutes')
+    expect(onPublished).toHaveBeenCalledTimes(1)
+    expect(onBusyChange).toHaveBeenCalledWith(true)
+    expect(onBusyChange).toHaveBeenLastCalledWith(false)
+
+    const postBody = JSON.parse(String(fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')?.[1]?.body))
+    expect(postBody).toMatchObject({
+      alias: ALIAS_A,
+      revision: 1,
+      rails: { ark: false, lightning: true, onchain: false },
+      lightningAddress: 'alice@blink.sv',
+    })
+
+    // Temporarily empty candidates during refresh must preserve selected alias and confirmed feedback.
+    view.rerender(
+      <OperatorContext.Provider
+        value={{
+          ...mockOperatorContextValue,
+          operatorInfo: { ...mockOperatorContextValue.operatorInfo, network: 'bitcoin' },
+        }}
+      >
+        <AliasRails
+          candidates={[]}
+          wallet={makeWallet()}
+          arkAddress={ARK_ADDR}
+          network='bitcoin'
+          hasNetworkMismatch={false}
+          isScopeValid={() => true}
+          scopeKey='wallet1:bitcoin:ok'
+          savedLightningAddress='alice@blink.sv'
+          onPublished={onPublished}
+          onBusyChange={onBusyChange}
+        />
+      </OperatorContext.Provider>,
+    )
+    expect(screen.getByTestId('alias-rails-section')).toBeInTheDocument()
+    expect(screen.getByTestId('alias-rails-select')).toHaveValue(ALIAS_A)
+    expect(screen.getByTestId('alias-rails-confirmed')).toHaveTextContent(ALIAS_A)
+
+    fetchMock.mockResolvedValueOnce(
+      json({
+        alias: ALIAS_A,
+        digest: DIGEST,
+        revision: 3,
+        pending: false,
+        rails: { ark: true, lightning: true, onchain: true },
+      }),
+    )
+    fireEvent.click(screen.getByTestId('alias-rails-refresh'))
+    await waitFor(() => expect(screen.queryByTestId('alias-rails-confirmed')).toBeNull())
+  })
+
+  it('does not show false success if post-202 GET returns mismatched destination', async () => {
+    const onPublished = vi.fn()
+    let getCount = 0
+    const fetchMock = vi.fn<typeof fetch>(async (_input, init) => {
+      if (!init || init.method === 'GET') {
+        getCount += 1
+        return json({
+          alias: ALIAS_A,
+          digest: DIGEST,
+          revision: getCount === 1 ? 1 : 2,
+          rails: { ark: true, lightning: true, onchain: true },
+          pending: false,
+        })
+      }
+      return json({ status: 'accepted', alias: ALIAS_A, revision: 2 }, 202)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    renderRails({
+      candidates: [ALIAS_A],
+      savedLightningAddress: 'alice@blink.sv',
+      onPublished,
+    })
+
+    await waitFor(() => expect(screen.getByTestId('alias-rails-ln-external')).toBeEnabled())
+    fireEvent.click(screen.getByTestId('alias-rails-ln-external'))
+    fireEvent.click(screen.getByTestId('alias-rails-save'))
+
+    await waitFor(() => expect(screen.getByTestId('alias-rails-error')).toBeInTheDocument())
+    expect(screen.queryByTestId('alias-rails-confirmed')).toBeNull()
+    expect(onPublished).not.toHaveBeenCalled()
+  })
+
+  it('restores native wallet, resets destination on LN disable or alias switch, rejects non-Blink, and locks BOLT12', async () => {
+    const stateMap = new Map<string, Record<string, unknown>>([
+      [
+        ALIAS_A,
+        {
+          alias: ALIAS_A,
+          digest: DIGEST,
+          revision: 3,
+          rails: { ark: true, lightning: true, onchain: true },
+          lightningAddress: 'old@blink.sv',
+          pending: false,
+        },
+      ],
+      [
+        ALIAS_B,
+        {
+          alias: ALIAS_B,
+          digest: DIGEST,
+          revision: 4,
+          rails: { ark: true, lightning: true, onchain: true },
+          hasBolt12: true,
+          pending: false,
+        },
+      ],
+    ])
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      if (!init || init.method === 'GET') {
+        const alias = new URL(String(input), 'https://daemon.satspath.com').searchParams.get('alias') ?? ''
+        return json(stateMap.get(alias), 200)
+      }
+      const body = JSON.parse(String(init.body))
+      stateMap.set(ALIAS_A, {
+        alias: ALIAS_A,
+        digest: DIGEST,
+        revision: body.revision + 1,
+        rails: body.rails,
+        pending: false,
+      })
+      return json({ status: 'accepted', alias: body.alias, revision: body.revision + 1 }, 202)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    // Non-@blink.sv saved address cannot be selected.
+    const view = renderRails({ candidates: [ALIAS_A, ALIAS_B], savedLightningAddress: 'alice@getalby.com' })
+    await waitFor(() => expect(screen.getByTestId('alias-rails-current-receiver')).toHaveTextContent('old@blink.sv'))
+    expect(screen.queryByTestId('alias-rails-ln-external')).toBeNull()
+    expect(screen.getByTestId('alias-rails-blink-only-note')).toBeInTheDocument()
+
+    // Select restore native, then disable Lightning -> resets back to keep so no accidental v2 change is posted.
+    fireEvent.click(screen.getByTestId('alias-rails-ln-native'))
+    expect(screen.getByTestId('alias-rails-destination-review')).toHaveTextContent(ALIAS_A)
+    fireEvent.click(screen.getByTestId('alias-rail-lightning'))
+    expect(screen.queryByTestId('alias-rails-destination-review')).toBeNull()
+    expect(screen.getByTestId('alias-rails-lightning-disabled')).toBeInTheDocument()
+
+    // Re-enable Lightning, select native, and switch to alias B (BOLT12) -> locked with no offer shown.
+    fireEvent.click(screen.getByTestId('alias-rail-lightning'))
+    fireEvent.click(screen.getByTestId('alias-rails-ln-native'))
+    fireEvent.change(screen.getByTestId('alias-rails-select'), { target: { value: ALIAS_B } })
+    await waitFor(() => expect(screen.getByTestId('alias-rails-bolt12-locked')).toBeInTheDocument())
+    expect(screen.queryByTestId('alias-rails-ln-external')).toBeNull()
+    expect(screen.queryByTestId('alias-rails-ln-native')).toBeNull()
+    expect(screen.queryByTestId('alias-rails-destination-review')).toBeNull()
+
+    // Switch back to alias A: selection reset to keep; explicitly restore native and confirm.
+    fireEvent.change(screen.getByTestId('alias-rails-select'), { target: { value: ALIAS_A } })
+    await waitFor(() => expect(screen.getByTestId('alias-rails-ln-keep')).toBeChecked())
+    fireEvent.click(screen.getByTestId('alias-rails-ln-native'))
+    fireEvent.click(screen.getByTestId('alias-rails-save'))
+    await waitFor(() => expect(screen.getByTestId('alias-rails-confirmed')).toHaveTextContent('this wallet'))
+
+    const postBody = JSON.parse(String(fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')?.[1]?.body))
+    expect(postBody).toMatchObject({ alias: ALIAS_A, revision: 3, lightningAddress: null })
+    view.unmount()
+  })
+
+  it('releases busy guard on signing failure and unmount', async () => {
+    const onBusyChange = vi.fn()
+    vi.mocked(prove).mockRejectedValueOnce(new Error('User rejected'))
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async () =>
+        json({
+          alias: ALIAS_A,
+          digest: DIGEST,
+          revision: 1,
+          rails: { ark: true, lightning: true, onchain: true },
+          pending: false,
+        }),
+      ),
+    )
+
+    const view = renderRails({ candidates: [ALIAS_A], onBusyChange })
+    await waitFor(() => expect(screen.getByTestId('alias-rail-ark')).not.toHaveAttribute('aria-disabled', 'true'))
+    fireEvent.click(screen.getByTestId('alias-rail-ark'))
+    fireEvent.click(screen.getByTestId('alias-rails-save'))
+
+    await waitFor(() => expect(screen.getByTestId('alias-rails-error')).toBeInTheDocument())
+    expect(onBusyChange).toHaveBeenCalledWith(true)
+    expect(onBusyChange).toHaveBeenLastCalledWith(false)
+    view.unmount()
+    expect(onBusyChange).toHaveBeenLastCalledWith(false)
+  })
 })

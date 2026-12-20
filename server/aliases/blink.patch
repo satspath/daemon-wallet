@@ -1,0 +1,101 @@
+--- a/hosted-lightning.test.mjs
++++ b/hosted-lightning.test.mjs
+@@ -79,11 +79,13 @@
+   return out
+ }
+ const encodeTag = (code, words) => [code, (words.length >> 5) & 31, words.length & 31, ...words]
+-function makeBolt11(timestamp, expirySec = 600, hrp = 'lnbc10u', key = payeeKey) {
++function makeBolt11(timestamp, expirySec = 600, hrp = 'lnbc10u', key = payeeKey, metadata) {
+   const dataWords = [
+     ...to5(timestamp, 7),
+     ...encodeTag(1, bech32.toWords(new Uint8Array(32).fill(7))),
+-    ...encodeTag(13, bech32.toWords(new TextEncoder().encode('Receive'))),
++    ...encodeTag(metadata ? 23 : 13, bech32.toWords(metadata
++      ? createHash('sha256').update(metadata).digest()
++      : new TextEncoder().encode('Receive'))),
+     ...encodeTag(6, to5(expirySec, 2)),
+   ]
+   let bits = 0, val = 0
+@@ -140,7 +142,7 @@
+   }
+ }
+
+-test('eligibility enforces managed domains, pilot rules, exclusions, rails, and no external LN/BOLT12', () => {
++test('eligibility enforces managed domains, pilot rules, exclusions, rails, and supported receivers', () => {
+   assert.equal(isHostedLightningEligible(makeRow()), true)
+   assert.equal(
+     isHostedLightningEligible(
+@@ -660,6 +662,73 @@
+   assert.ok(!JSON.stringify(raced).includes(invoice))
+ })
+
++test('Blink profile and invoice are bound to the same address, exact metadata and revision', async () => {
++  const storage = makeStore()
++  const row = makeRow({ rails: { ark: true, lightning: true, onchain: true } })
++  const receiver = 'alice@blink.sv'
++  await storage.put('nostr-key', generateSecretKey())
++  await storage.put('routes', row)
++  await publishDue(storage, async () => 'confirmed', 1700000000)
++  await beginTransfer(storage, {
++    ...row, lightningAddress: receiver, rails: { ark: false, lightning: true, onchain: false },
++  }, 0, Date.now() + 60000)
++  const profile = await prepareTransferLnProfile(storage, 1700000100)
++  const method = JSON.parse(profile.signed).profile.methods[0]
++  assert.equal(method.lightning_address, receiver)
++  assert.equal(method.label, 'Blink LNURL v1')
++  await finishTransfer(storage, async () => {}, async () => {})
++  const now = 1700001000
++  const req = {
++    alias: 'alice@daemon.satspath.com', name: 'alice', domain: DAEMON, profileHash: profile.hash,
++    amountSats: 1000, challenge: randomBytes(32).toString('hex'),
++  }
++  const metadata = JSON.stringify([['text/plain', 'Test'], ['text/identifier', receiver]])
++  const callback = 'https://lnurl.blink.sv/lnurlp/test/fixture/pay'
++  const payment = { tag: 'payRequest', minSendable: 1000, maxSendable: 2000000, metadata, callback }
++  const signed = makeBolt11(now, 600, 'lnbc10u', payeeKey, metadata)
++  let calls = 0
++  const run = (extra = {}, pr = signed, change) => signHostedInvoice(storage, req, {
++    nowSec: () => now,
++    fetchImpl: async (url, init) => {
++      assert.equal(init.redirect, 'manual')
++      assert.equal(init.credentials, 'omit')
++      if (url === session) return Response.json(baseProvider)
++      if (url === session + '/callback?amount=10000000&paymentOption=onchain')
++        return Response.json({ paymentOption: 'onchain', paymentDestination: row.onchainAddress })
++      if (url.startsWith('https://cloudflare-dns.com/dns-query?')) {
++        const params = new URL(url).searchParams
++        const name = params.get('name')
++        const type = params.get('type') === 'A' ? 1 : 28
++        return Response.json({ Status: 0, Question: [{ name, type }], Answer: type === 1 ? [{ type, data: '1.1.1.1' }] : [] })
++      }
++      if (url === 'https://blink.sv/.well-known/lnurlp/alice') return Response.json({ ...payment, ...extra })
++      assert.equal(url, callback + '?amount=1000000')
++      calls++
++      if (change) await change()
++      return Response.json({ pr, routes: [] })
++    },
++  })
++  const ok = await run()
++  assert.equal(ok.ok, true, ok.error)
++  assert.equal(ok.body.receiverPin, fakeReceiverPin)
++  assert.equal(ok.body.invoice, signed)
++  for (const invalid of [
++    { metadata: '[["text/plain","Test"]]' },
++    { metadata: metadata.replace('alice', 'bob') },
++    { callback: callback + '?amount=1' },
++    { callback: callback.replace('blink.sv', 'example.org') },
++    { callback: callback.replace('/lnurlp/', '/different/') },
++    { minSendable: 1000001 },
++  ]) assert.equal((await run(invalid)).ok, false)
++  assert.equal(calls, 1)
++  assert.equal((await run({ metadata: metadata + ' ' })).ok, false)
++  assert.equal((await run({}, makeBolt11(now))).ok, false)
++  const change = async () => storage.put('routes', { ...await storage.get('routes'), lightningAddress: 'bob@blink.sv' })
++  assert.equal((await run({}, signed, change)).ok, false)
++  assert.equal((await run()).ok, false)
++  assert.equal(calls, 4)
++})
++
+ test('POST /api/aliases/invoice enforces origin, daemon host, method, query, size, keys, and namespaced rate limits', async () => {
+   const seenKeys = []
+   const seenDoCalls = []

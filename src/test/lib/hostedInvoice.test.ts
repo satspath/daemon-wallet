@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { secp256k1 } from '@noble/curves/secp256k1.js'
 import { sha256 } from '@noble/hashes/sha2.js'
-import { bech32 } from '@scure/base'
+import { bech32, hex } from '@scure/base'
 import { hostedInvoiceTerms } from '../../lib/hostedInvoice'
 import fixtures from '../fixtures.json'
 import { buildTestBolt11, TEST_BOLT11_TAGS } from '../fixtures/hostedInvoice'
@@ -206,5 +206,37 @@ describe('hostedInvoiceTerms', () => {
 
     const zeroSig = buildTestBolt11({ timestamp: NOW, signatureOverride: new Uint8Array(65) })
     expect(hostedInvoiceTerms(zeroSig.invoice, 2100, NOW)).toBeNull()
+  })
+
+  it('enforces expectedMetadataHash on the h tag without falling back', () => {
+    const metadata = '[["text/plain","Pay Alice"],["text/identifier","alice@blink.sv"]]'
+    const expectedHashBytes = sha256(new TextEncoder().encode(metadata))
+    const expectedHashHex = hex.encode(expectedHashBytes)
+    const otherHashHex = hex.encode(HASH_32)
+
+    const withMatchingH = buildTestBolt11({
+      hrp: 'lnbc21u',
+      timestamp: NOW,
+      expiry: 180,
+      description: null,
+      descriptionHash: expectedHashBytes,
+    })
+    expect(hostedInvoiceTerms(withMatchingH.invoice, 2100, NOW, expectedHashHex)).toEqual({
+      receiverPin: withMatchingH.receiverPin,
+      expiresAt: NOW + 180,
+    })
+    expect(hostedInvoiceTerms(withMatchingH.invoice, 2100, NOW, otherHashHex)).toBeNull()
+
+    const plainDesc = buildTestBolt11({
+      hrp: 'lnbc21u',
+      timestamp: NOW,
+      expiry: 180,
+      description: metadata,
+    })
+    expect(hostedInvoiceTerms(plainDesc.invoice, 2100, NOW, expectedHashHex)).toBeNull()
+
+    for (const badHash of ['', expectedHashHex.toUpperCase(), expectedHashHex.slice(0, 62), 'z'.repeat(64)]) {
+      expect(hostedInvoiceTerms(withMatchingH.invoice, 2100, NOW, badHash), badHash).toBeNull()
+    }
   })
 })

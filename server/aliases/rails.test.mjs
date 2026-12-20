@@ -170,6 +170,8 @@ test('GET/POST contract, validation, signatures, replay, pending state, and alia
   )
   assert.equal((await handleRails(getReq('chello@' + DOMAIN), env, deps)).status, 400)
   assert.equal((await handleRails(getReq('alice@example.com'), env, deps)).status, 400)
+  const offline = { ...deps, slot: () => { throw Error('unavailable') } }
+  assert.equal((await handleRails(getReq('alice@' + DOMAIN), env, offline)).status, 503)
   assert.equal((await handleRails(getReq('priv@' + DOMAIN), env, deps)).status, 404)
   assert.equal((await handleRails(getReq('legacy@' + DOMAIN), env, deps)).status, 404)
   assert.equal(
@@ -675,7 +677,7 @@ test('Cloudflare replaceDns handles hosted Lightning profile commitments, migrat
   // Ineligible configurations never publish a profile hash
   const ineligible = [
     { ...prof1, rails: { ark: false, lightning: false, onchain: true } },
-    { ...prof1, lightningAddress: 'alice@blink.sv' },
+    { ...prof1, lightningAddress: 'alice@other.net' },
     { ...prof1, bolt12: 'lno1zcssy7d7vel0nh9m4326qc54e6rskpczn07dktww9rv4nu5ptvt0s9uc' },
     { ...prof1, btcPinned: false },
     { ...prof1, live: false },
@@ -853,4 +855,332 @@ test('authoritative replaceHosted supports profileHash lifecycle, migration, par
   await replaceHosted(env, active, { ...prof1, bolt12: 'lno1zcssy7d7vel0nh9m4326qc54e6rskpczn07dktww9rv4nu5ptvt0s9uc' })
   assert.ok(calls.every((c) => c.profileHash === null && c.previousProfileHash === null))
   assert.equal(state.get('ark'), arkMarkerA)
+})
+
+test('rails v2 Blink lightningAddress, GET privacy, BOLT12 lock, provider binding, and missing Content-Length', async () => {
+  const aliceW = wallet()
+  const bobW = wallet()
+  const BOLT12 = 'lno1zcssy7d7vel0nh9m4326qc54e6rskpczn07dktww9rv4nu5ptvt0s9uc'
+  const alice = makeStore({
+    live: true,
+    btcPinned: true,
+    publicRegistration: true,
+    domain: DOMAIN,
+    name: 'alice',
+    arkAddress: aliceW.arkAddress,
+    onchainAddress: aliceW.onchainAddress,
+    lnurl: LNURL,
+  })
+  const b12 = makeStore({
+    live: true,
+    btcPinned: true,
+    publicRegistration: true,
+    domain: DOMAIN,
+    name: 'offer',
+    arkAddress: bobW.arkAddress,
+    onchainAddress: bobW.onchainAddress,
+    lnurl: LNURL,
+    bolt12: BOLT12,
+  })
+  const stores = new Map([
+    ['alice@' + DOMAIN, alice],
+    ['offer@' + DOMAIN, b12],
+  ])
+  const checkedDestinations = []
+  let providerOverride = {}
+  let bindingError = null
+  let readRoutesOverride = null
+  const env = makeEnv()
+  const deps = makeDeps(stores, {
+    readRoutes: (row, host) => (readRoutesOverride ? readRoutesOverride(row, host) : row),
+    checkProviderBinding: async (row) => {
+      checkedDestinations.push(row.lightningAddress ?? null)
+      if (bindingError) throw bindingError
+      return {
+        tag: 'payRequest', minSendable: 1000, maxSendable: 5000000,
+        callback: 'https://lnurl.blink.sv/lnurlp/demo/fixture/pay',
+        metadata: JSON.stringify([['text/plain', 'Test'], ['text/identifier', row.lightningAddress]]),
+        ...providerOverride,
+      }
+    },
+  })
+
+  const signV1 = async (w, alias, arkAddress, revision, rails, expires = Date.now() + 300000) => {
+    const msg = await railsMessage(alias, arkAddress, revision, rails, expires)
+    return { alias, revision, rails, expires, owner: w.sign(msg) }
+  }
+  const signV2 = async (w, alias, arkAddress, revision, rails, lightningAddress, expires = Date.now() + 300000) => {
+    const msg = await railsMessage(alias, arkAddress, revision, rails, expires, lightningAddress)
+    return { alias, revision, rails, expires, lightningAddress, owner: w.sign(msg) }
+  }
+
+  // Exact v2 message vector (both string and null)
+  const sampleExpires = Date.now() + 300000
+  const lnOnly = { ark: false, lightning: true, onchain: false }
+  for (const dest of ['alice@blink.sv', null]) {
+    const expected = new Uint8Array(
+      await crypto.subtle.digest(
+        'SHA-256',
+        new TextEncoder().encode(
+          JSON.stringify([
+            'SatsPath/daemon.satspath.com/mainnet/rails/v2',
+            'alice@' + DOMAIN,
+            aliceW.arkAddress,
+            0,
+            false,
+            true,
+            false,
+            dest,
+            sampleExpires,
+          ]),
+        ),
+      ),
+    )
+    assert.deepEqual(
+      await railsMessage('alice@' + DOMAIN, aliceW.arkAddress, 0, lnOnly, sampleExpires, dest),
+      expected,
+    )
+  }
+
+  // Missing Content-Length rejected on legacy transfer endpoint
+  const noLenTransfer = new Request(ORIGIN + '/api/aliases/transfer', {
+    method: 'POST',
+    headers: { origin: ORIGIN, 'content-type': 'application/json' },
+    body: '{}',
+  })
+  assert.equal((await transfer(noLenTransfer, env, deps)).status, 400)
+
+  // Reject invalid Blink addresses and rails.lightning: false even under permissive mock readRoutes
+  const badAddresses = [
+    '',
+    'alice@example.com',
+    'alice@sub.blink.sv',
+    'alice@evilblink.sv',
+    'alice@blink.sv.evil.com',
+    'alice@BLINK.SV',
+    'Alice@blink.sv',
+    '@blink.sv',
+    ' alice@blink.sv',
+    'alice@blink.sv ',
+    'alice @blink.sv',
+    'alice@ blink.sv',
+    'a@b@blink.sv',
+    '.@blink.sv',
+    '..@blink.sv',
+    'a'.repeat(65) + '@blink.sv',
+    'alice\n@blink.sv',
+    123,
+    {},
+    [],
+    false,
+  ]
+  for (const bad of badAddresses) {
+    const req = postReq(await signV2(aliceW, 'alice@' + DOMAIN, aliceW.arkAddress, 0, lnOnly, bad))
+    assert.equal((await handleRails(req, env, deps)).status, 400, `expected 400 for ${JSON.stringify(bad)}`)
+  }
+  const lnOff = { ark: true, lightning: false, onchain: false }
+  assert.equal(
+    (await handleRails(postReq(await signV2(aliceW, 'alice@' + DOMAIN, aliceW.arkAddress, 0, lnOff, 'alice@blink.sv')), env, deps)).status,
+    400,
+  )
+  assert.equal(
+    (await handleRails(postReq(await signV2(aliceW, 'alice@' + DOMAIN, aliceW.arkAddress, 0, lnOff, null)), env, deps)).status,
+    400,
+  )
+
+  // Swapped v1/v2 signatures and malicious destination substitution -> 403
+  const v1Base = await signV1(aliceW, 'alice@' + DOMAIN, aliceW.arkAddress, 0, lnOnly)
+  const v2Blink = await signV2(aliceW, 'alice@' + DOMAIN, aliceW.arkAddress, 0, lnOnly, 'alice@blink.sv')
+  assert.equal((await handleRails(postReq({ ...v1Base, lightningAddress: 'alice@blink.sv' }), env, deps)).status, 403)
+  assert.equal((await handleRails(postReq({ ...v1Base, lightningAddress: null }), env, deps)).status, 403)
+  const { lightningAddress: _, ...v2WithoutField } = v2Blink
+  assert.equal((await handleRails(postReq(v2WithoutField), env, deps)).status, 403)
+  assert.equal((await handleRails(postReq({ ...v2Blink, lightningAddress: 'mallory@blink.sv' }), env, deps)).status, 403)
+  assert.equal((await handleRails(postReq({ ...v2Blink, lightningAddress: null }), env, deps)).status, 403)
+
+  // readRoutes rejection / normalization mismatch on modified candidate -> 400
+  readRoutesOverride = (row) => (row.lightningAddress ? null : row)
+  assert.equal((await handleRails(postReq(v2Blink), env, deps)).status, 400)
+  readRoutesOverride = (row) => (row.lightningAddress ? { ...row, lightningAddress: 'other@blink.sv' } : row)
+  assert.equal((await handleRails(postReq(v2Blink), env, deps)).status, 400)
+  readRoutesOverride = null
+
+  // Provider binding failure prevents queuing change
+  bindingError = Error('conflict')
+  assert.equal((await handleRails(postReq(v2Blink), env, deps)).status, 409)
+  assert.equal((await alice.handle.railsSnapshot()).pending, false)
+  bindingError = Error('timeout')
+  assert.equal((await handleRails(postReq(v2Blink), env, deps)).status, 503)
+  assert.equal((await alice.handle.railsSnapshot()).pending, false)
+  bindingError = null
+
+  for (const invalid of [
+    { metadata: '[["text/plain","Only description"]]' },
+    { callback: 'https://lnurl.blink.sv/lnurlp/test?extra=1' },
+  ]) {
+    providerOverride = invalid
+    assert.equal((await handleRails(postReq(v2Blink), env, deps)).status, 503)
+    assert.equal((await alice.handle.railsSnapshot()).pending, false)
+  }
+  providerOverride = {}
+
+  // Missing Content-Length allowed on handleRails POST (HTTP/2); oversize stream still rejected
+  const validNoLenBody = JSON.stringify(v2Blink)
+  const noLenPost = new Request(ORIGIN + '/api/aliases/rails', {
+    method: 'POST',
+    headers: { origin: ORIGIN, 'content-type': 'application/json' },
+    body: validNoLenBody,
+  })
+  assert.equal(noLenPost.headers.get('content-length'), null)
+  const oversizedStream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode('{"a":"' + 'x'.repeat(5000)))
+      controller.enqueue(new TextEncoder().encode('y'.repeat(4000) + '"}'))
+      controller.close()
+    },
+  })
+  const oversizeNoLen = new Request(ORIGIN + '/api/aliases/rails', {
+    method: 'POST',
+    headers: { origin: ORIGIN, 'content-type': 'application/json' },
+    body: oversizedStream,
+    duplex: 'half',
+  })
+  assert.equal(oversizeNoLen.headers.get('content-length'), null)
+  assert.equal((await handleRails(oversizeNoLen, env, deps)).status, 400)
+
+  // Accept Blink destination with Ark+onchain off, verify prior not mutated and pending state
+  const priorBefore = alice.db.get('routes')
+  checkedDestinations.length = 0
+  const setBlinkRes = await handleRails(noLenPost, env, deps)
+  assert.equal(setBlinkRes.status, 202)
+  assert.deepEqual(await setBlinkRes.json(), { status: 'accepted', alias: 'alice@' + DOMAIN, revision: 1 })
+  assert.deepEqual(checkedDestinations, ['alice@blink.sv'])
+  assert.equal(priorBefore.lightningAddress, undefined)
+  assert.equal(alice.db.get('routes').lightningAddress, undefined)
+  const pendingBlinkGet = await (await handleRails(getReq('alice@' + DOMAIN), env, deps)).json()
+  assert.deepEqual(pendingBlinkGet, {
+    alias: 'alice@' + DOMAIN,
+    digest: await sha256(aliceW.arkAddress),
+    revision: 0,
+    rails: { ark: true, lightning: true, onchain: true },
+    pending: true,
+  })
+
+  await finishTransfer(alice.storage, () => {}, () => {})
+  const committedBlinkGet = await (await handleRails(getReq('alice@' + DOMAIN), env, deps)).json()
+  assert.deepEqual(committedBlinkGet, {
+    alias: 'alice@' + DOMAIN,
+    digest: await sha256(aliceW.arkAddress),
+    revision: 1,
+    rails: lnOnly,
+    pending: false,
+    lightningAddress: 'alice@blink.sv',
+  })
+
+  // Change Blink A -> Blink B with rails unchanged still revalidates provider binding
+  checkedDestinations.length = 0
+  const changeBlink = await signV2(aliceW, 'alice@' + DOMAIN, aliceW.arkAddress, 1, lnOnly, 'alice.v2+1_2-3@blink.sv')
+  assert.equal((await handleRails(postReq(changeBlink), env, deps)).status, 202)
+  assert.deepEqual(checkedDestinations, ['alice.v2+1_2-3@blink.sv'])
+  await finishTransfer(alice.storage, () => {}, () => {})
+  assert.equal(
+    (await (await handleRails(getReq('alice@' + DOMAIN), env, deps)).json()).lightningAddress,
+    'alice.v2+1_2-3@blink.sv',
+  )
+
+  // A v1 rail change also checks that the existing Blink address still resolve.
+  providerOverride = { metadata: '[]' }
+  const keepBlink = await signV1(aliceW, 'alice@' + DOMAIN, aliceW.arkAddress, 2, lnOnly)
+  assert.equal((await handleRails(postReq(keepBlink), env, deps)).status, 503)
+  assert.equal((await alice.handle.railsSnapshot()).pending, false)
+  providerOverride = {}
+
+  // v1 request (absent lightningAddress) preserves registered Blink address; disabling LN hides it in GET
+  checkedDestinations.length = 0
+  const disableLnV1 = await signV1(aliceW, 'alice@' + DOMAIN, aliceW.arkAddress, 2, {
+    ark: true,
+    lightning: false,
+    onchain: false,
+  })
+  assert.equal((await handleRails(postReq(disableLnV1), env, deps)).status, 202)
+  assert.deepEqual(checkedDestinations, [])
+  await finishTransfer(alice.storage, () => {}, () => {})
+  const disabledGet = await (await handleRails(getReq('alice@' + DOMAIN), env, deps)).json()
+  assert.deepEqual(disabledGet, {
+    alias: 'alice@' + DOMAIN,
+    digest: await sha256(aliceW.arkAddress),
+    revision: 3,
+    rails: { ark: true, lightning: false, onchain: false },
+    pending: false,
+  })
+  assert.equal('lightningAddress' in disabledGet, false)
+  assert.equal(alice.db.get('routes').lightningAddress, 'alice.v2+1_2-3@blink.sv')
+
+  // Re-enabling LN via v1 revalidates current Blink binding and GET shows it again
+  checkedDestinations.length = 0
+  const reenableLnV1 = await signV1(aliceW, 'alice@' + DOMAIN, aliceW.arkAddress, 3, lnOnly)
+  assert.equal((await handleRails(postReq(reenableLnV1), env, deps)).status, 202)
+  assert.deepEqual(checkedDestinations, ['alice.v2+1_2-3@blink.sv'])
+  await finishTransfer(alice.storage, () => {}, () => {})
+  assert.equal(
+    (await (await handleRails(getReq('alice@' + DOMAIN), env, deps)).json()).lightningAddress,
+    'alice.v2+1_2-3@blink.sv',
+  )
+
+  // Restoring native wallet via v2 lightningAddress: null revalidates native binding and removes address
+  checkedDestinations.length = 0
+  const restoreNative = await signV2(aliceW, 'alice@' + DOMAIN, aliceW.arkAddress, 4, lnOnly, null)
+  assert.equal((await handleRails(postReq(restoreNative), env, deps)).status, 202)
+  assert.deepEqual(checkedDestinations, [null])
+  await finishTransfer(alice.storage, () => {}, () => {})
+  const nativeGet = await (await handleRails(getReq('alice@' + DOMAIN), env, deps)).json()
+  assert.deepEqual(nativeGet, {
+    alias: 'alice@' + DOMAIN,
+    digest: await sha256(aliceW.arkAddress),
+    revision: 5,
+    rails: lnOnly,
+    pending: false,
+  })
+  assert.equal('lightningAddress' in nativeGet, false)
+  assert.equal('lightningAddress' in alice.db.get('routes'), false)
+
+  // BOLT12 alias: GET exposes hasBolt12: true only (never the offer); v2 changes rejected with 409; v1 preserves it
+  const b12Get = await (await handleRails(getReq('offer@' + DOMAIN), env, deps)).json()
+  assert.deepEqual(b12Get, {
+    alias: 'offer@' + DOMAIN,
+    digest: await sha256(bobW.arkAddress),
+    revision: 0,
+    rails: { ark: true, lightning: true, onchain: true },
+    pending: false,
+    hasBolt12: true,
+  })
+  assert.equal('bolt12' in b12Get, false)
+  assert.equal(
+    (await handleRails(postReq(await signV2(bobW, 'offer@' + DOMAIN, bobW.arkAddress, 0, lnOnly, 'bob@blink.sv')), env, deps)).status,
+    409,
+  )
+  assert.equal(
+    (await handleRails(postReq(await signV2(bobW, 'offer@' + DOMAIN, bobW.arkAddress, 0, lnOnly, null)), env, deps)).status,
+    409,
+  )
+  assert.equal(b12.db.get('routes').bolt12, BOLT12)
+  // v1 disables LN on BOLT12 alias while preserving bolt12 and GET still never returns offer
+  const b12Disable = await signV1(bobW, 'offer@' + DOMAIN, bobW.arkAddress, 0, {
+    ark: true,
+    lightning: false,
+    onchain: false,
+  })
+  assert.equal((await handleRails(postReq(b12Disable), env, deps)).status, 202)
+  await finishTransfer(b12.storage, () => {}, () => {})
+  assert.equal(b12.db.get('routes').bolt12, BOLT12)
+  const b12DisabledGet = await (await handleRails(getReq('offer@' + DOMAIN), env, deps)).json()
+  assert.deepEqual(b12DisabledGet, {
+    alias: 'offer@' + DOMAIN,
+    digest: await sha256(bobW.arkAddress),
+    revision: 1,
+    rails: { ark: true, lightning: false, onchain: false },
+    pending: false,
+    hasBolt12: true,
+  })
+  assert.equal('bolt12' in b12DisabledGet, false)
 })

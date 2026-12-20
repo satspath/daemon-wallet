@@ -1,3 +1,4 @@
+import { blinkPayment, isBlinkAddress } from './blink.mjs'
 import { verifyOwner } from './ownership.mjs'
 
 const domain = 'daemon.satspath.com'
@@ -96,17 +97,31 @@ function validateStoredRoutes(prior, name, host, readRoutes, arkKey) {
   return row
 }
 
-export async function railsMessage(alias, arkAddress, revision, rails, expires) {
-  const data = JSON.stringify([
-    'SatsPath/daemon.satspath.com/mainnet/rails/v1',
-    alias,
-    arkAddress,
-    revision,
-    rails.ark,
-    rails.lightning,
-    rails.onchain,
-    expires,
-  ])
+export async function railsMessage(alias, arkAddress, revision, rails, expires, lightningAddress) {
+  const data = JSON.stringify(
+    lightningAddress === undefined
+      ? [
+          'SatsPath/daemon.satspath.com/mainnet/rails/v1',
+          alias,
+          arkAddress,
+          revision,
+          rails.ark,
+          rails.lightning,
+          rails.onchain,
+          expires,
+        ]
+      : [
+          'SatsPath/daemon.satspath.com/mainnet/rails/v2',
+          alias,
+          arkAddress,
+          revision,
+          rails.ark,
+          rails.lightning,
+          rails.onchain,
+          lightningAddress,
+          expires,
+        ],
+  )
   return new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(data)))
 }
 
@@ -129,16 +144,23 @@ export async function handleRails(
       const handle = slot(env, parsed.name, parsed.host)
       const { row: prior, pending } = await handle.railsSnapshot()
       if (!isRailsEligible(prior, parsed.name, parsed.host)) return response(404)
-      if (!validateStoredRoutes(prior, parsed.name, parsed.host, readRoutes, arkKey)) return response(404)
+      const validated = validateStoredRoutes(prior, parsed.name, parsed.host, readRoutes, arkKey)
+      if (!validated) return response(503)
+      const rails = activeRails(prior)
       return response(200, {
         alias,
         digest: await digestAddress(prior.arkAddress),
         revision: prior.revision ?? 0,
-        rails: activeRails(prior),
+        rails,
         pending: Boolean(pending),
+        ...(rails.lightning && typeof validated.lightningAddress === 'string' && validated.lightningAddress
+          ? { lightningAddress: validated.lightningAddress }
+          : {}),
+        ...(validated.bolt12 ? { hasBolt12: true } : {}),
       })
     } catch {
-      return response(404)
+      // Callers may use normal DNS discovery for unregistered aliases only.
+      return response(503)
     }
   }
   if (req.method !== 'POST') return response(405)
@@ -146,9 +168,7 @@ export async function handleRails(
   if (
     req.headers.get('origin') !== 'https://' + domain ||
     req.headers.get('content-type') !== 'application/json' ||
-    contentLength === null ||
-    !/^\d+$/.test(contentLength) ||
-    Number(contentLength) > 8192
+    (contentLength !== null && (!/^\d+$/.test(contentLength) || Number(contentLength) > 8192))
   )
     return response(400)
   if (!(await env.TRANSFER_LIMIT.limit({ key: req.headers.get('CF-Connecting-IP') || 'unknown' })).success)
@@ -160,9 +180,11 @@ export async function handleRails(
     return response(400)
   }
   if (!isPlainObject(body)) return response(400)
-  const allowed = new Set(['alias', 'revision', 'rails', 'expires', 'owner'])
+  const allowed = new Set(['alias', 'revision', 'rails', 'expires', 'owner', 'lightningAddress'])
   if (Object.keys(body).some((k) => !allowed.has(k))) return response(400)
   const { alias, revision, expires, owner } = body
+  const hasLightningAddress = Object.hasOwn(body, 'lightningAddress')
+  const lightningAddress = hasLightningAddress ? body.lightningAddress : undefined
   const parsed = parseAlias(alias)
   const rails = readRailsFlags(body.rails)
   const now = Date.now()
@@ -174,7 +196,9 @@ export async function handleRails(
     !Number.isSafeInteger(expires) ||
     expires <= now ||
     expires > now + 300000 ||
-    !isPlainObject(owner)
+    !isPlainObject(owner) ||
+    (hasLightningAddress &&
+      (!rails.lightning || (lightningAddress !== null && !isBlinkAddress(lightningAddress))))
   )
     return response(400)
   try {
@@ -184,19 +208,43 @@ export async function handleRails(
     if (!validateStoredRoutes(prior, parsed.name, parsed.host, readRoutes, arkKey)) return response(409)
     const version = prior.revision ?? 0
     if (revision !== version) return response(409, { error: 'stale_revision', revision: version })
-    if (!verifyOwner(prior.arkAddress, owner, await railsMessage(alias, prior.arkAddress, version, rails, expires)))
+    if (
+      !verifyOwner(
+        prior.arkAddress,
+        owner,
+        await railsMessage(alias, prior.arkAddress, version, rails, expires, lightningAddress),
+      )
+    )
       return response(403)
     if (pending) return response(409)
-    if (rails.lightning && !activeRails(prior).lightning) {
+    if (hasLightningAddress && prior.bolt12) return response(409)
+    const next = { ...prior, rails }
+    if (hasLightningAddress) {
+      if (lightningAddress === null) delete next.lightningAddress
+      else next.lightningAddress = lightningAddress
+      const nextValidated = validateStoredRoutes(next, parsed.name, parsed.host, readRoutes, arkKey)
+      if (!nextValidated) return response(400)
+      if (
+        lightningAddress === null
+          ? nextValidated.lightningAddress !== undefined
+          : nextValidated.lightningAddress !== lightningAddress
+      )
+        return response(400)
+    }
+    const destinationChanged =
+      hasLightningAddress && (next.lightningAddress ?? null) !== (prior.lightningAddress ?? null)
+    const checkBlink = rails.lightning && isBlinkAddress(next.lightningAddress)
+    if ((rails.lightning && !activeRails(prior).lightning) || destinationChanged || checkBlink) {
       try {
-        await checkProviderBinding(prior)
+        const payment = await checkProviderBinding(next)
+        if (checkBlink && !blinkPayment(payment, next.lightningAddress))
+          return response(503, { error: 'provider_unavailable' })
       } catch (err) {
         return err?.message === 'conflict'
           ? response(409, { error: 'conflict' })
           : response(503, { error: 'provider_unavailable' })
       }
     }
-    const next = { ...prior, rails }
     if (!(await handle.beginTransfer(next, version, expires))) return response(409)
     return response(202, { status: 'accepted', alias, revision: version + 1 })
   } catch {

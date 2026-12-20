@@ -1,3 +1,5 @@
+import { isBlinkAddress } from './blink.mjs'
+
 // A private RPC binding. Never let a request select the DNS provider or service URL.
 export function useAuthority(env) {
   if (env.DNS_PUBLISHER === undefined || env.DNS_PUBLISHER === 'cloudflare') return false
@@ -13,7 +15,7 @@ const PROFILE_PREFIX = 'bitcoin:?sp-profile-hash='
 
 const railEnabled = (row, btc) => (row?.rails ? Boolean(row.rails[btc ? 'onchain' : 'ark']) : true)
 
-// Only native hosted Lightning aliases on managed domains may commit a signed profile hash.
+// Native or canonical @blink.sv hosted Lightning aliases on managed domains may commit a signed profile hash.
 export function isHostedLightningEligible(row) {
   if (!row || typeof row !== 'object') return false
   const { name, domain } = row
@@ -21,7 +23,8 @@ export function isHostedLightningEligible(row) {
   if (typeof name !== 'string' || !ALIAS_LABEL.test(name) || LEGACY_SPECIAL_NAMES.has(name)) return false
   if (domain === 'daemon.satspath.com' && row.publicRegistration !== true) return false
   if (row.live !== true || row.btcPinned !== true || typeof row.lnurl !== 'string' || !row.lnurl) return false
-  if (row.lightningAddress || row.bolt12) return false
+  if (row.bolt12 !== undefined) return false
+  if (row.lightningAddress !== undefined && !isBlinkAddress(row.lightningAddress)) return false
   return row.rails?.ark === false && row.rails?.lightning === true
 }
 

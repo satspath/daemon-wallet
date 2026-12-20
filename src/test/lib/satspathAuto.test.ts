@@ -1310,4 +1310,355 @@ describe('selectSatspathRoute', () => {
       expect(await pending).toEqual({ ok: false, code: 'resolution_failed' })
     })
   })
+
+  describe('hosted alias registry rails veto', () => {
+    const HOSTED = 'alice@daemon.satspath.com'
+    const DIGEST = 'ab'.repeat(32)
+    const originalLocation = window.location
+    const pilotLocation = {
+      protocol: 'https:',
+      hostname: 'daemon.satspath.com',
+      origin: 'https://daemon.satspath.com',
+      port: '',
+    }
+    const idSk = secp256k1.utils.randomSecretKey()
+    const idPk = hex.encode(secp256k1.getPublicKey(idSk, true))
+    const payeeSk = secp256k1.utils.randomSecretKey()
+    const paymentHash = sha256(new TextEncoder().encode('rails-veto-ln'))
+    const inv = buildTestBolt11({
+      hrp: 'lnbc210u',
+      timestamp: NOW,
+      expiry: 300,
+      secretKey: payeeSk,
+      includePayee: true,
+      paymentHash,
+    })
+
+    const setLocation = (value: Partial<Location>) => {
+      Object.defineProperty(window, 'location', { configurable: true, value })
+    }
+    const railsResponse = (
+      rails: { ark: boolean; lightning: boolean; onchain: boolean },
+      opts: { alias?: string; revision?: number; pending?: boolean } = {},
+    ) =>
+      new Response(
+        JSON.stringify({
+          alias: opts.alias ?? HOSTED,
+          digest: DIGEST,
+          revision: opts.revision ?? 1,
+          rails,
+          pending: opts.pending ?? false,
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      )
+    const hostedInvoiceResponse = (init?: RequestInit) => {
+      const digest = hostedInvoiceSigningHash({
+        ...JSON.parse(String(init?.body)),
+        invoice: inv.invoice,
+        receiverPin: inv.receiverPin,
+        expiresAt: NOW + 120,
+      })
+      const signature = hex.encode(secp256k1.sign(digest, idSk, { prehash: false, format: 'compact', lowS: true }))
+      return new Response(
+        JSON.stringify({ invoice: inv.invoice, receiverPin: inv.receiverPin, expiresAt: NOW + 120, signature }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      )
+    }
+    const makeProfileWithHostedLn = (exp = NOW + 300) =>
+      Object.defineProperty({ identityPin: idPk, expiresAt: exp }, 'requestHostedInvoice', {
+        value: createHostedLightningRequester({
+          alias: HOSTED,
+          profileHash: 'cd'.repeat(32),
+          identityPin: idPk,
+          expiresAt: exp,
+        }),
+      })
+    const mainnetInput = (o: Partial<SatspathAutoInput> = {}) =>
+      baseInput({
+        alias: HOSTED,
+        amountSatsText: '21000',
+        walletNetwork: 'bitcoin',
+        ownArkAddress: mainnetArkDestination,
+        ...o,
+      })
+    const dnsNameFor = (alias: string) => {
+      const [name, domain] = alias.split('@')
+      return `${name}.user._bitcoin-payment.${domain}`
+    }
+    const staleArkAndBtcLoader = () =>
+      makeAdapterLoader(async (req) => {
+        if (req.rail === 'ark') {
+          const h = mainnetArkHandoff(NOW + 300)
+          return { ...h, alias: HOSTED, proof: { ...h.proof, dns_name: dnsNameFor(HOSTED) } }
+        }
+        if (req.rail === 'onchain' && !req.identityPin) {
+          const h = mainnetOnchainHandoff(NOW + 300)
+          const isCompanion = req.alias === 'alice@btc.daemon.satspath.com'
+          const onchainAlias = isCompanion ? req.alias : HOSTED
+          return { ...h, alias: onchainAlias, proof: { ...h.proof, dns_name: dnsNameFor(onchainAlias) } }
+        }
+        throw new Error(`unexpected ${req.rail}`)
+      })
+    const btcAndLnRouter = () => {
+      const ln = makeQuote({
+        railId: LIGHTNING_RAIL,
+        amount: 21_000,
+        fee: 15,
+        total: 21_015,
+        meta: { paymentHash: hex.encode(paymentHash) },
+      })
+      const router = makeRouter(async (req) => {
+        if (req.raw === inv.invoice) return [optionFor(LIGHTNING_RAIL, async () => ln)]
+        if (req.raw === MAINNET_ADDR) {
+          return [
+            optionFor(WALLET_EXIT_RAIL, async () =>
+              makeQuote({ railId: WALLET_EXIT_RAIL, amount: 21_000, fee: 400, total: 21_400 }),
+            ),
+          ]
+        }
+        return []
+      })
+      return { ln, router }
+    }
+
+    beforeEach(() => {
+      setLocation(pilotLocation)
+    })
+
+    afterEach(() => {
+      setLocation(originalLocation)
+      vi.restoreAllMocks()
+    })
+
+    it('vetoes stale Ark DNS and BTC when registry allows only Lightning, without sending amount', async () => {
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+        if (String(url).startsWith('/api/aliases/rails')) {
+          return railsResponse({ ark: false, lightning: true, onchain: false })
+        }
+        return hostedInvoiceResponse(init)
+      })
+      discoverProfileMock.mockResolvedValueOnce(makeProfileWithHostedLn())
+      const { loadAdapter, prepare } = staleArkAndBtcLoader()
+      const { ln, router } = btcAndLnRouter()
+
+      const res = await selectSatspathRoute(mainnetInput({ getRouter: async () => router, loadAdapter }))
+
+      expect(res.ok).toBe(true)
+      if (!res.ok) return
+      expect(res.verification).toMatchObject({
+        rail: 'lightning',
+        alias: HOSTED,
+        address: inv.invoice,
+        autoFeeSats: 15,
+      })
+      expect(res.pendingLnSend).toBe(ln)
+      expect(res.comparedRails).toEqual(['lightning'])
+      expect(prepare).not.toHaveBeenCalled()
+      expect(fetchSpy.mock.calls[0]?.[0]).toBe(`/api/aliases/rails?alias=${encodeURIComponent(HOSTED)}`)
+      expect(String(fetchSpy.mock.calls[0]?.[0])).not.toContain('amount')
+      expect(fetchSpy.mock.calls[0]?.[1]).toMatchObject({
+        method: 'GET',
+        mode: 'same-origin',
+        credentials: 'omit',
+        redirect: 'error',
+        cache: 'no-store',
+        signal: expect.any(AbortSignal),
+      })
+      expect(vi.getTimerCount()).toBe(0)
+    })
+
+    it('returns invoice_consent_required when registry allows only Lightning and requestInvoice is false', async () => {
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+        railsResponse({ ark: false, lightning: true, onchain: false }),
+      )
+      const { loadAdapter, prepare } = staleArkAndBtcLoader()
+      const getRouter = vi.fn()
+
+      for (const override of [{}, { operatorUrl: undefined, operatorSigner: undefined }]) {
+        const res = await selectSatspathRoute(
+          mainnetInput({ requestInvoice: false, ...override, getRouter, loadAdapter }),
+        )
+        expect(res).toEqual({ ok: false, code: 'invoice_consent_required' })
+      }
+      expect(prepare).not.toHaveBeenCalled()
+      expect(discoverProfileMock).not.toHaveBeenCalled()
+      expect(getRouter).not.toHaveBeenCalled()
+    })
+
+    it('never requests an invoice when registry disables Lightning and keeps zero-fee Ark first', async () => {
+      const fetchSpy = vi
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(railsResponse({ ark: true, lightning: false, onchain: true }))
+      const { loadAdapter, prepare } = staleArkAndBtcLoader()
+      const { router } = btcAndLnRouter()
+
+      const res = await selectSatspathRoute(mainnetInput({ getRouter: async () => router, loadAdapter }))
+
+      expect(res.ok).toBe(true)
+      if (!res.ok) return
+      expect(res.verification.rail).toBe('ark')
+      expect(res.comparedRails).toEqual(['ark', 'onchain'])
+      expect(discoverProfileMock).not.toHaveBeenCalled()
+      expect(fetchSpy).toHaveBeenCalledTimes(1)
+      expect(prepare.mock.calls.some(([r]) => r.rail === 'lightning')).toBe(false)
+    })
+
+    it('does not fall back to stale Ark or BTC when Lightning is the only enabled rail and fails', async () => {
+      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+        railsResponse({ ark: false, lightning: true, onchain: false }),
+      )
+      discoverProfileMock.mockResolvedValueOnce(undefined)
+      const { loadAdapter, prepare } = staleArkAndBtcLoader()
+      const { router } = btcAndLnRouter()
+
+      const res = await selectSatspathRoute(mainnetInput({ getRouter: async () => router, loadAdapter }))
+
+      expect(res).toEqual({ ok: false, code: 'resolution_failed' })
+      expect(prepare).not.toHaveBeenCalled()
+    })
+
+    it('aborts on pending registry state, all rails disabled, and unexpected registry errors', async () => {
+      const { loadAdapter, prepare } = staleArkAndBtcLoader()
+      const getRouter = vi.fn()
+      const responses: (() => Promise<Response>)[] = [
+        async () => railsResponse({ ark: false, lightning: true, onchain: false }, { pending: true }),
+        async () => railsResponse({ ark: false, lightning: false, onchain: false }),
+        async () => new Response('down', { status: 503 }),
+        async () => new Response('error', { status: 500 }),
+        async () => new Response('limited', { status: 429 }),
+        async () => new Response('not-json', { status: 200, headers: { 'content-type': 'application/json' } }),
+        async () => Promise.reject(new TypeError('network error')),
+      ]
+
+      for (const respond of responses) {
+        vi.spyOn(globalThis, 'fetch').mockImplementationOnce(respond)
+        const res = await selectSatspathRoute(mainnetInput({ getRouter, loadAdapter }))
+        expect(res).toEqual({ ok: false, code: 'resolution_failed' })
+      }
+      expect(prepare).not.toHaveBeenCalled()
+      expect(discoverProfileMock).not.toHaveBeenCalled()
+      expect(getRouter).not.toHaveBeenCalled()
+    })
+
+    it('aborts registry GET after 3 seconds and clears timers', async () => {
+      let signal: AbortSignal | undefined
+      vi.spyOn(globalThis, 'fetch').mockImplementationOnce(async (_url, init) => {
+        signal = init?.signal ?? undefined
+        return new Promise<Response>(() => {})
+      })
+      const { loadAdapter, prepare } = staleArkAndBtcLoader()
+      const getRouter = vi.fn()
+
+      const pending = selectSatspathRoute(mainnetInput({ getRouter, loadAdapter }))
+      await vi.advanceTimersByTimeAsync(2_999)
+      expect(signal?.aborted).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(signal?.aborted).toBe(true)
+      expect(await pending).toEqual({ ok: false, code: 'resolution_failed' })
+      expect(vi.getTimerCount()).toBe(0)
+      expect(prepare).not.toHaveBeenCalled()
+      expect(discoverProfileMock).not.toHaveBeenCalled()
+      expect(getRouter).not.toHaveBeenCalled()
+    })
+
+    it('aborts selection when isCurrent becomes stale during registry GET', async () => {
+      let current = true
+      let signal: AbortSignal | undefined
+      let resolveFetch!: (res: Response) => void
+      vi.spyOn(globalThis, 'fetch').mockImplementationOnce(async (_url, init) => {
+        signal = init?.signal ?? undefined
+        return new Promise<Response>((resolve) => {
+          resolveFetch = resolve
+        })
+      })
+      const { loadAdapter, prepare } = staleArkAndBtcLoader()
+      const getRouter = vi.fn()
+
+      const pending = selectSatspathRoute(mainnetInput({ isCurrent: () => current, getRouter, loadAdapter }))
+      await vi.advanceTimersByTimeAsync(0)
+      current = false
+      resolveFetch(railsResponse({ ark: false, lightning: true, onchain: false }))
+
+      expect(await pending).toEqual({ ok: false, code: 'resolution_failed' })
+      expect(signal?.aborted).toBe(true)
+      expect(prepare).not.toHaveBeenCalled()
+      expect(discoverProfileMock).not.toHaveBeenCalled()
+      expect(getRouter).not.toHaveBeenCalled()
+    })
+
+    it('preserves existing DNS+WASM routing when registry returns 404 (not_eligible)', async () => {
+      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response('not found', { status: 404 }))
+      const { loadAdapter } = staleArkAndBtcLoader()
+      const { router } = btcAndLnRouter()
+
+      const res = await selectSatspathRoute(
+        mainnetInput({ requestInvoice: false, getRouter: async () => router, loadAdapter }),
+      )
+
+      expect(res.ok).toBe(true)
+      if (!res.ok) return
+      expect(res.verification.rail).toBe('ark')
+      expect(res.comparedRails).toEqual(['ark', 'onchain'])
+    })
+
+    it('skips registry GET for non-hosted domains, legacy labels, non-bitcoin networks, and other origins', async () => {
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('unexpected registry GET'))
+      const { loadAdapter } = makeAdapterLoader(async (req) => {
+        if (req.rail === 'ark') {
+          const h = req.network === 'mainnet' ? mainnetArkHandoff(NOW + 300) : arkHandoff(NOW + 300)
+          return {
+            ...h,
+            alias: req.alias,
+            amount_sats: req.amountSats,
+            network: req.network === 'mainnet' ? 'bitcoin' : req.network,
+            proof: { ...h.proof, dns_name: dnsNameFor(req.alias) },
+          }
+        }
+        throw new Error(`unexpected ${req.rail}`)
+      })
+
+      for (const override of [
+        { alias: 'alice@example.com' },
+        { alias: 'chello@daemon.satspath.com' },
+        { walletNetwork: 'signet', ownArkAddress: arkDestination },
+        { walletNetwork: 'mutinynet', ownArkAddress: arkDestination },
+        { walletNetwork: 'regtest', ownArkAddress: arkDestination },
+      ]) {
+        const res = await selectSatspathRoute(
+          mainnetInput({ onchainAllowed: false, requestInvoice: false, ...override, loadAdapter }),
+        )
+        expect(res.ok).toBe(true)
+      }
+
+      for (const loc of [
+        { protocol: 'http:', hostname: 'localhost', origin: 'http://localhost:3000', port: '3000' },
+        {
+          protocol: 'https:',
+          hostname: 'preview.daemon.satspath.com',
+          origin: 'https://preview.daemon.satspath.com',
+          port: '',
+        },
+        {
+          protocol: 'https:',
+          hostname: 'daemon.satspath.com',
+          origin: 'https://daemon.satspath.com:8443',
+          port: '8443',
+        },
+      ]) {
+        setLocation(loc)
+        const res = await selectSatspathRoute(
+          mainnetInput({ onchainAllowed: false, requestInvoice: false, loadAdapter }),
+        )
+        expect(res.ok).toBe(true)
+      }
+
+      // Cheap balance check runs before GET.
+      setLocation(pilotLocation)
+      expect(await selectSatspathRoute(mainnetInput({ availableBalance: 1, loadAdapter }))).toEqual({
+        ok: false,
+        code: 'insufficient_funds',
+      })
+      expect(fetchSpy).not.toHaveBeenCalled()
+    })
+  })
 })

@@ -1,4 +1,5 @@
 import { hostedInvoiceTerms } from './bolt12.mjs'
+import { blinkPayment } from './blink.mjs'
 import { isHostedLightningEligible as isBaseEligible } from './authoritative.mjs'
 import {
   readRoutes, providerUrl, providerRequest, checkProviderBinding, slot,
@@ -17,6 +18,7 @@ const PUBKEY_RE = /^0[23][0-9a-f]{64}$/
 const JSON_CT_RE = /^application\/json(?:\s*;|$)/i
 const PROTECTED_NAMES = new Set(['chello', 'mutinynet-ark', 'signet-onchain'])
 const SIGNED_PROFILE_LABEL = 'Arkade LNURL v1'
+const BLINK_PROFILE_LABEL = 'Blink LNURL v1'
 const INVOICE_DOMAIN = 'SatsPath/daemon.satspath.com/mainnet/hosted-invoice/v1'
 const PUBLIC_ORIGIN = 'https://' + DAEMON
 const MAX_INVOICE_REQUEST_BYTES = 1024
@@ -78,17 +80,18 @@ function validStoredRoutes(row, name, host) {
 
 export function isHostedLightningEligible(row) {
   if (!isObj(row) || !isBaseEligible(row) || !isObj(row.rails)) return false
-  if (row.lightningAddress !== undefined || row.bolt12 !== undefined) return false
   const rails = activeRails(row)
   return !rails.ark && rails.lightning && validStoredRoutes(row, row.name, row.domain)
 }
 
 // Lexicographic key order so JSON.stringify matches WASM canonical_profile_json.
-const canonicalProfile = (alias, identityPubkey, sequence, updatedAt, nonce) => ({
+const canonicalProfile = (alias, identityPubkey, sequence, updatedAt, nonce, lightningAddress) => ({
   alias,
   identity_pubkey: identityPubkey,
   methods: [{
-    bolt12: null, label: SIGNED_PROFILE_LABEL, lightning_address: alias,
+    bolt12: null,
+    label: lightningAddress ? BLINK_PROFILE_LABEL : SIGNED_PROFILE_LABEL,
+    lightning_address: lightningAddress ?? alias,
     lnurl: null, receiver_pubkey: null, type: 'Lightning',
   }],
   nonce, pqc_required: false, revoked: false, sequence, updated_at: updatedAt,
@@ -113,6 +116,7 @@ async function verifyLnProfile(lnProfile, row, { key, publication, announced }) 
   ) return null
   const expected = canonicalProfile(
     alias, profile.identity_pubkey, profile.sequence, profile.updated_at, profile.nonce,
+    row.lightningAddress,
   )
   const canonicalJson = JSON.stringify(expected)
   if (
@@ -161,7 +165,7 @@ async function withVerifiedCurrent(
 
 const rowFingerprint = (r) => sha256Hex(JSON.stringify([
   r.name, r.domain, r.publicRegistration, r.revision, r.arkAddress, r.onchainAddress,
-  r.lnurl, r.rails.ark, r.rails.lightning, r.rails.onchain,
+  r.lnurl, r.lightningAddress ?? null, r.rails.ark, r.rails.lightning, r.rails.onchain,
   r.lnProfile?.hash, r.lnProfile?.signed,
 ]))
 
@@ -209,6 +213,7 @@ export async function prepareTransferLnProfile(
         staged.revision,
         nowSec,
         hex(crypto.getRandomValues(new Uint8Array(16))),
+        staged.lightningAddress,
       )
       const canonicalJson = JSON.stringify(profile)
       const signature = sign_profile_json(canonicalJson, hex(key))
@@ -387,6 +392,7 @@ export async function signHostedInvoice(
         binding: {
           name: row.name, domain: row.domain,
           lnurl: row.lnurl, onchainAddress: row.onchainAddress,
+          ...(row.lightningAddress !== undefined ? { lightningAddress: row.lightningAddress } : {}),
         },
         identityPubkey: verified.identityPubkey,
         author: verified.author,
@@ -395,9 +401,12 @@ export async function signHostedInvoice(
   )
   if (!snapshot.ok) return snapshot
 
+  const isBlink = snapshot.binding.lightningAddress !== undefined
   let expectedCallback
-  try { expectedCallback = providerUrl(snapshot.binding.lnurl) + '/callback' }
-  catch { return fail(409, 'unavailable') }
+  if (!isBlink) {
+    try { expectedCallback = providerUrl(snapshot.binding.lnurl) + '/callback' }
+    catch { return fail(409, 'unavailable') }
+  }
 
   const upstream = await withUpstreamDeadline(
     UPSTREAM_TIMEOUT_MS, fetchImpl,
@@ -411,15 +420,31 @@ export async function signHostedInvoice(
           ? fail(409, 'provider_conflict')
           : fail(503, 'provider_unavailable')
       }
-      if (payment?.callback !== expectedCallback) return fail(502, 'provider_callback')
-      const limits = resolveLightningLimits(payment)
+      let callback = expectedCallback
+      let expectedMetadataHash
+      let limits
+      if (isBlink) {
+        limits = blinkPayment(payment, snapshot.binding.lightningAddress)
+        if (!limits) return fail(502, 'provider_metadata')
+        callback = limits.callback
+        expectedMetadataHash = await sha256Hex(limits.metadata)
+      } else {
+        if (payment?.callback !== expectedCallback) return fail(502, 'provider_callback')
+        limits = resolveLightningLimits(payment)
+      }
       if (!limits) return fail(409, 'lightning_unavailable')
       const amountMsat = req.amountSats * 1000
       if (amountMsat < limits.min || amountMsat > limits.max)
         return fail(400, 'amount_out_of_range')
       try {
-        const url = `${expectedCallback}?amount=${amountMsat}&paymentOption=lightning`
-        return { ok: true, answer: await race(request(url, 'invoice', timedFetch, signal)) }
+        const url = isBlink
+          ? `${callback}?amount=${amountMsat}`
+          : `${callback}?amount=${amountMsat}&paymentOption=lightning`
+        return {
+          ok: true,
+          expectedMetadataHash,
+          answer: await race(request(url, 'invoice', timedFetch, signal)),
+        }
       } catch {
         return isTimedOut() ? fail(504, 'provider_timeout') : fail(503, 'provider_unavailable')
       }
@@ -427,7 +452,7 @@ export async function signHostedInvoice(
   )
   if (!upstream.ok) return upstream
 
-  const { answer } = upstream
+  const { answer, expectedMetadataHash } = upstream
   if (
     !isObj(answer) || answer.status === 'ERROR' ||
     (answer.paymentOption !== undefined && answer.paymentOption !== 'lightning') ||
@@ -438,8 +463,11 @@ export async function signHostedInvoice(
   const now = nowSec()
   if (!Number.isSafeInteger(now) || now <= 0) return fail(500, 'unavailable')
   let terms
-  try { terms = invoiceTerms(invoice, req.amountSats, now) }
-  catch { return fail(502, 'invalid_invoice') }
+  try {
+    terms = isBlink
+      ? invoiceTerms(invoice, req.amountSats, now, expectedMetadataHash)
+      : invoiceTerms(invoice, req.amountSats, now)
+  } catch { return fail(502, 'invalid_invoice') }
   if (
     !isObj(terms) || typeof terms.receiverPin !== 'string' ||
     !PUBKEY_RE.test(terms.receiverPin) ||

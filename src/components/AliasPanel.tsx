@@ -2,10 +2,11 @@ import { externalAddress, lightningDraft, type LightningDraft } from '../lib/ext
 import LightningChoice from './LightningChoice'
 import { mainnetOffer } from '../lib/bolt12'
 import LinkWallet from './LinkWallet'
-import { useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Crown, AtSign, Check, Copy, KeyRound, ShieldAlert, X } from 'lucide-react'
 import NostrAliasCheck from './NostrAliasCheck'
 import AliasRails from './AliasRails'
+import { isEligibleRailsContext, isValidBlinkAddress } from '../lib/aliasRails'
 import BrandMark from './BrandMark'
 import Button from './Button'
 import SheetModal from './SheetModal'
@@ -86,6 +87,9 @@ export default function AliasPanel() {
 
   const [isOpen, setIsOpen] = useState(false)
   const [activeTab, setActiveTab] = useState<AliasTab>('claim')
+  const [railsBusy, setRailsBusy] = useState(false)
+  const [railsGuardNotice, setRailsGuardNotice] = useState(false)
+  const [showBlinkGuide, setShowBlinkGuide] = useState(false)
 
   // Claim drafts stay local. The dashboard only shows independently verified names.
   const [founder, setFounder] = useState(false)
@@ -108,6 +112,7 @@ export default function AliasPanel() {
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const claimTabRef = useRef<HTMLButtonElement | null>(null)
   const keysTabRef = useRef<HTMLButtonElement | null>(null)
+  const railsSectionRef = useRef<HTMLDivElement | null>(null)
   const claimNameInputRef = useRef<HTMLInputElement | null>(null)
   const claimConfirmRef = useRef<HTMLDivElement | null>(null)
   const founderCodeInputRef = useRef<HTMLInputElement | null>(null)
@@ -245,6 +250,7 @@ export default function AliasPanel() {
     setKeysStorageError(false)
     setKeysReadError(false)
     setKeysFeedback('')
+    setShowBlinkGuide(false)
     setCopiedField(null)
   }
 
@@ -300,6 +306,9 @@ export default function AliasPanel() {
   useEffect(() => {
     walletResetRef.current = false
     setWalletResetDetected(false)
+    setRailsBusy(false)
+    setRailsGuardNotice(false)
+    setShowBlinkGuide(false)
     resetClaimFlow()
     setClaimName('')
     pendingInputFocusRef.current = false
@@ -347,6 +356,7 @@ export default function AliasPanel() {
           setKeyErrors({})
           setKeysStorageError(false)
           setKeysFeedback('')
+          setShowBlinkGuide(false)
           setCopiedField(null)
           loadScopedKeys()
         } else {
@@ -399,25 +409,62 @@ export default function AliasPanel() {
     setIsOpen(true)
   }
 
+  const handleRailsBusyChange = useCallback((busy: boolean) => {
+    setRailsBusy(busy)
+    if (!busy) setRailsGuardNotice(false)
+  }, [])
+
+  const scrollToRails = () => {
+    const target = railsSectionRef.current?.querySelector('section')
+    target?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
+    target?.focus({ preventScroll: true })
+  }
+
   const handleClose = () => {
+    if (railsBusy) {
+      setRailsGuardNotice(true)
+      return
+    }
+    setRailsGuardNotice(false)
     cancelInFlightClaim()
     clearFounderCode()
     setIsOpen(false)
+  }
+
+  const switchTab = (nextTab: AliasTab) => {
+    if (nextTab === activeTab) return
+    if (railsBusy) {
+      setRailsGuardNotice(true)
+      return
+    }
+    setRailsGuardNotice(false)
+    setActiveTab(nextTab)
   }
 
   const handleTabKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
       event.preventDefault()
       const nextTab: AliasTab = activeTab === 'claim' ? 'keys' : 'claim'
+      if (railsBusy) {
+        setRailsGuardNotice(true)
+        return
+      }
+      setRailsGuardNotice(false)
       setActiveTab(nextTab)
       if (nextTab === 'claim') claimTabRef.current?.focus()
       else keysTabRef.current?.focus()
     } else if (event.key === 'Home') {
       event.preventDefault()
+      if (railsBusy && activeTab !== 'claim') {
+        setRailsGuardNotice(true)
+        return
+      }
+      setRailsGuardNotice(false)
       setActiveTab('claim')
       claimTabRef.current?.focus()
     } else if (event.key === 'End') {
       event.preventDefault()
+      setRailsGuardNotice(false)
       setActiveTab('keys')
       keysTabRef.current?.focus()
     }
@@ -562,6 +609,7 @@ export default function AliasPanel() {
     })
     setKeysStorageError(false)
     setKeysFeedback('')
+    setShowBlinkGuide(false)
   }
 
   const handleRemoveKeyDraft = (field: LocalPublicKeyField) => {
@@ -608,12 +656,14 @@ export default function AliasPanel() {
     setOffer(lightningDraft(result.keys))
     setSavedKeys(result.keys)
     setDraftKeys(draftFromSaved(result.keys))
+    setShowBlinkGuide(isValidBlinkAddress(result.keys.lightningAddress))
     setKeysFeedback(hasAnySavedKey(result.keys) ? t('alias.keysSavedFeedback') : t('alias.keysClearedFeedback'))
   }
 
   const handleClearSavedKeys = () => {
     setKeysStorageError(false)
     setKeysFeedback('')
+    setShowBlinkGuide(false)
     if (!canPersistKeys) return
     if (!isActiveWalletScopeValid()) {
       markWalletResetStale()
@@ -754,7 +804,7 @@ export default function AliasPanel() {
         </div>
       </section>
 
-      <SheetModal ariaLabel={t('alias.sheetTitle')} isOpen={isOpen} onClose={handleClose}>
+      <SheetModal ariaLabel={t('alias.sheetTitle')} dismissible={!railsBusy} isOpen={isOpen} onClose={handleClose}>
         <div
           className='flex max-h-[calc(82dvh-3.75rem-env(safe-area-inset-bottom,0px))] flex-col gap-3 overflow-y-auto overscroll-contain pr-1 [scrollbar-gutter:stable] [scrollbar-width:thin] [scrollbar-color:var(--border)_transparent]'
           data-vaul-no-drag
@@ -792,7 +842,7 @@ export default function AliasPanel() {
               aria-controls='alias-panel-claim'
               tabIndex={activeTab === 'claim' ? 0 : -1}
               data-testid='alias-tab-claim'
-              onClick={() => setActiveTab('claim')}
+              onClick={() => switchTab('claim')}
               className={
                 activeTab === 'claim'
                   ? 'relative min-h-11 px-2 text-xs font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--brand-focus)]'
@@ -813,7 +863,7 @@ export default function AliasPanel() {
               aria-controls='alias-panel-keys'
               tabIndex={activeTab === 'keys' ? 0 : -1}
               data-testid='alias-tab-keys'
-              onClick={() => setActiveTab('keys')}
+              onClick={() => switchTab('keys')}
               className={
                 activeTab === 'keys'
                   ? 'relative min-h-11 px-2 text-xs font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--brand-focus)]'
@@ -826,6 +876,16 @@ export default function AliasPanel() {
               ) : null}
             </button>
           </div>
+
+          {railsGuardNotice ? (
+            <p
+              role='alert'
+              data-testid='alias-rails-busy-guard'
+              className='rounded-[10px] border border-[var(--brand-red-text)]/35 bg-background px-3 py-2 text-xs leading-snug text-[var(--brand-red-text)]'
+            >
+              {t('alias.railsBusyGuard')}
+            </p>
+          ) : null}
 
           {activeTab === 'claim' ? (
             <div
@@ -1118,16 +1178,20 @@ export default function AliasPanel() {
               className='flex flex-col gap-3'
             >
               <NostrAliasCheck aliases={aliases} />
-              <AliasRails
-                candidates={managementCandidates}
-                wallet={svcWallet}
-                arkAddress={current?.ark}
-                network={network}
-                hasNetworkMismatch={hasNetworkMismatch}
-                isScopeValid={isActiveWalletScopeValid}
-                scopeKey={scopeKey}
-                onPublished={refresh ?? retry}
-              />
+              <div ref={railsSectionRef}>
+                <AliasRails
+                  candidates={managementCandidates}
+                  wallet={svcWallet}
+                  arkAddress={current?.ark}
+                  network={network}
+                  hasNetworkMismatch={hasNetworkMismatch}
+                  isScopeValid={isActiveWalletScopeValid}
+                  scopeKey={scopeKey}
+                  savedLightningAddress={savedKeys.lightningAddress}
+                  onBusyChange={handleRailsBusyChange}
+                  onPublished={refresh ?? retry}
+                />
+              </div>
               <div className='flex flex-col gap-1 rounded-[10px] border border-border bg-background px-3 py-2'>
                 <p className='text-xs leading-snug text-muted-foreground'>{t('alias.keysPrivacyNotice')}</p>
                 <p className='text-xs font-medium leading-snug text-[var(--brand-red-text)]'>
@@ -1185,7 +1249,15 @@ export default function AliasPanel() {
 
               <div className='flex flex-col gap-2.5'>
                 {network === 'bitcoin' && (
-                  <LightningChoice value={offer} onChange={setOffer} disabled={!canPersistKeys} />
+                  <LightningChoice
+                    value={offer}
+                    onChange={(next) => {
+                      setOffer(next)
+                      setKeysFeedback('')
+                      setShowBlinkGuide(false)
+                    }}
+                    disabled={!canPersistKeys}
+                  />
                 )}
                 {KEY_FIELDS.map((field) => {
                   const label = keyFieldLabel(field)
@@ -1279,9 +1351,30 @@ export default function AliasPanel() {
               ) : null}
 
               {keysFeedback ? (
-                <p role='status' aria-live='polite' className='font-mono text-xs text-foreground'>
-                  {keysFeedback}
-                </p>
+                <div
+                  role='status'
+                  aria-live='polite'
+                  data-testid='alias-keys-feedback'
+                  className='flex flex-col gap-2 rounded-[10px] border border-border bg-background px-3 py-2.5 text-xs text-foreground'
+                >
+                  <p className='font-mono'>{keysFeedback}</p>
+                  {showBlinkGuide &&
+                  isEligibleRailsContext(network) &&
+                  !hasNetworkMismatch &&
+                  managementCandidates.length > 0 ? (
+                    <div className='flex flex-col gap-1.5'>
+                      <p className='leading-snug text-muted-foreground'>{t('alias.keysBlinkGuide')}</p>
+                      <button
+                        type='button'
+                        data-testid='alias-go-to-rails'
+                        onClick={scrollToRails}
+                        className='self-start rounded-[8px] border border-border bg-card px-2.5 py-2 text-xs font-semibold text-foreground hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)]'
+                      >
+                        {t('alias.keysGoToRails')}
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
               ) : null}
 
               <div className='flex flex-col gap-1.5'>

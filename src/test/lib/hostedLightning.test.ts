@@ -181,6 +181,7 @@ describe('hostedLightning', () => {
       makeProfile(identity.pk, { methods: [] }),
       makeProfile(identity.pk, {}, { label: 'Other' }),
       makeProfile(identity.pk, {}, { lightning_address: 'bob@daemon.satspath.com' }),
+      makeProfile(identity.pk, {}, { lightning_address: 'alice@blink.sv' }),
       makeProfile(identity.pk, {}, { lnurl: 'lnurl1abc' }),
       makeProfile(identity.pk, {}, { bolt12: 'lno1abc' }),
       makeProfile(identity.pk, {}, { receiver_pubkey: payee.pk }),
@@ -188,6 +189,43 @@ describe('hostedLightning', () => {
       makeProfile(identity.pk, {}, { extra: null }),
     ]) {
       expect(isHostedLightningProfile(bad, ALIAS, NOW)).toBe(false)
+    }
+
+    for (const blinkAddr of ['alice@blink.sv', 'a.b_c+d-e@blink.sv', '_@blink.sv']) {
+      expect(
+        isHostedLightningProfile(
+          makeProfile(identity.pk, {}, { label: 'Blink LNURL v1', lightning_address: blinkAddr }),
+          ALIAS,
+          NOW,
+        ),
+        blinkAddr,
+      ).toBe(true)
+    }
+
+    for (const badBlink of [
+      ALIAS,
+      'alice@example.com',
+      'alice@sub.blink.sv',
+      'alice@blink.sv.evil.com',
+      'alice@BLINK.SV',
+      'Alice@blink.sv',
+      ' alice@blink.sv',
+      'alice@blink.sv ',
+      '@blink.sv',
+      '.@blink.sv',
+      '..@blink.sv',
+      'a@b@blink.sv',
+      'a'.repeat(65) + '@blink.sv',
+      null,
+    ]) {
+      expect(
+        isHostedLightningProfile(
+          makeProfile(identity.pk, {}, { label: 'Blink LNURL v1', lightning_address: badBlink }),
+          ALIAS,
+          NOW,
+        ),
+        String(badBlink),
+      ).toBe(false)
     }
   })
 

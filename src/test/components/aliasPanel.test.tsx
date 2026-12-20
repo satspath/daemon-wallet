@@ -1,7 +1,9 @@
+import { createHash } from 'node:crypto'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import AliasPanel from '../../components/AliasPanel'
 import { getLocalPublicKeysStorageKey, saveLocalPublicKeys } from '../../lib/aliasClaim'
+import { prove } from '../../lib/aliasTransfer'
 import { saveWalletToStorage } from '../../lib/storage'
 import { OperatorContext } from '../../providers/operator'
 import { WalletContext } from '../../providers/wallet'
@@ -32,6 +34,11 @@ const receiveNames = vi.hoisted(() =>
   vi.fn(() => ({ aliases: [] as string[], managementCandidates: [] as string[], pending: false })),
 )
 vi.mock('../../hooks/useReceiveAliases', () => ({ useReceiveAliases: () => receiveNames() }))
+vi.mock('../../lib/aliasTransfer', () => ({ prove: vi.fn() }))
+
+if (!window.PointerEvent) {
+  Object.defineProperty(window, 'PointerEvent', { writable: true, configurable: true, value: MouseEvent })
+}
 const IDENTITY_PUBKEY = lightning.signed.profile.identity_pubkey
 const RECEIVER_PUBKEY = lightning.receiver
 const OPERATOR_PUBKEY = operatorPin
@@ -739,5 +746,112 @@ describe('AliasPanel', () => {
       expect(localStorage.getItem(storageKey)).toBeNull()
       view.unmount()
     }
+  })
+
+  it('distinguishes local save from alias publish, does not auto-publish saved Blink address, and guides to rails', async () => {
+    setLocation('https:', 'daemon.satspath.com')
+    saveWalletToStorage({ pubkey: IDENTITY_PUBKEY, network: 'bitcoin', nextRollover: 0 })
+    const digest = createHash('sha256').update(PILOT_ARK).digest('hex')
+    receiveNames.mockReturnValue({
+      aliases: [],
+      managementCandidates: ['alice@daemon.satspath.com'],
+      pending: false,
+    })
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      jsonResponse({
+        alias: 'alice@daemon.satspath.com',
+        digest,
+        revision: 0,
+        rails: { ark: true, lightning: true, onchain: true },
+        pending: false,
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    renderPanel()
+    fireEvent.click(screen.getByTestId('alias-open-keys'))
+
+    await waitFor(() => expect(screen.getByTestId('alias-rail-ark')).not.toHaveAttribute('aria-disabled', 'true'))
+    expect(screen.getByTestId('alias-rails-select')).toHaveValue('alice@daemon.satspath.com')
+    expect(screen.getByTestId('alias-rails-save')).toHaveTextContent('Publish alias changes')
+    expect(screen.getByTestId('alias-save-keys')).toHaveTextContent('Save on this device only')
+
+    // Unsaved Blink address typed in local keys form must NOT appear as a proposal in AliasRails.
+    fireEvent.click(screen.getByTestId('optional-lightning'))
+    fireEvent.click(screen.getByTestId('lightning-address'))
+    fireEvent.change(screen.getByLabelText('Lightning address'), { target: { value: 'alice@blink.sv' } })
+    expect(screen.queryByTestId('alias-rails-ln-external')).toBeNull()
+
+    const callsBeforeSave = fetchMock.mock.calls.length
+    fireEvent.click(screen.getByTestId('alias-save-keys'))
+
+    // Local save must NOT publish or issue any POST request.
+    expect(fetchMock).toHaveBeenCalledTimes(callsBeforeSave)
+    expect(screen.getByTestId('alias-keys-feedback')).toHaveTextContent('does not publish or change your public alias')
+    expect(await screen.findByTestId('alias-rails-ln-external')).toBeInTheDocument()
+    expect(screen.getByTestId('alias-rails-ln-keep')).toBeChecked()
+
+    // Reachable guide button focuses the rails section.
+    const goToRails = screen.getByTestId('alias-go-to-rails')
+    fireEvent.click(goToRails)
+    expect(screen.getByTestId('alias-rails-section')).toHaveFocus()
+  })
+
+  it('guards sheet close and tab switch while alias publication is signing/posting and releases on completion', async () => {
+    setLocation('https:', 'daemon.satspath.com')
+    saveWalletToStorage({ pubkey: IDENTITY_PUBKEY, network: 'bitcoin', nextRollover: 0 })
+    const digest = createHash('sha256').update(PILOT_ARK).digest('hex')
+    receiveNames.mockReturnValue({
+      aliases: [],
+      managementCandidates: ['alice@daemon.satspath.com'],
+      pending: false,
+    })
+
+    const signDeferred = Promise.withResolvers<{
+      type: string
+      params: Record<string, string>
+      signature: string
+    }>()
+    vi.mocked(prove).mockImplementationOnce(() => signDeferred.promise)
+
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      jsonResponse({
+        alias: 'alice@daemon.satspath.com',
+        digest,
+        revision: 1,
+        rails: { ark: true, lightning: true, onchain: true },
+        pending: false,
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    renderPanel()
+    fireEvent.click(screen.getByTestId('alias-open-keys'))
+    await waitFor(() => expect(screen.getByTestId('alias-rail-ark')).not.toHaveAttribute('aria-disabled', 'true'))
+
+    fireEvent.click(screen.getByTestId('alias-rail-ark'))
+    fireEvent.click(screen.getByTestId('alias-rails-save'))
+    await waitFor(() => expect(screen.getByTestId('alias-rails-signing')).toBeInTheDocument())
+
+    // Attempt to close sheet and switch tabs while signing -> both blocked with visible alert.
+    fireEvent.click(screen.getByTestId('alias-close-sheet'))
+    expect(screen.getByTestId('sheet-modal')).toBeInTheDocument()
+    expect(screen.getByTestId('alias-rails-busy-guard')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByTestId('alias-tab-claim'))
+    expect(screen.getByTestId('alias-tab-keys')).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByTestId('alias-rails-busy-guard')).toBeInTheDocument()
+
+    // Reject signing -> guard releases cleanly so user can switch tabs and close.
+    await act(async () => {
+      signDeferred.reject(new Error('rejected'))
+      await signDeferred.promise.catch(() => {})
+    })
+    await waitFor(() => expect(screen.queryByTestId('alias-rails-busy-guard')).toBeNull())
+
+    fireEvent.click(screen.getByTestId('alias-tab-claim'))
+    expect(screen.getByTestId('alias-tab-claim')).toHaveAttribute('aria-selected', 'true')
+    fireEvent.click(screen.getByTestId('alias-close-sheet'))
+    expect(screen.queryByTestId('sheet-modal')).toBeNull()
   })
 })
