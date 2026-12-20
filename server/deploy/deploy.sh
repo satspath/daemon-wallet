@@ -14,11 +14,16 @@ target=(ssh -F /dev/null -T -i "$tmp/key" -o IdentitiesOnly=yes -o BatchMode=yes
         -o ServerAliveInterval=15 "wallet-deploy@$WALLET_VPS_HOST")
 "${target[@]}" "deploy $GITHUB_SHA" < wallet.tar.gz
 for attempt in {1..6}; do
-    if node server/deploy/verify.mjs "$GITHUB_SHA"; then
-        exit 0
+    if "${target[@]}" "verify $GITHUB_SHA" < /dev/null; then
+        if node server/deploy/verify.mjs "$GITHUB_SHA"; then
+            exit 0
+        elif [[ $? -eq 78 ]]; then
+            echo '::warning::Verified the active release and mainnet bridge on the VPS. The runner received a Cloudflare browser challenge.'
+            exit 0
+        fi
     fi
     sleep 5
 done
-echo 'Public health check failed, restoring the previous release.' >&2
+echo 'Health check failed, restoring the previous release.' >&2
 "${target[@]}" "rollback $GITHUB_SHA" < /dev/null
 exit 1

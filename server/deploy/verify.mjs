@@ -9,6 +9,10 @@ async function get(path, expectedStatus = 200) {
     cache: 'no-store',
     signal: AbortSignal.timeout(15000),
   })
+  if (response.status === 403 && response.headers.get('cf-mitigated') === 'challenge') {
+    console.warn('Cloudflare requires a browser for the public check')
+    process.exit(78)
+  }
   assert.equal(response.status, expectedStatus, path)
   return response
 }

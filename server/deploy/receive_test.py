@@ -2,6 +2,7 @@ import io
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from receive import apply
@@ -55,6 +56,24 @@ class ReleaseTests(unittest.TestCase):
             apply(self.root, "rollback " + self.first, None, None)
         apply(self.root, "rollback " + self.second, None, None)
         self.assertEqual(self.current.resolve().name, self.first)
+
+    @patch("receive.subprocess.run")
+    @patch("receive.http.client.HTTPConnection")
+    def test_verify_live_revision_and_bridge(self, http, services):
+        response = http.return_value.getresponse.return_value
+        response.status = 200
+        response.read.return_value = b'{"ok":true,"network":"mainnet"}'
+        apply(self.root, "verify " + self.first, None, None)
+        self.assertEqual(services.call_count, 2)
+        http.return_value.request.assert_called_once_with("GET", "/api/satspath/health")
+        with self.assertRaises(ValueError):
+            apply(self.root, "verify " + self.second, None, None)
+        response.read.return_value = b'{"ok":true,"network":"regtest"}'
+        with self.assertRaisesRegex(ValueError, "wrong network"):
+            apply(self.root, "verify " + self.first, None, None)
+        (self.current / "assets/index-test.js").write_text("bad")
+        with self.assertRaisesRegex(ValueError, "digest mismatch"):
+            apply(self.root, "verify " + self.first, None, None)
 
     def test_untrusted_inputs_never_replace_live_files(self):
         for bad in ({"../bad": b"x"}, {"assets/link.js": None}, {".env": b"x"},

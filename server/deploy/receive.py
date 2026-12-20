@@ -9,6 +9,8 @@ from pathlib import Path
 import re
 import shutil
 import sys
+import subprocess
+import http.client
 import tarfile
 import tempfile
 
@@ -66,14 +68,39 @@ def point(root, link, target):
     pending.replace(root / link)
 
 
+def verify(root, revision):
+    current = (root / "current").resolve()
+    require(current == root / "releases" / revision, "unexpected active revision")
+    manifest = json.loads((current / "release.json").read_bytes())
+    entry = manifest["entry"]
+    require(manifest["commit"] == revision and re.fullmatch(r"assets/index-[\w-]+\.js", entry),
+            "unexpected manifest")
+    require(f'"/{entry}"' in (current / "index.html").read_text(), "entry mismatch")
+    require(hashlib.sha256((current / entry).read_bytes()).hexdigest() == manifest["sha256"], "digest mismatch")
+    for service in ("caddy", "satspath-bridge"):
+        subprocess.run(["/usr/bin/systemctl", "is-active", "--quiet", service], check=True, timeout=5)
+    conn = http.client.HTTPConnection("127.0.0.1", 9738, timeout=5)
+    try:
+        conn.request("GET", "/api/satspath/health")
+        response = conn.getresponse()
+        require(response.status == 200, "bridge unavailable")
+        data = json.loads(response.read(1024))
+        require(data.get("ok") is True and data.get("network") == "mainnet", "wrong network")
+    finally:
+        conn.close()
+    print("Verified active wallet, Caddy and mainnet bridge", revision)
+
+
 def apply(root, command, stream, headers):
-    match = re.fullmatch(r"(deploy|rollback) ([0-9a-f]{40})", command)
-    require(match, "expected deploy or rollback and a Git revision")
+    match = re.fullmatch(r"(deploy|rollback|verify) ([0-9a-f]{40})", command)
+    require(match, "expected deploy, verify or rollback and a Git revision")
     action, revision = match.groups()
     releases = root / "releases"
     current, previous = root / "current", root / "previous"
     with (root / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        if action == "verify":
+            return verify(root, revision)
         if action == "rollback":
             require(current.resolve().name == revision and previous.is_dir(), "no matching release to roll back")
             point(root, "current", previous.readlink())
