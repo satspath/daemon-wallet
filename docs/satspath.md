@@ -136,8 +136,8 @@ When WebKit refuses to instantiate the compiled SDK in the page, the production 
 
 ### BOLT 12 offers
 
-On mainnet, choose Lightning address or BOLT 12 in Public keys and in the claim review flow. Saved choices belong to the local wallet. A claim adds the external offer to the signed Nostr Lightning method. The verified Arkade LNURL remains necessary for the Lightning address and ownership checks. A public offer does not prove control of the node. Review the full value before claiming. Use Link wallet with your current alias and the same destinations to sign a replacement or remove the offer. Changing local preferences alone does not edit a published alias.
+On mainnet, expand Lightning from another wallet (optional) under Public keys, when claiming an alias, or in Link another wallet. The default is the Lightning address. Saved choices belong to the local wallet. A claim adds the external offer to the signed Nostr Lightning method. The verified Arkade LNURL remains necessary for the Lightning address and ownership checks. A public offer does not prove control of the node. Review the full value before claiming. Use Link wallet with your current alias and the same destinations to sign a replacement or remove the offer. Changing local preferences alone does not edit a published alias.
 
-Receive shows an external QR for reusable mainnet offers with no amount, quantity limit or expiry. Offers over 2200 characters are copy-only. Send opens a compatible wallet via a lightning URI after user action. That wallet confirms and pays. Daemon never converts an offer to a BOLT 11 invoice, debits its balance or records a successful payment for this handoff.
+Only reusable mainnet offers without an amount, quantity limit or expiry are accepted for the alias. The ordinary Send and Receive screens do not handle external offers.
 
 For the managed edge worker apply server/aliases/bolt12.patch after worker.patch, copy server/aliases/transfer.mjs and run `node scripts/build-offer-validator.mjs PATH_TO_EDGE` from the repository root. Run `node --test *.test.mjs` in the staged edge directory before deployment. Both environments use the same offer validator.

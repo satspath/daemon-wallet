@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import { bech32 } from '@scure/base'
-import Bolt12Panel from '../../components/Bolt12Panel'
+import LightningChoice from '../../components/LightningChoice'
 import { mainnetOffer } from '../../lib/bolt12'
 import { readLocalPublicKeys, saveLocalPublicKeys } from '../../lib/aliasClaim'
 
@@ -33,11 +33,16 @@ it('saves the choice per wallet and clears it on selection of Lightning address'
   expect(saveLocalPublicKeys(scope, {}).ok).toBe(true)
   expect(readLocalPublicKeys(scope)).toMatchObject({ keys: {} })
 })
-it('only offers an external handoff after successful validation', () => {
-  render(<Bolt12Panel onClose={vi.fn()} />)
-  const input = screen.getByRole('textbox')
-  fireEvent.change(input, { target: { value: 'lno1bad' } })
-  expect(screen.queryByRole('link')).toBeNull()
-  fireEvent.change(input, { target: { value: offer } })
-  expect(screen.getByRole('link')).toHaveAttribute('href', 'lightning:' + offer)
+it('keeps external Lightning optional and lets the user return to their Lightning address', () => {
+  const onChange = vi.fn()
+  const { rerender } = render(<LightningChoice onChange={onChange} />)
+  const summary = screen.getByTestId('optional-lightning')
+  expect(summary.parentElement).not.toHaveAttribute('open')
+  fireEvent.click(summary)
+  fireEvent.click(screen.getByRole('button', { name: 'BOLT 12' }))
+  expect(onChange).toHaveBeenCalledWith('')
+  rerender(<LightningChoice value={offer} onChange={onChange} />)
+  expect(screen.getByRole('textbox')).toHaveValue(offer)
+  fireEvent.click(screen.getByRole('button', { name: /Lightning address/i }))
+  expect(onChange).toHaveBeenLastCalledWith(undefined)
 })

@@ -157,13 +157,10 @@ export const translations = {
         'Enter a valid compressed Lightning receiver public key (66 hex chars, 02/03). Never enter a private key.',
       keysInvalidOperator:
         'Enter a valid compressed Arkade operator public key (66 hex chars, 02/03). Never enter a private key.',
+      optionalLightning: 'Lightning from another wallet (optional)',
       offerHint:
         'Use a reusable mainnet offer without an amount or expiry. Claiming publishes it on Nostr. Payments go to the wallet that issued it. Your Lightning address remains available.',
       offerInvalid: 'Invalid or unsupported BOLT 12 offer.',
-      offerReceive: 'The wallet that issued this offer receives the funds. Check payments there.',
-      offerSend: 'A compatible wallet pays from its own balance. Check the recipient and amount there.',
-      offerCopyError: 'Select and copy the offer manually.',
-      offerExternal: 'Open in another wallet',
       keysLightningLabel: 'Lightning receiver public key (optional)',
       keysLocalBadge: 'Local only · not registered',
       keysNetworkMismatch: 'Connected operator network does not match this wallet. Saving is paused.',
@@ -1425,13 +1422,10 @@ export const translations = {
         'Ingresá una clave pública de receptor Lightning comprimida válida (66 hex, 02/03). Nunca ingreses una clave privada.',
       keysInvalidOperator:
         'Ingresá una clave pública de operador Arkade comprimida válida (66 hex, 02/03). Nunca ingreses una clave privada.',
+      optionalLightning: 'Lightning de otra wallet (opcional)',
       offerHint:
         'Usá una oferta reutilizable de mainnet sin monto ni vencimiento. Al reclamar se publica en Nostr. Cobra la wallet que la emitió. Tu dirección Lightning sigue disponible.',
       offerInvalid: 'Oferta BOLT 12 inválida o incompatible.',
-      offerReceive: 'Cobra la wallet que emitió la oferta. Verificá el pago ahí.',
-      offerSend: 'Se paga con el saldo de otra wallet compatible. Revisá el destino y el importe ahí.',
-      offerCopyError: 'Seleccioná y copiá la oferta manualmente.',
-      offerExternal: 'Abrir en otra wallet',
       keysLightningLabel: 'Clave pública del receptor Lightning (opcional)',
       keysLocalBadge: 'Solo local · no registrado',
       keysNetworkMismatch: 'La red del operador conectado no coincide con esta wallet. El guardado está en pausa.',
@@ -2708,13 +2702,10 @@ export const translations = {
         'Informe uma chave pública de receptor Lightning comprimida válida (66 hex, 02/03). Nunca insira uma chave privada.',
       keysInvalidOperator:
         'Informe uma chave pública de operador Arkade comprimida válida (66 hex, 02/03). Nunca insira uma chave privada.',
+      optionalLightning: 'Lightning de outra carteira (opcional)',
       offerHint:
         'Use uma oferta reutilizável de mainnet sem valor nem vencimento. Ao registrar, ela será publicada no Nostr. A carteira que a emitiu recebe os pagamentos. Seu endereço Lightning continua disponível.',
       offerInvalid: 'Oferta BOLT 12 inválida ou incompatível.',
-      offerReceive: 'A carteira que emitiu a oferta recebe os fundos. Confira o pagamento nela.',
-      offerSend: 'Outra carteira compatível usa seu próprio saldo. Confira o destinatário e o valor nela.',
-      offerCopyError: 'Selecione e copie a oferta manualmente.',
-      offerExternal: 'Abrir em outra carteira',
       keysLightningLabel: 'Chave pública do receptor Lightning (opcional)',
       keysLocalBadge: 'Apenas local · não registrado',
       keysNetworkMismatch: 'A rede do operador conectado não coincide com esta carteira. O salvamento está pausado.',
