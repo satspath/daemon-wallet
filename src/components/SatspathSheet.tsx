@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { IWallet, PaymentRouter, RouteQuote } from '@arkade-os/sdk'
 import { ShieldCheck } from 'lucide-react'
 import Button from './Button'
+import BrandMark from './BrandMark'
 import ErrorMessage from './Error'
 import FlexCol from './FlexCol'
 import InputContainer from './InputContainer'
@@ -40,6 +41,7 @@ interface SatspathSheetProps {
   autoReady?: boolean
   wallet: IWallet
   getRouter: () => Promise<PaymentRouter>
+  maxExitSats?: () => Promise<number>
   availableBalance: number
   ownArkAddress?: string
   /** Test seam for injecting an adapter loader without touching production dynamic imports. */
@@ -73,6 +75,7 @@ export default function SatspathSheet({
   autoReady = true,
   wallet,
   getRouter,
+  maxExitSats,
   availableBalance,
   ownArkAddress,
   loadAdapter,
@@ -367,7 +370,7 @@ export default function SatspathSheet({
         getRouter: () => getRouterRef.current(),
         isCurrent,
         loadAdapter,
-        ...(snapshot.sendMax ? { sendMax: true } : {}),
+        ...(snapshot.sendMax ? { sendMax: true, maxExitSats } : {}),
       })
     } catch {
       if (!isCurrent()) return
@@ -441,20 +444,18 @@ export default function SatspathSheet({
     <SheetModal ariaLabel={t('satspath.sheetTitle')} isOpen={isOpen} onClose={onClose}>
       <div className='sp-sheet' data-vaul-no-drag>
         <div className='sp-sheet-header'>
-          <div className='sp-sheet-title-row'>
-            <span className='sp-signal-dot' aria-hidden='true' />
-            <h2 id='satspath-sheet-title' className='sp-sheet-title'>
+          <div className='sp-sheet-title-row flex-wrap max-[370px]:!gap-1'>
+            <BrandMark size={28} />
+            <h2 id='satspath-sheet-title' className='sp-sheet-title max-[370px]:!text-base'>
               {t('satspath.sheetTitle')}
             </h2>
+            <span className='ml-auto inline-flex items-center gap-1.5 max-[370px]:!px-1.5 rounded-full border border-[var(--sp-rule-strong)] px-2.5 py-1 font-mono text-xs'>
+              <span className='sp-signal-dot' aria-hidden='true' />
+              <span className='sr-only'>{t('satspath.networkLabel')}</span>
+              <span data-testid='satspath-network'>{formatSatspathNetwork(walletNetwork)}</span>
+            </span>
           </div>
           <p className='sp-sheet-subtitle'>{t('satspath.privacyHint')}</p>
-        </div>
-
-        <div className='sp-network-strip'>
-          <span className='sp-eyebrow'>{t('satspath.networkLabel')}</span>
-          <span className='sp-mono-data text-xs font-medium text-foreground' data-testid='satspath-network'>
-            {formatSatspathNetwork(walletNetwork)}
-          </span>
         </div>
 
         {unavailable ? (
@@ -462,21 +463,6 @@ export default function SatspathSheet({
             <ErrorMessage error text={unavailable} />
           </div>
         ) : null}
-
-        {lightningEligible ? (
-          <div
-            id='satspath-method-desc'
-            role='note'
-            data-testid='satspath-lightning-notice'
-            className='rounded-[var(--sp-radius-control)] border border-[var(--sp-rule-strong)] bg-[var(--sp-surface)] px-3 py-2 text-xs leading-relaxed text-foreground'
-          >
-            {t(sendMax ? 'satspath.maxLightningNotice' : 'satspath.autoLightningNotice')}
-          </div>
-        ) : (
-          <p id='satspath-method-desc' className='text-xs leading-relaxed text-[var(--sp-muted)]'>
-            {t('satspath.autoNoLightningNotice')}
-          </p>
-        )}
 
         <InputContainer label={t('satspath.aliasLabel')}>
           <input
@@ -509,7 +495,7 @@ export default function SatspathSheet({
             aria-label={t(sendMax ? 'satspath.maxBudgetLabel' : 'satspath.amountLabel')}
             aria-describedby={sendMax ? 'satspath-max-desc' : undefined}
             placeholder='21000'
-            className='input min-w-0 flex-1 font-mono tabular-nums'
+            className='input min-w-0 flex-1 font-mono text-xl! font-semibold! tabular-nums'
             value={amountText}
             onChange={(e) => handleAmountChange(e.target.value)}
             disabled={loading}
@@ -521,7 +507,7 @@ export default function SatspathSheet({
             aria-describedby={sendMax ? 'satspath-max-desc' : undefined}
             disabled={maxDisabled}
             onClick={handleToggleMax}
-            className='inline-flex min-h-9 shrink-0 items-center justify-center rounded-[var(--sp-radius-chip)] border border-[var(--sp-rule-strong)] bg-[var(--sp-surface-raised)] px-3 font-mono text-xs font-semibold uppercase tracking-[0.06em] text-foreground transition-colors hover:bg-[var(--sp-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] disabled:cursor-not-allowed disabled:opacity-45 aria-pressed:border-[var(--sp-signal-border)] aria-pressed:bg-[var(--sp-signal-soft)] aria-pressed:text-[var(--sp-signal-text)]'
+            className='inline-flex min-h-11 min-w-16 shrink-0 items-center justify-center rounded-[var(--sp-radius-chip)] border border-[var(--sp-rule-strong)] bg-[var(--sp-surface-raised)] px-3 font-mono text-xs font-semibold uppercase tracking-[0.06em] text-foreground motion-safe:transition-colors hover:bg-[var(--sp-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] disabled:cursor-not-allowed disabled:opacity-45 aria-pressed:border-foreground aria-pressed:bg-foreground aria-pressed:text-background'
           >
             {t('satspath.maxButton')}
           </button>
@@ -532,11 +518,31 @@ export default function SatspathSheet({
             id='satspath-max-desc'
             role='note'
             data-testid='satspath-max-notice'
-            className='text-xs leading-relaxed text-[var(--sp-muted)]'
+            className='-mt-2 text-sm leading-snug text-foreground'
+            aria-live='polite'
           >
             {t('satspath.maxFeeDeductedNotice', { balance: prettyNumber(availableBalance, 0) })}
           </p>
+        ) : hasValidMaxBalance ? (
+          <p className='-mt-2 text-right font-mono text-xs text-[var(--sp-muted)]' data-testid='satspath-available'>
+            {t('send.available', { amount: prettyNumber(availableBalance, 0) + ' sats' })}
+          </p>
         ) : null}
+
+        {lightningEligible ? (
+          <div
+            id='satspath-method-desc'
+            role='note'
+            data-testid='satspath-lightning-notice'
+            className='rounded-[var(--sp-radius-control)] border border-[var(--sp-rule-strong)] bg-[var(--sp-surface)] px-3 py-2 text-xs leading-relaxed text-foreground'
+          >
+            {t(sendMax ? 'satspath.maxLightningNotice' : 'satspath.autoLightningNotice')}
+          </div>
+        ) : (
+          <p id='satspath-method-desc' className='text-xs leading-relaxed text-[var(--sp-muted)]'>
+            {t('satspath.autoNoLightningNotice')}
+          </p>
+        )}
 
         {error ? (
           <div role='alert'>

@@ -42,9 +42,11 @@ vi.mock('@arkade-os/sdk', async (importOriginal) => {
 })
 
 import { selectSatspathRoute, type SatspathAutoInput } from '../../lib/satspathAuto'
+import { maxCollaborativeExit } from '../../lib/operator'
 import { decodeInvoice } from '../../lib/bolt11'
 import { SATSPATH_MAX_SATS, type SatspathAdapterLike } from '../../lib/satspath'
 import {
+  createSendRouter,
   ASSET_RAIL,
   LIGHTNING_RAIL,
   ONCHAIN_SWAP_RAIL,
@@ -1926,6 +1928,41 @@ describe('selectSatspathRoute', () => {
         [expect.objectContaining({ rail: 'onchain', alias: HOSTED_BTC_ALIAS, amountSats: 1611 })],
       ])
       expect(discoverProfileMock).toHaveBeenCalledTimes(1)
+    })
+
+    it('re-resolves the net regtest amount when the real exit planner refuses balance plus fees', async () => {
+      const { loadAdapter, prepare } = makeAdapterLoader(async (req) => ({
+        ...signetOnchainHandoff(),
+        network: 'regtest',
+        amount_sats: req.amountSats,
+        payment_uri: `bitcoin:${REGTEST_ADDR}?amount=${(req.amountSats / 1e8).toFixed(8)}`,
+      }))
+      const wallet = {
+        ...makeWallet().wallet,
+        getSpendableVtxos: vi.fn().mockResolvedValue([{ value: BALANCE, createdAt: new Date() }]),
+      }
+      const intentFee = () => ({ offchainInput: '11.0' })
+      const outputFee = () => 100
+      const maxExitSats = vi.fn(async () => (await maxCollaborativeExit(wallet, intentFee(), 330)) - outputFee())
+      const router = createSendRouter({ wallet, intentFee, outputFee, dust: () => 330, satspathExact: true })
+      const input = baseInput({
+        wallet,
+        loadAdapter,
+        walletNetwork: 'regtest',
+        offchainAllowed: false,
+        amountSatsText: String(BALANCE),
+        availableBalance: BALANCE,
+        maxExitSats,
+        getRouter: async () => router,
+      })
+      expect(await selectSatspathRoute(input)).toMatchObject({ ok: false })
+      expect(maxExitSats).not.toHaveBeenCalled()
+      prepare.mockClear()
+      expect(await selectSatspathRoute({ ...input, sendMax: true })).toMatchObject({
+        ok: true,
+        verification: { amountSats: 1500, autoFeeSats: 111, autoOnchainRailId: WALLET_EXIT_RAIL },
+      })
+      expect(prepare.mock.calls.map(([req]) => req.amountSats)).toEqual([BALANCE, 1500])
     })
 
     it('supports on-chain swap/exit max selection picking cheapest valid option', async () => {

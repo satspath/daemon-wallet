@@ -38,6 +38,7 @@ export interface SatspathAutoInput {
   offchainAllowed: boolean
   requestInvoice: boolean
   sendMax?: boolean
+  maxExitSats?: () => Promise<number>
   availableBalance: number
   ownArkAddress?: string
   wallet: IWallet
@@ -609,10 +610,15 @@ const selectSatspathRouteOnce = async (
       ),
     )
   }
+  let onchainResolved = false
   if (onchainOk) {
     tasks.push(
       runRail(
-        () => resolveOnchain(input, alias, amountSatsText, getProfile),
+        async () => {
+          const result = await resolveOnchain(input, alias, amountSatsText, getProfile)
+          onchainResolved = result.ok
+          return result
+        },
         getSharedRouter,
         ONCHAIN_RAILS,
         (v) => ({ raw: v.address, amount: v.amountSats }),
@@ -628,6 +634,27 @@ const selectSatspathRouteOnce = async (
   for (const outcome of outcomes) {
     if (outcome.ok) candidates.push(outcome.candidate)
     else failureCodes.push(outcome.code)
+  }
+  // The wallet exit planner refuses a gross quote when the balance cannot also pay
+  // the fees. Its capacity is only a retry hint. Re-resolve and quote the exact payout.
+  if (
+    input.sendMax &&
+    input.maxExitSats &&
+    onchainResolved &&
+    amountSats === input.availableBalance &&
+    !candidates.some((c) => c.feeMsat === 0 || c.subRailId === WALLET_EXIT_RAIL)
+  ) {
+    const capacity = await runBounded(input.isCurrent, input.maxExitSats)
+    if (!input.isCurrent()) return { ok: false, code: 'resolution_failed' }
+    if (
+      capacity.ok &&
+      Number.isSafeInteger(capacity.value) &&
+      capacity.value > 0 &&
+      capacity.value < amountSats &&
+      candidates.every((c) => c.feeMsat > (amountSats - capacity.value) * 1000)
+    ) {
+      return { retryAmount: capacity.value }
+    }
   }
   if (candidates.length === 0) return { ok: false, code: pickError(failureCodes) }
 

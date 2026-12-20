@@ -2320,6 +2320,7 @@ describe('SatspathSheet Max budget mode', () => {
     expect(maxBtn).toHaveTextContent('Max')
     expect(maxBtn).toHaveAttribute('aria-pressed', 'false')
     expect(maxBtn).toBeEnabled()
+    expect(getSheet().getByTestId('satspath-available')).toHaveTextContent(/1,611 sats/)
     expect(getSheet().queryByTestId('satspath-max-notice')).not.toBeInTheDocument()
 
     fireEvent.click(maxBtn)

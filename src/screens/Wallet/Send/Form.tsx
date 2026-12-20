@@ -39,7 +39,7 @@ import Scanner from '../../../components/Scanner'
 import LoadingLogo from '../../../components/LoadingLogo'
 import { consoleError } from '../../../lib/logs'
 import { Addresses, AssetOption, Themes, Unit } from '../../../lib/types'
-import { operatorErrorText, getReceivingAddresses } from '../../../lib/operator'
+import { operatorErrorText, getReceivingAddresses, maxCollaborativeExit } from '../../../lib/operator'
 import { isMobileBrowser } from '../../../lib/browser'
 import { ConfigContext } from '../../../providers/config'
 import { FiatContext } from '../../../providers/fiat'
@@ -1975,6 +1975,9 @@ export default function SendForm() {
           autoReady={Boolean(receivingAddresses)}
           initialAmountSats={scannedQr ? scannedQr.sats : sendInfo.satoshis}
           wallet={svcWallet}
+          maxExitSats={async () =>
+            (await maxCollaborativeExit(svcWallet, intentFee(), Number(operatorInfo.dust))) - calcOnchainOutputFee()
+          }
           getRouter={() => sendRouter({ outputFee: calcOnchainOutputFee, intentFee, satspathExact: true })}
           availableBalance={availableBalance}
           ownArkAddress={receivingAddresses?.offchainAddr}

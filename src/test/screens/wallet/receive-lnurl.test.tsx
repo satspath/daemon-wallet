@@ -427,13 +427,14 @@ describe('Receive screen, rail composition', () => {
       name
         ? {
             key: name,
+            author: 'b'.repeat(64),
             state: {
               alias: name,
               digest: 'a'.repeat(64),
               revision: 1,
               pending: false,
               rails: { ark: false, lightning: true, onchain: false },
-              lightningAddress: 'receiver@blink.sv',
+              lightningAddress: name.startsWith('other@') ? 'receiver@blink.sv' : undefined,
             },
           }
         : undefined,
@@ -456,6 +457,7 @@ describe('Receive screen, rail composition', () => {
     try {
       serve({ modes: ['self'], addresses: [namedAddress('alice')] })
       renderReceive()
+      fireEvent.click(await screen.findByRole('button', { name: 'Verify and show QR' }))
       const field = await screen.findByTestId('receive-lightning-address')
       expect(field).toHaveTextContent('SatsPath alias')
       expect(qrValues.at(-1)).toBe('satspath:' + alias)
@@ -492,6 +494,8 @@ describe('Receive screen, rail composition', () => {
       expectSatspathMark(screen.getByTestId('satspath-qr-image'))
       expect(qrValues.at(-1)).toBe('satspath:' + alias)
       fireEvent.click(sheet.getByRole('button', { name: 'other@daemon.satspath.com' }))
+      expect(screen.queryByTestId('satspath-qr-image')).toBeNull()
+      fireEvent.click(sheet.getByRole('button', { name: 'Verify and show QR' }))
       expect(qrValues.at(-1)).toBe('satspath:other@daemon.satspath.com')
       const amount = screen.getByTestId('satspath-qr-amount')
       fireEvent.change(amount, { target: { value: '1200' } })

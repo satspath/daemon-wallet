@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from '../providers/language'
 import { canonicalizeSatspathAlias } from '../lib/satspathHistory'
-import { initSatsPathWasm, isolatedVerification } from '../lib/satspathWasm'
+import { verifyNostrAlias } from '../lib/nostrAlias'
 import Button from './Button'
 
 /** A user-initiated directory lookup. The result never enters the send or key stores. */
@@ -30,33 +30,7 @@ export default function NostrAliasCheck({ aliases = [] }: { aliases?: readonly s
     setBusy(true)
     setResult(undefined)
     try {
-      const [sdk, { resolveNostrAlias }, { verifyEvent }, { nostrRelayUrls, sharedNostrPool }] = await Promise.all([
-        import('@satspath/wasm/signed-profile'),
-        import('@satspath/wasm/wallet'),
-        import('nostr-tools/pure'),
-        import('../lib/nostr'),
-      ])
-      const isolated = await initSatsPathWasm(sdk).then(
-        () => false,
-        (error) => {
-          if (error instanceof WebAssembly.CompileError) return true
-          throw error
-        },
-      )
-      const verified = await resolveNostrAlias({
-        alias,
-        identityPin: pin || undefined,
-        signal: current.signal,
-        fetchImpl: fetch,
-        verifyEvent,
-        verifySignedProfile: isolated
-          ? async (content) => (await isolatedVerification('profile', content)) === true
-          : sdk.verify_signed_profile,
-        readEvents: (filter) =>
-          current.signal.aborted
-            ? Promise.resolve([])
-            : sharedNostrPool().querySync([...nostrRelayUrls], filter, { maxWait: 5000 }),
-      })
+      const verified = await verifyNostrAlias(alias, current.signal, pin)
       if (!current.signal.aborted) setResult(verified.pubkey)
     } catch {
       if (!current.signal.aborted) setResult('')

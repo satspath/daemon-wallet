@@ -1,33 +1,66 @@
 import { useEffect, useState } from 'react'
+import type { IWallet } from '@arkade-os/sdk'
+import { hex } from '@scure/base'
 import { fetchAliasRails, hasActiveRail, sha256Hex, type AliasRailsState } from '../lib/aliasRails'
+import { verifyAliasQrProfile } from '../lib/aliasQr'
+import { validateCompressedPubkey } from '../lib/aliasClaim'
 
-// An owner-directory match alone must never promote an alias to a payment destination.
-export function useAliasQr(alias: string | undefined, address: string | undefined, network: string | undefined) {
-  const [result, setResult] = useState<{ key: string; state?: AliasRailsState }>()
-  const key = JSON.stringify([alias, address, network])
+type QrWallet = Pick<IWallet, 'identity' | 'getAddress' | 'getBoardingAddress'>
+type QrResult = { key: string; wallet?: QrWallet; state?: AliasRailsState; author?: string }
+
+// The per-alias author and the active wallet's spending key are different identities.
+export function useAliasQr(
+  alias: string | undefined,
+  address: string | undefined,
+  network: string | undefined,
+  wallet: QrWallet | undefined,
+  walletPubkey: string | undefined,
+  boardingAddress: string | undefined,
+  attempt = 0,
+) {
+  const [result, setResult] = useState<QrResult>()
+  const key = JSON.stringify([alias, address, network, walletPubkey, boardingAddress, attempt])
   useEffect(() => {
     setResult(undefined)
-    if (!alias || !address) return
+    if (!alias || !address || !wallet || !boardingAddress || network !== 'bitcoin') return
     let active: AbortController | undefined
+    let expiry: number
     const check = async () => {
       active?.abort()
+      window.clearTimeout(expiry)
       setResult(undefined)
       if (document.hidden) return
       const controller = new AbortController()
       active = controller
       const signal = controller.signal
+      const timeout = window.setTimeout(() => {
+        if (signal.aborted) return
+        controller.abort()
+        setResult({ key, wallet })
+      }, 15000)
       try {
+        const pubkey = validateCompressedPubkey(walletPubkey)
+        if (!pubkey.ok || hex.encode(await wallet.identity.compressedPublicKey()) !== pubkey.value) throw new Error()
         const res = await fetchAliasRails(alias, { network, signal })
         if (
           !res.ok ||
+          res.state.alias !== alias ||
           res.state.pending ||
           !hasActiveRail(res.state.rails) ||
           res.state.digest !== (await sha256Hex(address))
         )
           throw new Error()
-        if (!signal.aborted) setResult({ key, state: res.state })
+        const { author, expiresAt } = await verifyAliasQrProfile(res.state, address, boardingAddress, signal)
+        const [ark, btc] = await Promise.all([wallet.getAddress(), wallet.getBoardingAddress()])
+        if (signal.aborted) return
+        const ttl = expiresAt * 1000 - Date.now()
+        if (ark !== address || btc !== boardingAddress || !(ttl > 0)) throw new Error()
+        setResult({ key, wallet, state: res.state, author })
+        if (ttl <= 60000) expiry = window.setTimeout(() => setResult({ key, wallet }), ttl)
       } catch {
-        if (!signal.aborted) setResult({ key })
+        if (!signal.aborted) setResult({ key, wallet })
+      } finally {
+        window.clearTimeout(timeout)
       }
     }
     void check()
@@ -35,9 +68,10 @@ export function useAliasQr(alias: string | undefined, address: string | undefine
     document.addEventListener('visibilitychange', check)
     return () => {
       active?.abort()
+      window.clearTimeout(expiry)
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', check)
     }
-  }, [key, alias, address, network])
-  return result?.key === key ? result : undefined
+  }, [key, alias, address, network, wallet, walletPubkey, boardingAddress])
+  return result?.key === key && result.wallet === wallet ? result : undefined
 }
