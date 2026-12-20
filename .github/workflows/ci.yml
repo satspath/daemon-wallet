@@ -74,6 +74,14 @@ jobs:
     - name: Install dependencies
       run: pnpm install
     
+    - name: Check deployment and alias services
+      run: |
+        node --test server/aliases/*.test.mjs server/deploy/*.test.mjs
+        python3 -m venv "$RUNNER_TEMP/alias-tests"
+        "$RUNNER_TEMP/alias-tests/bin/python" -m pip install --only-binary=:all: dnspython==2.8.0
+        "$RUNNER_TEMP/alias-tests/bin/python" -B -m unittest discover -s server/aliases -p '*_test.py'
+        python3 -B -m unittest discover -s server/deploy -p '*_test.py'
+
     - name: Run formatter
       run: pnpm format:check
 
@@ -88,12 +96,6 @@ jobs:
 
     - name: Run unit tests
       run: pnpm test:unit
-
-    - name: Check deployment and alias services
-      run: |
-        node --test server/aliases/*.test.mjs server/deploy/*.test.mjs
-        python3 -B -m unittest discover -s server/aliases -p '*_test.py'
-        python3 -B -m unittest discover -s server/deploy -p '*_test.py'
 
     - name: Run build
       env:
