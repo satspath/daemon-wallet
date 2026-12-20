@@ -1,6 +1,12 @@
 import { base64urlnopad } from '@scure/base'
 
 const blockedUntil = new Map<string, number>()
+// A manual retry skips the same potentially filtered network path for one lookup window.
+export function retryHostedDnsViaRelay() {
+  const until = Date.now() + 30_000
+  for (const provider of ['google', 'cloudflare']) blockedUntil.set(provider, until)
+}
+
 // The SDK still verifies each DNSKEY, DS and TXT chain and requires provider agreement.
 export async function fetchWithDnsRelay(scope: typeof globalThis, request: Request): Promise<Response> {
   const google = request.method === 'GET' && request.url.startsWith('https://dns.google/dns-query?dns=')
@@ -40,7 +46,8 @@ export async function fetchWithDnsRelay(scope: typeof globalThis, request: Reque
     const timer = setTimeout(stop, 1600)
     try {
       const response = await scope.fetch(request, { signal: controller.signal })
-      if (response.ok) return response
+      if (response.ok && response.headers.get('content-type') === 'application/dns-message') return response
+      void response.body?.cancel().catch(() => {})
     } catch {
       /* Some mobile networks disallow direct DNS over HTTPS. */
     } finally {

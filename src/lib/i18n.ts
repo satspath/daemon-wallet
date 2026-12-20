@@ -116,6 +116,8 @@ export const translations = {
       addressUnavailable: 'Could not verify this wallet’s Arkade mainnet address. Check the wallet and review again.',
       publicationIncomplete: 'Publication could not be confirmed. Retry the same alias and address.',
       copyReceiveAlias: 'Copy SatsPath alias',
+      receiveAliasFailure:
+        'Verification failed ({code}). Retry via the SatsPath DNS relay. Do not share the alias yet.',
       receiveAliasPending: 'DNSSEC verification pending. Wait for confirmation before sharing.',
       claimDomainLabel: 'Provider site',
       claimEditAction: 'Edit name',
@@ -1374,6 +1376,8 @@ export const translations = {
       addressUnavailable: 'No se pudo verificar la dirección Arkade de mainnet. Revisá la wallet y volvé a intentarlo.',
       publicationIncomplete: 'No se pudo confirmar la publicación. Reintentá con el mismo alias y dirección.',
       copyReceiveAlias: 'Copiar alias de SatsPath',
+      receiveAliasFailure:
+        'No se pudo verificar ({code}). Reintentá por el DNS de SatsPath. Todavía no compartas el alias.',
       receiveAliasPending: 'Verificación DNSSEC pendiente. Esperá la confirmación antes de compartir.',
       claimDomainLabel: 'Sitio del proveedor',
       claimEditAction: 'Editar nombre',
@@ -2647,6 +2651,8 @@ export const translations = {
         'Não foi possível verificar o endereço Arkade da rede principal. Confira a carteira e tente novamente.',
       publicationIncomplete: 'Não foi possível confirmar a publicação. Tente novamente com o mesmo alias e endereço.',
       copyReceiveAlias: 'Copiar alias SatsPath',
+      receiveAliasFailure:
+        'Falha na verificação ({code}). Tente novamente pelo DNS do SatsPath. Ainda não compartilhe o alias.',
       receiveAliasPending: 'Verificação DNSSEC pendente. Aguarde a confirmação antes de compartilhar.',
       claimDomainLabel: 'Site do provedor',
       claimEditAction: 'Editar nome',

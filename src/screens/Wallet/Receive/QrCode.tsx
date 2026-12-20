@@ -313,6 +313,7 @@ export default function ReceiveQRCode() {
   const {
     aliases: receiveAliases,
     pending: aliasPending,
+    issue: aliasIssue,
     pendingNames,
     retry: retryAlias,
     checkingDirectory,
@@ -982,7 +983,9 @@ export default function ReceiveQRCode() {
                     {name}
                   </p>
                 ))}
-                <p>{t('alias.receiveAliasPending')}</p>
+                <p>
+                  {aliasIssue ? t('alias.receiveAliasFailure', { code: aliasIssue }) : t('alias.receiveAliasPending')}
+                </p>
                 <button type='button' className='min-h-10 font-medium text-foreground underline' onClick={retryAlias}>
                   {t('common.tryAgain')}
                 </button>

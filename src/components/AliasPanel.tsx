@@ -176,7 +176,7 @@ export default function AliasPanel() {
     display.settled === executorSettledCount
       ? display
       : undefined
-  const { aliases, pending, pendingNames, retry } = useReceiveAliases(current?.ark, operatorNetwork)
+  const { aliases, pending, pendingNames, issue, retry } = useReceiveAliases(current?.ark, operatorNetwork)
   const [linkOpen, setLinkOpen] = useState(false)
   const receiver = useLnurlRail({
     enabled: isTesterAuthHost && (linkOpen || (isOpen && activeTab === 'claim')) && optedIn && !!current,
@@ -659,7 +659,7 @@ export default function AliasPanel() {
                           {name}
                         </p>
                       ))}
-                      <p>{t('alias.receiveAliasPending')}</p>
+                      <p>{issue ? t('alias.receiveAliasFailure', { code: issue }) : t('alias.receiveAliasPending')}</p>
                       <button type='button' className='min-h-10 font-medium text-foreground underline' onClick={retry}>
                         {t('common.tryAgain')}
                       </button>

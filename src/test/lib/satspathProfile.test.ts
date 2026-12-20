@@ -41,6 +41,7 @@ const {
 
 vi.mock('../../lib/satspathWasm', () => ({
   initSatsPathWasm: initWasmMock,
+  isolatedVerification: vi.fn(),
 }))
 
 vi.mock('@satspath/wasm/signed-profile', () => ({
@@ -661,6 +662,21 @@ describe('discoverSatspathProfile', () => {
     expect(logSpy).not.toHaveBeenCalled()
     expect(warnSpy).not.toHaveBeenCalled()
     expect(errorSpy).not.toHaveBeenCalled()
+  })
+
+  it('checks worker DNSSEC proofs after WebKit denies document instantiation', async () => {
+    vi.resetModules()
+    const fresh = await import('../../lib/satspathProfile')
+    const { isolatedVerification } = await import('../../lib/satspathWasm')
+    const uri = { bitcoin_uri: 'bitcoin:?ark=example-address' }
+    for (const trusted of [true, false]) {
+      initWasmMock.mockRejectedValueOnce(new WebAssembly.CompileError('CSP'))
+      vi.mocked(isolatedVerification).mockResolvedValueOnce(makeDnsJson('', { ...uri, dnssec_validated: trusted }))
+      const result = await fresh.resolveDisplayAlias(ALIAS, () => true)
+      expect(result?.address).toBe(trusted ? 'example-address' : undefined)
+    }
+    expect(isolatedVerification).toHaveBeenCalledWith('alias', ALIAS)
+    expect(bip353ResolveMock).not.toHaveBeenCalled()
   })
 
   it('retries SDK initialization after a transient initSatsPathWasm failure', async () => {

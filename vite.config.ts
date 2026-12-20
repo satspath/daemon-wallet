@@ -1,3 +1,4 @@
+import { isolatedVerifier } from './plugins/satspath-verifier'
 import path from 'path'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
@@ -20,6 +21,7 @@ export default defineConfig({
     ],
   },
   plugins: [
+    isolatedVerifier(),
     {
       name: 'satspath-dns-transport',
       enforce: 'pre' as const,

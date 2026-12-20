@@ -1,3 +1,5 @@
+import { base64urlnopad } from '@scure/base'
+import { fetchWithDnsRelay } from './aliasDnsTransport'
 import wasmUrl from '@satspath-wasm-bg?url'
 
 /** Exact same-origin static worker path matched by nginx.conf and public/_headers. */
@@ -361,4 +363,65 @@ export const initSatsPathWasm = async (sdk: SatsPathSignedProfileSdk): Promise<v
 
   initCache.set(sdk, promise)
   return promise
+}
+
+// This separate worker mode only returns display proofs and signature checks.
+// No payment preparation or authorization can use its result.
+export async function isolatedVerification(operation: 'alias' | 'profile', input: string): Promise<unknown> {
+  const { url, origin } = resolveTrustedWasmUrl(wasmUrl)
+  const bytes = await fetchWasmBytes(url, origin)
+  const worker = new Worker(SATSPATH_COMPILER_WORKER_URL, { name: 'satspath-verifier-v1' })
+  const controller = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await new Promise((resolve, reject) => {
+      const fail = () => reject(new SatsPathWasmError('worker_error', 'Verification unavailable'))
+      timer = setTimeout(fail, 25000)
+      worker.onerror = fail
+      worker.onmessageerror = fail
+      worker.onmessage = async ({ data }) => {
+        if (data?.type === 'result') return resolve(data.value)
+        if (data?.type === 'failure')
+          return reject(Object.assign(new Error('Verification failed'), { code: data.code }))
+        if (
+          data?.type !== 'packet' ||
+          operation !== 'alias' ||
+          !(data.packet instanceof Uint8Array) ||
+          data.packet.length > 256 ||
+          typeof data.google !== 'boolean'
+        )
+          return fail()
+        let body: ArrayBuffer | null = null
+        try {
+          const options: RequestInit = {
+            credentials: 'omit',
+            cache: 'no-store',
+            referrerPolicy: 'no-referrer',
+            redirect: 'error',
+            signal: controller.signal,
+            headers: { accept: 'application/dns-message' },
+          }
+          const request = data.google
+            ? new Request('https://dns.google/dns-query?dns=' + base64urlnopad.encode(data.packet), options)
+            : new Request('https://cloudflare-dns.com/dns-query', {
+                ...options,
+                method: 'POST',
+                body: data.packet,
+                headers: { accept: 'application/dns-message', 'content-type': 'application/dns-message' },
+              })
+          const response = await fetchWithDnsRelay(globalThis, request)
+          if (response.ok && response.headers.get('content-type') === 'application/dns-message')
+            body = await response.arrayBuffer()
+        } catch {
+          /* The SDK rejects missing responses. */
+        }
+        if (!controller.signal.aborted) worker.postMessage({ type: 'answer', id: data.id, body })
+      }
+      worker.postMessage({ operation, input, bytes }, [bytes])
+    })
+  } finally {
+    clearTimeout(timer)
+    controller.abort()
+    worker.terminate()
+  }
 }

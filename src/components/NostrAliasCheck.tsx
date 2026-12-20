@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from '../providers/language'
 import { canonicalizeSatspathAlias } from '../lib/satspathHistory'
-import { initSatsPathWasm } from '../lib/satspathWasm'
+import { initSatsPathWasm, isolatedVerification } from '../lib/satspathWasm'
 import Button from './Button'
 
 /** A user-initiated directory lookup. The result never enters the send or key stores. */
@@ -36,14 +36,22 @@ export default function NostrAliasCheck({ aliases = [] }: { aliases?: readonly s
         import('nostr-tools/pure'),
         import('../lib/nostr'),
       ])
-      await initSatsPathWasm(sdk)
+      const isolated = await initSatsPathWasm(sdk).then(
+        () => false,
+        (error) => {
+          if (error instanceof WebAssembly.CompileError) return true
+          throw error
+        },
+      )
       const verified = await resolveNostrAlias({
         alias,
         identityPin: pin || undefined,
         signal: current.signal,
         fetchImpl: fetch,
         verifyEvent,
-        verifySignedProfile: sdk.verify_signed_profile,
+        verifySignedProfile: isolated
+          ? async (content) => (await isolatedVerification('profile', content)) === true
+          : sdk.verify_signed_profile,
         readEvents: (filter) =>
           current.signal.aborted
             ? Promise.resolve([])

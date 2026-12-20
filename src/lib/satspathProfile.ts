@@ -4,7 +4,7 @@ import { concatBytes } from '@noble/hashes/utils.js'
 import { hex } from '@scure/base'
 import type { PrepareRequest, WalletAdapterSdk } from '@satspath/wasm/wallet'
 import { canonicalizeSatspathAlias, SATSPATH_MAX_SATS, type SatspathAdapterLike } from './satspath'
-import { initSatsPathWasm } from './satspathWasm'
+import { initSatsPathWasm, isolatedVerification } from './satspathWasm'
 
 export interface SatspathProfileDiscovery {
   readonly identityPin: string
@@ -279,18 +279,21 @@ const parseDnssecRecord = (
 // Display-only lookup. An exact DNSSEC match does not authorize a send.
 export async function resolveDisplayAlias(alias: string, isCurrent: () => boolean) {
   const [user, domain] = alias.split('@')
-  const sdk = await loadProfileSdk()
+  const sdk = await loadProfileSdk().catch((error) => {
+    if (error instanceof WebAssembly.CompileError) return null
+    throw error
+  })
   if (!isCurrent()) return null
-  const resolver = new sdk.Bip353Resolver()
+  const resolver = sdk ? new sdk.Bip353Resolver() : null
   try {
-    const raw = await resolver.resolve_alias_async(alias)
+    const raw = resolver ? await resolver.resolve_alias_async(alias) : await isolatedVerification('alias', alias)
     if (!isCurrent()) return null
     const record = parseDnssecRecord(raw, alias, user, domain, currentUnixSec())
     const prefix = 'bitcoin:?ark='
     if (!record?.bitcoinUri.startsWith(prefix)) return null
     return { alias, address: record.bitcoinUri.slice(prefix.length), expiresAt: record.dnsExpiresAt }
   } finally {
-    freeQuietly(resolver)
+    if (resolver) freeQuietly(resolver)
   }
 }
 

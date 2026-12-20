@@ -72,11 +72,11 @@ it.each([{ address: 'different' }, { expiresAt: 1 }, { alias: 'bob@daemon.satspa
 )
 
 it('shows only a pending state until the DNS proof arrives and clears it on wallet changes', async () => {
-  vi.mocked(resolveDisplayAlias).mockRejectedValueOnce(new Error('DNS unavailable'))
+  vi.mocked(resolveDisplayAlias).mockRejectedValueOnce({ code: 'DnsUnavailable' })
   const { result, rerender } = renderHook((addr: string) => useReceiveAliases(addr, 'bitcoin'), {
     initialProps: address,
   })
-  await waitFor(() => expect(resolveDisplayAlias).toHaveBeenCalledTimes(1))
+  await waitFor(() => expect(result.current.issue).toBe('DnsUnavailable'))
   expect(result.current).toMatchObject({ aliases: [], pending: true, pendingNames: [alias], checkingDirectory: false })
   act(() => {
     result.current.retry()

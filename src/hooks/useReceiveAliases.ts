@@ -1,8 +1,33 @@
 import { useEffect, useState } from 'react'
 import { hex } from '@scure/base'
 import { hostedAliasDomain, isExactTesterAuthOrigin, isPilotAddress } from '../lib/aliasClaim'
+import { retryHostedDnsViaRelay } from '../lib/aliasDnsTransport'
 import type { Tx } from '../lib/types'
 import { resolveDisplayAlias } from '../lib/satspathProfile'
+
+function failureCode(error: unknown) {
+  const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined
+  switch (code) {
+    case 'DnsUnavailable':
+    case 'DnssecUnsigned':
+    case 'DnssecBogus':
+    case 'DnssecDisagreement':
+    case 'NoPaymentInstruction':
+      return code
+    case 'worker_unavailable':
+    case 'worker_message_error':
+    case 'worker_error':
+    case 'invalid_worker_message':
+    case 'compile_timeout':
+    case 'compile_failed':
+    case 'fetch_failed':
+    case 'fetch_timeout':
+    case 'invalid_wasm_bytes':
+      return 'WASM-' + code
+    default:
+      return 'Resolver'
+  }
+}
 
 type Match = { alias: string; address: string }
 type VerifiedAlias = Match & { expiresAtMs: number }
@@ -77,6 +102,7 @@ function useVerifiedAliases(addresses: (string | undefined)[], network: string |
   const [state, setState] = useState<{
     key: string
     entries: VerifiedAlias[]
+    issue?: string
     matched?: string[]
     unlisted?: boolean
   }>()
@@ -107,6 +133,11 @@ function useVerifiedAliases(addresses: (string | undefined)[], network: string |
       // A stalled DNS request must not block later checks or publish a late result.
       timeout = window.setTimeout(() => {
         publish?.()
+        setState((prev) =>
+          prev?.key === key && prev.entries.length
+            ? prev
+            : { key, entries: [], matched: prev?.key === key ? prev.matched : [], issue: 'Timeout' },
+        )
         controller.abort()
         retry = window.setTimeout(run, 30_000)
       }, 20_000)
@@ -137,7 +168,7 @@ function useVerifiedAliases(addresses: (string | undefined)[], network: string |
           setState({ key, entries, matched })
           return entries
         }
-        await Promise.allSettled(
+        const attempts = await Promise.allSettled(
           matches.map(async ({ alias, address }) => {
             const proof = await verifyAlias(alias, address, isCurrent)
             if (!isCurrent() || !proof) return
@@ -147,14 +178,17 @@ function useVerifiedAliases(addresses: (string | undefined)[], network: string |
         )
         if (!isCurrent()) return
         const entries = publish()
+        if (!entries.length) {
+          const error = attempts.find((item) => item.status === 'rejected')
+          setState({ key, entries, matched, issue: error ? failureCode(error.reason) : 'DNS-Mismatch' })
+        }
         if (entries.length) {
           const remaining = Math.min(...entries.map((entry) => entry.expiresAtMs)) - Date.now()
           const refresh = Math.max(5000, remaining - 5000)
           delay = entries.length === matches.length ? refresh : Math.min(delay, refresh)
         }
       } catch {
-        // Keep the waiting message only if the directory already matched this wallet.
-        if (isCurrent()) setState((prev) => (prev?.key === key && !prev.unlisted ? { key, entries: [] } : undefined))
+        if (isCurrent()) setState({ key, entries: [], issue: 'Directory' })
       } finally {
         if (isCurrent()) {
           window.clearTimeout(timeout)
@@ -204,7 +238,11 @@ function useVerifiedAliases(addresses: (string | undefined)[], network: string |
     pending: !!current && !current.unlisted && aliases.size === 0,
     checkingDirectory: !!key && !current,
     pendingNames: aliases.size === 0 ? (current?.matched ?? []) : [],
-    retry: () => setAttempt((n) => n + 1),
+    ...(current?.issue ? { issue: current.issue } : {}),
+    retry: () => {
+      if (!progressive) retryHostedDnsViaRelay()
+      setAttempt((n) => n + 1)
+    },
   }
 }
 
