@@ -1,3 +1,4 @@
+import { externalAddress } from '../../lib/externalLightning'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import { bech32 } from '@scure/base'
@@ -40,9 +41,40 @@ it('keeps external Lightning optional and lets the user return to their Lightnin
   expect(summary.parentElement).not.toHaveAttribute('open')
   fireEvent.click(summary)
   fireEvent.click(screen.getByRole('button', { name: 'BOLT 12' }))
-  expect(onChange).toHaveBeenCalledWith('')
-  rerender(<LightningChoice value={offer} onChange={onChange} />)
+  expect(onChange).toHaveBeenCalledWith({ kind: 'bolt12', value: '' })
+  rerender(<LightningChoice value={{ kind: 'bolt12', value: offer }} onChange={onChange} />)
   expect(screen.getByRole('textbox')).toHaveValue(offer)
   fireEvent.click(screen.getByRole('button', { name: /Lightning address/i }))
+  expect(onChange).toHaveBeenLastCalledWith({ kind: 'address', value: '' })
+  rerender(<LightningChoice value={{ kind: 'address', value: '' }} onChange={onChange} />)
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'alice@blink.sv' } })
+  expect(onChange).toHaveBeenLastCalledWith({ kind: 'address', value: 'alice@blink.sv' })
+  fireEvent.click(screen.getByTestId('lightning-default'))
   expect(onChange).toHaveBeenLastCalledWith(undefined)
+})
+
+it('stores exactly one canonical external Lightning destination', () => {
+  const scope = { walletId: 'wallet-test', network: 'bitcoin' }
+  const lightningAddress = 'alice@blink.sv'
+  expect(saveLocalPublicKeys(scope, { lightningAddress: ' Alice@BLINK.SV ' })).toMatchObject({
+    ok: true,
+    keys: { lightningAddress },
+  })
+  expect(saveLocalPublicKeys(scope, { lightningAddress, bolt12: offer }).ok).toBe(false)
+  expect(readLocalPublicKeys(scope)).toMatchObject({ keys: { lightningAddress } })
+  for (const bad of [
+    'x@localhost',
+    'x@blink.sv/foo',
+    'x@blink.sv@blink.sv',
+    'x@satspath.com',
+    'x@blink.sv.evil.org',
+    'x@127.0.0.1',
+    'x?@blink.sv',
+    'x@blink.sv:123',
+  ])
+    expect(externalAddress(bad)).toBeUndefined()
+  expect(saveLocalPublicKeys(scope, { bolt12: offer }).ok).toBe(true)
+  const saved = readLocalPublicKeys(scope)
+  expect(saved.ok && saved.keys.lightningAddress).toBeUndefined()
+  saveLocalPublicKeys(scope, {})
 })

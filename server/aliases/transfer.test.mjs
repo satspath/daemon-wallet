@@ -67,6 +67,7 @@ test('dual approval, immutable routes, expiry, stale revision and retryable publ
   }
   const bolt12 = 'lno1zcssy7d7vel0nh9m4326qc54e6rskpczn07dktww9rv4nu5ptvt0s9uc'
   assert.equal(await post({ ...o, bolt12 }, owner), 403)
+  assert.equal(await post({ ...o, lightningAddress: 'alice@blink.sv' }, owner), 403)
   Object.assign(current, { onchainAddress: a.onchainAddress, lnurl: o.lnurl })
   const update = { ...o, arkAddress: a.arkAddress, onchainAddress: a.onchainAddress, bolt12 }
   update.receiver = update.boarding = a.sign(await transferMessage(update))

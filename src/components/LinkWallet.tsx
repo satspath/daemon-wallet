@@ -1,3 +1,4 @@
+import { externalAddress, type LightningDraft } from '../lib/externalLightning'
 import LightningChoice from './LightningChoice'
 import { mainnetOffer } from '../lib/bolt12'
 import { useContext, useState } from 'react'
@@ -39,7 +40,7 @@ export default function LinkWallet({ wallet, ark, bitcoin, aliases, lnurl, open,
   const [destination, setDestination] = useState(false)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
-  const [external, setExternal] = useState<string>()
+  const [external, setExternal] = useState<LightningDraft>()
   const [status, setStatus] = useState('')
   const [review, setReview] = useState<{ offer: Offer; revision: number }>()
   const [confirmed, setConfirmed] = useState(false)
@@ -60,10 +61,12 @@ export default function LinkWallet({ wallet, ark, bitcoin, aliases, lnurl, open,
       if (destination && !review) {
         const alias = text.trim().toLowerCase()
         if (!hostedAliasDomain(alias) || !isPilotLnurl(lnurl) || !isPilotBitcoinAddress(bitcoin)) throw Error()
-        const bolt12 = mainnetOffer(external, true)
-        if (external !== undefined && !bolt12) throw Error()
+        const bolt12 = external?.kind === 'bolt12' ? mainnetOffer(external.value, true) : undefined
+        const lightningAddress = external?.kind === 'address' ? externalAddress(external.value) : undefined
+        if (external !== undefined && !bolt12 && !lightningAddress) throw Error()
         const routes = {
           bolt12,
+          lightningAddress,
           alias,
           arkAddress: ark,
           onchainAddress: bitcoin,
@@ -206,7 +209,12 @@ export default function LinkWallet({ wallet, ark, bitcoin, aliases, lnurl, open,
                   <p>
                     {t('linkWallet.expires')} {new Date(review.offer.expires).toLocaleTimeString()}
                   </p>
-                  <p className='break-all text-xs'>BOLT 12 · {review.offer.bolt12 ?? t('settings.lightningAddress')}</p>
+                  <p className='break-all text-xs'>
+                    Lightning ·{' '}
+                    {review.offer.lightningAddress ??
+                      (review.offer.bolt12 ? 'BOLT 12 · ' + review.offer.bolt12 : t('alias.walletDefault'))}
+                  </p>
+                  {review.offer.lightningAddress ? <p>{t('alias.externalHint')}</p> : null}
                   {destination && !aliases.includes(review.offer.alias) ? (
                     <button
                       type='button'

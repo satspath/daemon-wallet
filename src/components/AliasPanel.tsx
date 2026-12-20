@@ -1,3 +1,4 @@
+import { externalAddress, lightningDraft, type LightningDraft } from '../lib/externalLightning'
 import LightningChoice from './LightningChoice'
 import { mainnetOffer } from '../lib/bolt12'
 import LinkWallet from './LinkWallet'
@@ -60,7 +61,7 @@ const draftFromSaved = (saved: LocalPublicKeys): KeyDraft => ({
 })
 
 const hasAnySavedKey = (saved: LocalPublicKeys): boolean =>
-  !!saved.bolt12 || KEY_FIELDS.some((field) => Boolean(saved[field]))
+  !!saved.lightningAddress || !!saved.bolt12 || KEY_FIELDS.some((field) => Boolean(saved[field]))
 
 const shortPublicScopeId = (walletId: string): string =>
   walletId.length > 12 ? `${walletId.slice(0, 6)}…${walletId.slice(-4)}` : walletId
@@ -97,6 +98,7 @@ export default function AliasPanel() {
     onchainAddress: string
     lnurl: string
     bolt12?: string
+    lightningAddress?: string
   }>()
 
   const claimInFlightRef = useRef(false)
@@ -123,9 +125,10 @@ export default function AliasPanel() {
   const scopeKey = `${walletId}:${network}:${hasNetworkMismatch ? 'mismatch' : 'ok'}`
   const currentStorageKey = useMemo(() => (hasScope ? getLocalPublicKeysStorageKey(scope) : null), [hasScope, scope])
 
-  const [offer, setOffer] = useState<string>()
-  const bolt12 = mainnetOffer(offer, true)
-  const invalidOffer = offer !== undefined && !bolt12
+  const [offer, setOffer] = useState<LightningDraft>()
+  const bolt12 = offer?.kind === 'bolt12' ? mainnetOffer(offer.value, true) : undefined
+  const lightningAddress = offer?.kind === 'address' ? externalAddress(offer.value) : undefined
+  const invalidOffer = offer !== undefined && !bolt12 && !lightningAddress
   const [savedKeys, setSavedKeys] = useState<LocalPublicKeys>({})
   const [draftKeys, setDraftKeys] = useState<KeyDraft>(EMPTY_DRAFT)
   const [keyErrors, setKeyErrors] = useState<KeyErrors>({})
@@ -270,7 +273,7 @@ export default function AliasPanel() {
       setDraftKeys(EMPTY_DRAFT)
       return
     }
-    setOffer(loaded.keys.bolt12)
+    setOffer(lightningDraft(loaded.keys))
     setSavedKeys(loaded.keys)
     setDraftKeys(draftFromSaved(loaded.keys))
   }
@@ -435,7 +438,7 @@ export default function AliasPanel() {
         current?.bitcoin !== onchainAddress
       )
         return
-      return { arkAddress, onchainAddress, lnurl: stableLnurl, bolt12 }
+      return { arkAddress, onchainAddress, lnurl: stableLnurl, bolt12, lightningAddress }
     } catch {
       return
     }
@@ -502,6 +505,7 @@ export default function AliasPanel() {
         address.arkAddress !== reviewed.arkAddress ||
         address.onchainAddress !== reviewed.onchainAddress ||
         address.bolt12 !== reviewed.bolt12 ||
+        address.lightningAddress !== reviewed.lightningAddress ||
         address.lnurl !== reviewed.lnurl
       ) {
         resetClaimFlow()
@@ -581,7 +585,7 @@ export default function AliasPanel() {
     }
 
     setKeyErrors({})
-    const result = saveLocalPublicKeys(scope, { ...draftKeys, bolt12 })
+    const result = saveLocalPublicKeys(scope, { ...draftKeys, bolt12, lightningAddress })
     if (!result.ok) {
       if (result.code === 'invalid_offer') return setKeysFeedback(t('alias.offerInvalid'))
       if (result.code === 'invalid_key') {
@@ -592,7 +596,7 @@ export default function AliasPanel() {
       return
     }
 
-    setOffer(result.keys.bolt12)
+    setOffer(lightningDraft(result.keys))
     setSavedKeys(result.keys)
     setDraftKeys(draftFromSaved(result.keys))
     setKeysFeedback(hasAnySavedKey(result.keys) ? t('alias.keysSavedFeedback') : t('alias.keysClearedFeedback'))
@@ -637,7 +641,9 @@ export default function AliasPanel() {
   }
 
   const isDirty =
-    offer !== savedKeys.bolt12 ||
+    invalidOffer ||
+    bolt12 !== savedKeys.bolt12 ||
+    lightningAddress !== savedKeys.lightningAddress ||
     KEY_FIELDS.some((field) => draftKeys[field].trim().toLowerCase() !== (savedKeys[field] ?? '').toLowerCase())
   const savedKeyEntries = KEY_FIELDS.flatMap((field) => {
     const value = savedKeys[field]
@@ -957,7 +963,12 @@ export default function AliasPanel() {
                               {t('alias.offerHint')}
                             </div>
                           ) : null}
-                          {reviewed?.lnurl ? (
+                          {reviewed?.lightningAddress ? (
+                            <div className='break-all text-xs' data-testid='alias-reviewed-external'>
+                              <strong>Lightning · {reviewed.lightningAddress}</strong>
+                              <p>{t('alias.externalHint')}</p>
+                            </div>
+                          ) : reviewed?.lnurl ? (
                             <>
                               <span className='text-xs text-muted-foreground'>Lightning · {previewFullAlias}</span>
                               <p className='font-mono text-xs break-all select-all' data-testid='alias-reviewed-ln'>

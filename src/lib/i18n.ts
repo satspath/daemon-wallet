@@ -157,6 +157,10 @@ export const translations = {
         'Enter a valid compressed Lightning receiver public key (66 hex chars, 02/03). Never enter a private key.',
       keysInvalidOperator:
         'Enter a valid compressed Arkade operator public key (66 hex chars, 02/03). Never enter a private key.',
+      walletDefault: 'Use this wallet',
+      externalHint:
+        'Lightning payments to the alias go to this external address. Confirm you control it before publishing it on Nostr.',
+      externalInvalid: 'Enter a Lightning address from a listed provider.',
       optionalLightning: 'Lightning from another wallet (optional)',
       offerHint:
         'Use a reusable mainnet offer without an amount or expiry. Claiming publishes it on Nostr. Payments go to the wallet that issued it. Your Lightning address remains available.',
@@ -1422,6 +1426,10 @@ export const translations = {
         'Ingresá una clave pública de receptor Lightning comprimida válida (66 hex, 02/03). Nunca ingreses una clave privada.',
       keysInvalidOperator:
         'Ingresá una clave pública de operador Arkade comprimida válida (66 hex, 02/03). Nunca ingreses una clave privada.',
+      walletDefault: 'Usar esta wallet',
+      externalHint:
+        'Los pagos Lightning al alias llegan a esta dirección externa. Verificá que sea tuya antes de publicarla en Nostr.',
+      externalInvalid: 'Ingresá una dirección Lightning de uno de los proveedores indicados.',
       optionalLightning: 'Lightning de otra wallet (opcional)',
       offerHint:
         'Usá una oferta reutilizable de mainnet sin monto ni vencimiento. Al reclamar se publica en Nostr. Cobra la wallet que la emitió. Tu dirección Lightning sigue disponible.',
@@ -2702,6 +2710,10 @@ export const translations = {
         'Informe uma chave pública de receptor Lightning comprimida válida (66 hex, 02/03). Nunca insira uma chave privada.',
       keysInvalidOperator:
         'Informe uma chave pública de operador Arkade comprimida válida (66 hex, 02/03). Nunca insira uma chave privada.',
+      walletDefault: 'Usar esta carteira',
+      externalHint:
+        'Os pagamentos Lightning ao alias vão para este endereço externo. Confira se é seu antes de publicá-lo no Nostr.',
+      externalInvalid: 'Digite um endereço Lightning de um dos provedores indicados.',
       optionalLightning: 'Lightning de outra carteira (opcional)',
       offerHint:
         'Use uma oferta reutilizável de mainnet sem valor nem vencimento. Ao registrar, ela será publicada no Nostr. A carteira que a emitiu recebe os pagamentos. Seu endereço Lightning continua disponível.',

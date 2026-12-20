@@ -14,6 +14,7 @@ export async function transferMessage(o, previous, revision) {
     previous ?? '',
     revision ?? 0,
     ...(o.bolt12 === undefined ? [] : ['bolt12', o.bolt12]),
+    ...(o.lightningAddress === undefined ? [] : ['lightningAddress', o.lightningAddress]),
   ])
   return new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(data)))
 }
@@ -48,6 +49,7 @@ export async function transfer(req, env, { slot, readRoutes, arkKey, checkProvid
         arkAddress,
         onchainAddress,
         lnurl,
+        ...(o.lightningAddress !== undefined ? { lightningAddress: o.lightningAddress } : {}),
         ...(o.bolt12 !== undefined ? { bolt12: o.bolt12 } : {}),
       },
       host,
@@ -63,7 +65,9 @@ export async function transfer(req, env, { slot, readRoutes, arkKey, checkProvid
       prior.domain !== host ||
       prior.name !== name ||
       (prior.arkAddress === arkAddress &&
-        (prior.onchainAddress !== onchainAddress || prior.lnurl !== lnurl || prior.bolt12 === row.bolt12))
+        (prior.onchainAddress !== onchainAddress ||
+          prior.lnurl !== lnurl ||
+          (prior.bolt12 === row.bolt12 && prior.lightningAddress === row.lightningAddress)))
     )
       return response(409)
     const message = await transferMessage(o)
@@ -99,6 +103,7 @@ export async function beginTransfer(storage, next, revision, expires) {
     )
       return false
     const updated = { ...old, ...next, revision: revision + 1 }
+    if (!next.lightningAddress) delete updated.lightningAddress
     if (!next.bolt12) delete updated.bolt12
     await tx.put('transfer', updated)
     await tx.setAlarm(Date.now() + 1000)

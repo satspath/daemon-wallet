@@ -1,3 +1,4 @@
+import { externalAddress } from './externalLightning'
 import { mainnetOffer } from './bolt12'
 import { ArkAddress, timelockToSequence, type ServiceWorkerWallet } from '@arkade-os/sdk'
 import { hex, bech32m } from '@scure/base'
@@ -9,6 +10,7 @@ export type Routes = {
   onchainAddress: string
   lnurl: string
   bolt12?: string
+  lightningAddress?: string
   expires: number
 }
 export type Proof = { type: string; params: Record<string, string>; signature: string }
@@ -23,6 +25,8 @@ export function parseOffer(text: string): Offer {
     !isPilotBitcoinAddress(o.onchainAddress) ||
     !isPilotLnurl(o.lnurl) ||
     (o.bolt12 !== undefined && mainnetOffer(o.bolt12, true) !== o.bolt12) ||
+    (o.lightningAddress !== undefined &&
+      (o.bolt12 !== undefined || externalAddress(o.lightningAddress) !== o.lightningAddress)) ||
     !o.receiver ||
     !o.boarding ||
     !Number.isSafeInteger(o.expires) ||
@@ -44,6 +48,7 @@ export async function transferMessage(o: Routes, previous?: string, revision?: n
     previous ?? '',
     revision ?? 0,
     ...(o.bolt12 === undefined ? [] : ['bolt12', o.bolt12]),
+    ...(o.lightningAddress === undefined ? [] : ['lightningAddress', o.lightningAddress]),
   ])
   return new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(data)))
 }

@@ -1,0 +1,129 @@
+--- a/routes.mjs
++++ b/routes.mjs
+@@ -1,2 +1,3 @@
+-import { mainnetOffer } from "./bolt12.mjs";
++import { externalPayment } from "./external.mjs";
++import { mainnetOffer, externalAddress } from "./bolt12.mjs";
+ import { bech32, bech32m } from "../bridge/deps/index.js";
+@@ -15,3 +16,3 @@
+       (k) =>
+-        !["name", "domain", "arkAddress", "onchainAddress", "lnurl", "bolt12"].includes(
++        !["name", "domain", "arkAddress", "onchainAddress", "lnurl", "bolt12", "lightningAddress"].includes(
+           k,
+@@ -37,5 +38,6 @@
+   if (lnurl !== undefined) providerUrl(lnurl);
+-  const { bolt12 } = body;
++  const { bolt12, lightningAddress } = body;
++  if (lightningAddress !== undefined && (!lnurl || bolt12 !== undefined || externalAddress(lightningAddress) !== lightningAddress)) throw Error("bad_request");
+   if (bolt12 !== undefined && (!lnurl || mainnetOffer(bolt12, true) !== bolt12)) throw Error("bad_request");
+-  return { name, arkAddress, onchainAddress, lnurl, domain: host, ...(bolt12 ? {bolt12} : {}) };
++  return { name, arkAddress, onchainAddress, lnurl, domain: host, ...(bolt12 ? {bolt12} : {}), ...(lightningAddress ? {lightningAddress} : {}) };
+ }
+@@ -72,5 +74,16 @@
+       throw Error("provider_" + part + "_" + r.status);
+-    const body = await r.text();
+-    if (body.length > 65536) throw Error("provider_size");
+-    return JSON.parse(body);
++    const reader = r.body.getReader();
++    const bytes = new Uint8Array(65536);
++    let n = 0;
++    for (;;) {
++      const {done, value} = await reader.read();
++      if (done) break;
++      if (n + value.length > bytes.length) {
++        await reader.cancel();
++        throw Error("provider_size");
++      }
++      bytes.set(value,n);
++      n += value.length;
++    }
++    return JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes.subarray(0,n)));
+   } catch (e) {
+@@ -169,3 +182,3 @@
+         prev &&
+-        (prev.bolt12 !== next.bolt12 || prev.arkAddress !== next.arkAddress ||
++        (prev.lightningAddress !== next.lightningAddress || prev.bolt12 !== next.bolt12 || prev.arkAddress !== next.arkAddress ||
+           (!prev.arkOnly && prev.onchainAddress !== next.onchainAddress) ||
+@@ -196,3 +209,3 @@
+         row.onchainAddress !== next.onchainAddress ||
+-        row.bolt12 !== next.bolt12 || row.lnurl !== next.lnurl
++        row.lightningAddress !== next.lightningAddress || row.bolt12 !== next.bolt12 || row.lnurl !== next.lnurl
+       )
+@@ -256,2 +269,3 @@
+     const pay = await checkProviderBinding(row);
++    if (row.lightningAddress) return json(pay);
+     // The public Lightning address is hosted here. Arkade issues a plain-description
+@@ -298,2 +312,3 @@
+     throw Error("conflict");
++  if (extra.lightningAddress) return externalPayment(extra.lightningAddress, providerRequest, fetchImpl);
+   return payment;
+--- a/founders.mjs
++++ b/founders.mjs
+@@ -99,3 +99,3 @@
+         current.onchainAddress !== onchainAddress ||
+-        current.bolt12 !== row.bolt12 || current.lnurl !== lnurl)
++        current.lightningAddress !== row.lightningAddress || current.bolt12 !== row.bolt12 || current.lnurl !== lnurl)
+     )
+@@ -127,3 +127,3 @@
+         lnurl,
+-        bolt12: row.bolt12,
++        bolt12: row.bolt12, lightningAddress: row.lightningAddress,
+       },
+--- a/nostr.mjs
++++ b/nostr.mjs
+@@ -76,3 +76,3 @@
+       label: "Lightning",
+-      lightning_address: alias,
++      lightning_address: row.lightningAddress ?? alias,
+       lnurl: null,
+@@ -151,3 +151,3 @@
+     (ln &&
+-      ((ln.bolt12 ?? undefined) !== row.bolt12 || !row.lnurl || ln.lightning_address !== alias || meta.lud16 !== alias)) ||
++      ((ln.bolt12 ?? undefined) !== row.bolt12 || !row.lnurl || ln.lightning_address !== (row.lightningAddress ?? alias) || meta.lud16 !== alias)) ||
+     event.tags[0]?.[1] !== "satspath-profile:" + alias ||
+@@ -209,3 +209,3 @@
+       !current?.live ||
+-      current.bolt12 !== row.bolt12 || current.arkAddress !== row.arkAddress || current.lnurl !== row.lnurl ||
++      current.lightningAddress !== row.lightningAddress || current.bolt12 !== row.bolt12 || current.arkAddress !== row.arkAddress || current.lnurl !== row.lnurl ||
+       current.onchainAddress !== row.onchainAddress
+--- a/worker.mjs
++++ b/worker.mjs
+@@ -280,3 +280,3 @@
+                 lnurl: extra.lnurl,
+-                bolt12: extra.bolt12,
++                bolt12: extra.bolt12, lightningAddress: extra.lightningAddress,
+               },
+--- a/identity.test.mjs
++++ b/identity.test.mjs
+@@ -400 +400,31 @@
+ })
++
++test('external address binds registration, signed profile and unmodified payment metadata', async t=>{
++ const {worker,env,fakeFetch,objects,dns}=app()
++ const lightningAddress='alice@blink.sv'
++ const metadata='[["text/plain", "test"],["text/identifier","alice@blink.sv"]]'
++ const pay={tag:'payRequest',minSendable:1000,maxSendable:1000000,callback:'https://lnurl.blink.sv/test',metadata}
++ let callback=pay.callback
++ t.mock.method(globalThis,'fetch',async (url,opts)=>{
++   if(url!=='https://blink.sv/.well-known/lnurlp/alice') return fakeFetch(url,opts)
++   assert.equal(opts.redirect,'manual')
++   return Response.json({...pay,callback})
++ })
++ env.DAEMON_LIMIT=env.RECEIVER_LIMIT={limit:async()=>({success:true})}
++ const row={...claim,domain:'daemon.satspath.com',name:'external',lightningAddress}
++ const register=data=>worker.fetch(new Request(origin+'/api/aliases/register',{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify(data)}),env)
++ assert.equal((await register({...row,lightningAddress:'user@invalid.example'})).status,400)
++ assert.equal((await register({...row,bolt12:'lno1zcssy7d7vel0nh9m4326qc54e6rskpczn07dktww9rv4nu5ptvt0s9uc'})).status,400)
++ assert.equal(dns.size,0)
++ assert.equal((await (await register(row)).json()).lightningAddress,lightningAddress)
++ assert.equal((await register({...row,lightningAddress:undefined})).status,409)
++ const storage=objects.get(row.name).storage
++ await publishDue(storage,async()=>'confirmed',Math.floor(Date.now()/1000))
++ const event=storage.get('publication').events[1]
++ assert.ok(verify_signed_profile(event.content))
++ assert.equal(JSON.parse(event.content).profile.methods.find(m=>m.type==='Lightning').lightning_address,lightningAddress)
++ const lookup=async()=> (await worker.fetch(new Request(origin+'/.well-known/lnurlp/external'),env)).json()
++ assert.deepEqual(await lookup(),pay)
++ callback='https://invalid.example/test'
++ assert.equal((await lookup()).status,'ERROR')
++})

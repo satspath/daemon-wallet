@@ -10,7 +10,7 @@ const result = await build({
   build: {
     write: false,
     target: 'es2022',
-    lib: { entry: 'src/lib/bolt12.ts', formats: ['es'] },
+    lib: { entry: 'server/aliases/validators.ts', formats: ['es'] },
     rollupOptions: { output: { inlineDynamicImports: true } },
   },
 })

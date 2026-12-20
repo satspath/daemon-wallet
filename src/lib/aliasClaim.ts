@@ -1,3 +1,4 @@
+import { externalAddress } from './externalLightning'
 import { mainnetOffer } from './bolt12'
 import { secp256k1 } from '@noble/curves/secp256k1.js'
 import { bech32, hex } from '@scure/base'
@@ -61,6 +62,7 @@ export type LocalPublicKeyField = 'identityPubkey' | 'lightningReceiverPubkey' |
 export interface LocalPublicKeys {
   readonly identityPubkey?: string
   readonly bolt12?: string
+  readonly lightningAddress?: string
   readonly lightningReceiverPubkey?: string
   readonly arkadeOperatorPubkey?: string
   readonly updatedAt?: number
@@ -69,6 +71,7 @@ export interface LocalPublicKeys {
 export interface LocalPublicKeysInput {
   readonly identityPubkey?: string
   readonly bolt12?: string
+  readonly lightningAddress?: string
   readonly lightningReceiverPubkey?: string
   readonly arkadeOperatorPubkey?: string
 }
@@ -193,6 +196,7 @@ export interface SubmitAliasClaimOptions {
   readonly onchainAddress?: string
   readonly lnurl?: string
   readonly bolt12?: string
+  readonly lightningAddress?: string
   readonly name: string
   readonly founderCode?: string
   readonly testerCode?: string
@@ -215,6 +219,7 @@ const runAliasClaim = async (
     onchainAddress,
     lnurl,
     bolt12,
+    lightningAddress,
     timeoutMs = DEFAULT_CLAIM_TIMEOUT_MS,
     signal,
   }: SubmitAliasClaimOptions,
@@ -240,6 +245,11 @@ const runAliasClaim = async (
     return { ok: false, code: 'bad_request' }
   }
   if (onchainAddress !== undefined && (!arkAddress || !isPilotBitcoinAddress(onchainAddress)))
+    return { ok: false, code: 'bad_request' }
+  if (
+    lightningAddress !== undefined &&
+    (!isTesterHost || !lnurl || bolt12 !== undefined || externalAddress(lightningAddress) !== lightningAddress)
+  )
     return { ok: false, code: 'bad_request' }
   if (bolt12 !== undefined && (!isTesterHost || !lnurl || mainnetOffer(bolt12, true) !== bolt12))
     return { ok: false, code: 'bad_request' }
@@ -307,7 +317,7 @@ const runAliasClaim = async (
         credentials: 'same-origin',
         redirect: 'error',
         headers,
-        body: JSON.stringify({ name, domain, arkAddress, onchainAddress, lnurl, bolt12 }),
+        body: JSON.stringify({ name, domain, arkAddress, onchainAddress, lnurl, bolt12, lightningAddress }),
         signal: controller.signal,
       }),
     )
@@ -357,6 +367,7 @@ const runAliasClaim = async (
         payload.onchainAddress !== onchainAddress ||
         payload.lnurl !== lnurl ||
         payload.bolt12 !== bolt12 ||
+        payload.lightningAddress !== lightningAddress ||
         payload.published !== true)
     ) {
       return { ok: false, code: 'publication_incomplete' }
@@ -453,6 +464,12 @@ export const readLocalPublicKeys = (scope: LocalPublicKeysScope, storage?: Stora
       return { ok: false, code: 'storage_failed' }
     }
 
+    const lightningAddress = externalAddress(parsed.lightningAddress)
+    if (
+      parsed.lightningAddress !== undefined &&
+      (!lightningAddress || parsed.bolt12 !== undefined || normalized.network !== 'bitcoin')
+    )
+      return { ok: false, code: 'storage_failed' }
     const bolt12 = mainnetOffer(parsed.bolt12, true)
     const identity = validateCompressedPubkey(parsed.identityPubkey)
     const lightning = validateCompressedPubkey(parsed.lightningReceiverPubkey)
@@ -466,6 +483,7 @@ export const readLocalPublicKeys = (scope: LocalPublicKeysScope, storage?: Stora
       ok: true,
       keys: {
         ...(bolt12 ? { bolt12 } : {}),
+        ...(lightningAddress ? { lightningAddress } : {}),
         ...(identity.ok ? { identityPubkey: identity.value } : {}),
         ...(lightning.ok ? { lightningReceiverPubkey: lightning.value } : {}),
         ...(operator.ok ? { arkadeOperatorPubkey: operator.value } : {}),
@@ -501,10 +519,16 @@ export const saveLocalPublicKeys = (
   const store = getStorage(storage)
   if (!store) return { ok: false, code: 'storage_failed' }
 
+  const lightningAddress = externalAddress(input.lightningAddress)
+  if (
+    input.lightningAddress !== undefined &&
+    (!lightningAddress || input.bolt12 !== undefined || normalized.network !== 'bitcoin')
+  )
+    return { ok: false, code: 'invalid_offer' }
   const bolt12 = mainnetOffer(input.bolt12, true)
   if (input.bolt12 !== undefined && (!bolt12 || normalized.network !== 'bitcoin'))
     return { ok: false, code: 'invalid_offer' }
-  const hasAnyKey = bolt12 || KEY_FIELDS.some((field) => validated[field] !== undefined)
+  const hasAnyKey = lightningAddress || bolt12 || KEY_FIELDS.some((field) => validated[field] !== undefined)
   if (!hasAnyKey) {
     try {
       store.removeItem(key)
@@ -521,6 +545,7 @@ export const saveLocalPublicKeys = (
     network: normalized.network,
     ...validated,
     ...(bolt12 ? { bolt12 } : {}),
+    ...(lightningAddress ? { lightningAddress } : {}),
     updatedAt,
   }
   const serialized = JSON.stringify(record)
@@ -530,7 +555,15 @@ export const saveLocalPublicKeys = (
     if (store.getItem(key) !== serialized) {
       return { ok: false, code: 'storage_failed' }
     }
-    return { ok: true, keys: { ...validated, ...(bolt12 ? { bolt12 } : {}), updatedAt } }
+    return {
+      ok: true,
+      keys: {
+        ...validated,
+        ...(bolt12 ? { bolt12 } : {}),
+        ...(lightningAddress ? { lightningAddress } : {}),
+        updatedAt,
+      },
+    }
   } catch {
     return { ok: false, code: 'storage_failed' }
   }
