@@ -365,11 +365,23 @@ export const initSatsPathWasm = async (sdk: SatsPathSignedProfileSdk): Promise<v
   return promise
 }
 
-// This separate worker mode only returns display proofs and signature checks.
-// No payment preparation or authorization can use its result.
-export async function isolatedVerification(operation: 'alias' | 'profile', input: string): Promise<unknown> {
+// Concurrent aliases can share the download, but each worker needs its own
+// transferable buffer. Never share DNS responses or cache a failed fetch.
+const downloads = new Map<string, Promise<ArrayBuffer>>()
+async function isolatedBytes(url: string, origin: string) {
+  const pending = downloads.get(url) ?? fetchWasmBytes(url, origin).finally(() => downloads.delete(url))
+  downloads.set(url, pending)
+  return (await pending).slice(0)
+}
+
+// Display proofs never authorize payment. Only prepare invokes the wallet
+// adapter, whose handoff must still pass the normal caller-side checks.
+export async function isolatedVerification(
+  operation: 'alias' | 'profile' | 'prepare',
+  input: string,
+): Promise<unknown> {
   const { url, origin } = resolveTrustedWasmUrl(wasmUrl)
-  const bytes = await fetchWasmBytes(url, origin)
+  const bytes = await isolatedBytes(url, origin)
   const worker = new Worker(SATSPATH_COMPILER_WORKER_URL, { name: 'satspath-verifier-v1' })
   const controller = new AbortController()
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -385,7 +397,7 @@ export async function isolatedVerification(operation: 'alias' | 'profile', input
           return reject(Object.assign(new Error('Verification failed'), { code: data.code }))
         if (
           data?.type !== 'packet' ||
-          operation !== 'alias' ||
+          operation === 'profile' ||
           !(data.packet instanceof Uint8Array) ||
           data.packet.length > 256 ||
           typeof data.google !== 'boolean'
@@ -401,17 +413,33 @@ export async function isolatedVerification(operation: 'alias' | 'profile', input
             signal: controller.signal,
             headers: { accept: 'application/dns-message' },
           }
-          const request = data.google
-            ? new Request('https://dns.google/dns-query?dns=' + base64urlnopad.encode(data.packet), options)
-            : new Request('https://cloudflare-dns.com/dns-query', {
-                ...options,
-                method: 'POST',
-                body: data.packet,
-                headers: { accept: 'application/dns-message', 'content-type': 'application/dns-message' },
-              })
-          const response = await fetchWithDnsRelay(globalThis, request)
-          if (response.ok && response.headers.get('content-type') === 'application/dns-message')
-            body = await response.arrayBuffer()
+          if (data.operator === true) {
+            if (operation !== 'prepare') return fail()
+            const response = await fetch('https://arkade.computer/v1/info', {
+              ...options,
+              headers: { accept: 'application/json' },
+            })
+            if (
+              response.ok &&
+              !response.redirected &&
+              response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() === 'application/json'
+            ) {
+              const bytes = await response.arrayBuffer()
+              if (bytes.byteLength <= 65535) body = bytes
+            }
+          } else {
+            const request = data.google
+              ? new Request('https://dns.google/dns-query?dns=' + base64urlnopad.encode(data.packet), options)
+              : new Request('https://cloudflare-dns.com/dns-query', {
+                  ...options,
+                  method: 'POST',
+                  body: data.packet,
+                  headers: { accept: 'application/dns-message', 'content-type': 'application/dns-message' },
+                })
+            const response = await fetchWithDnsRelay(globalThis, request)
+            if (response.ok && response.headers.get('content-type') === 'application/dns-message')
+              body = await response.arrayBuffer()
+          }
         } catch {
           /* The SDK rejects missing responses. */
         }

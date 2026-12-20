@@ -664,6 +664,23 @@ describe('discoverSatspathProfile', () => {
     expect(errorSpy).not.toHaveBeenCalled()
   })
 
+  it('skips document compilation for iPhone alias checks and still rejects unsigned answers', async () => {
+    vi.resetModules()
+    const fresh = await import('../../lib/satspathProfile')
+    const { isolatedVerification } = await import('../../lib/satspathWasm')
+    vi.stubGlobal('location', { origin: 'https://daemon.satspath.com' })
+    const ua = vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue('iPhone')
+    try {
+      vi.mocked(isolatedVerification).mockResolvedValueOnce(makeDnsJson('', { dnssec_validated: false }))
+      expect(await fresh.resolveDisplayAlias(ALIAS, () => true)).toBeNull()
+      expect(isolatedVerification).toHaveBeenCalledWith('alias', ALIAS)
+      expect(initWasmMock).not.toHaveBeenCalled()
+    } finally {
+      ua.mockRestore()
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('checks worker DNSSEC proofs after WebKit denies document instantiation', async () => {
     vi.resetModules()
     const fresh = await import('../../lib/satspathProfile')

@@ -153,6 +153,7 @@ function useVerifiedAliases(addresses: (string | undefined)[], network: string |
         setState((prev) => ({
           key,
           matched,
+          issue: prev?.key === key ? prev.issue : undefined,
           entries:
             prev?.key === key
               ? prev.entries.filter((entry) =>

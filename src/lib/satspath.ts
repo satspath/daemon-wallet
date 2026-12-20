@@ -4,7 +4,7 @@ import { l1ScriptForAddress } from '@arkade-os/swap/protocol'
 import type { ArkNetwork, PrepareRequest, ProfileNetwork } from '@satspath/wasm/wallet'
 import { hex } from '@scure/base'
 import { decodeInvoice, invoiceMatchesNetwork, isInvoiceExpired } from './bolt11'
-import { initSatsPathWasm } from './satspathWasm'
+import { initSatsPathWasm, isolatedVerification } from './satspathWasm'
 import { LIGHTNING_RAIL, ONCHAIN_SWAP_RAIL, quoteIsForThisInvoice, WALLET_EXIT_RAIL } from './sendRouter'
 
 /** Bitcoin supply cap in satoshis; matches SatsPath wallet adapter MAX_SATS. */
@@ -693,7 +693,28 @@ export const loadSatspathAdapter = async (): Promise<SatspathAdapterLike> => {
   if (!adapterPromise) {
     adapterPromise = (async () => {
       const sdk = await import('@satspath/wasm/signed-profile')
-      await initSatsPathWasm(sdk)
+      try {
+        await initSatsPathWasm(sdk)
+      } catch (error) {
+        if (!(error instanceof WebAssembly.CompileError)) throw error
+        const { MAINNET_OPERATOR } = await import('./aliasClaim')
+        return {
+          prepare: async (request: PrepareRequest) => {
+            if (
+              request.network !== 'mainnet' ||
+              !/^[a-z0-9-]{1,63}@(btc\.)?(daemon\.)?satspath\.com$/.test(request.alias) ||
+              !(
+                (request.rail === 'ark' &&
+                  request.aspOrigin === 'https://arkade.computer' &&
+                  request.operatorPin === MAINNET_OPERATOR) ||
+                (request.rail === 'onchain' && !request.identityPin)
+              )
+            )
+              throw error
+            return isolatedVerification('prepare', JSON.stringify(request))
+          },
+        }
+      }
       const { createWalletAdapter } = await import('@satspath/wasm/wallet')
       return createWalletAdapter(sdk)
     })().catch((err) => {

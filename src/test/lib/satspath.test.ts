@@ -9,6 +9,7 @@ const { initWasmMock, sdkDefaultMock, createWalletAdapterMock, adapterPrepareMoc
 
 vi.mock('../../lib/satspathWasm', () => ({
   initSatsPathWasm: initWasmMock,
+  isolatedVerification: vi.fn(),
 }))
 
 vi.mock('@satspath/wasm/signed-profile', () => ({
@@ -363,6 +364,29 @@ describe('loadSatspathAdapter and resolveSatspathOnchain', () => {
     sdkDefaultMock.mockClear()
     createWalletAdapterMock.mockReset()
     adapterPrepareMock.mockReset()
+  })
+
+  it('limits WebKit DNSSEC preparation to hosted names and the pinned operator', async () => {
+    vi.resetModules()
+    const { isolatedVerification } = await import('../../lib/satspathWasm')
+    const { MAINNET_OPERATOR } = await import('../../lib/aliasClaim')
+    const fresh = await import('../../lib/satspath')
+    initWasmMock.mockRejectedValueOnce(new WebAssembly.CompileError('CSP'))
+    const adapter = await fresh.loadSatspathAdapter()
+    const req = {
+      rail: 'ark',
+      network: 'mainnet',
+      alias: 'alice@satspath.com',
+      amountSats: 1000,
+      aspOrigin: 'https://arkade.computer',
+      operatorPin: MAINNET_OPERATOR,
+    } as const
+    await adapter.prepare(req)
+    expect(isolatedVerification).toHaveBeenCalledWith('prepare', JSON.stringify(req))
+    for (const change of [{ alias: 'alice@example.com' }, { aspOrigin: 'https://example.com' }, { operatorPin: '' }]) {
+      await expect(adapter.prepare({ ...req, ...change })).rejects.toThrow()
+    }
+    expect(isolatedVerification).toHaveBeenCalledTimes(1)
   })
 
   it('initializes WASM via initSatsPathWasm before creating the adapter', async () => {

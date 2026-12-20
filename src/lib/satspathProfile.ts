@@ -4,6 +4,7 @@ import { concatBytes } from '@noble/hashes/utils.js'
 import { hex } from '@scure/base'
 import type { PrepareRequest, WalletAdapterSdk } from '@satspath/wasm/wallet'
 import { canonicalizeSatspathAlias, SATSPATH_MAX_SATS, type SatspathAdapterLike } from './satspath'
+import { isIOS } from './browser'
 import { initSatsPathWasm, isolatedVerification } from './satspathWasm'
 
 export interface SatspathProfileDiscovery {
@@ -279,10 +280,15 @@ const parseDnssecRecord = (
 // Display-only lookup. An exact DNSSEC match does not authorize a send.
 export async function resolveDisplayAlias(alias: string, isCurrent: () => boolean) {
   const [user, domain] = alias.split('@')
-  const sdk = await loadProfileSdk().catch((error) => {
-    if (error instanceof WebAssembly.CompileError) return null
-    throw error
-  })
+  // Avoid a second download and module transfer on iOS: Safari enforces
+  // document CSP even for a module already compiled by the worker.
+  const sdk =
+    isIOS() && location.origin === 'https://daemon.satspath.com'
+      ? null
+      : await loadProfileSdk().catch((error) => {
+          if (error instanceof WebAssembly.CompileError) return null
+          throw error
+        })
   if (!isCurrent()) return null
   const resolver = sdk ? new sdk.Bip353Resolver() : null
   try {
