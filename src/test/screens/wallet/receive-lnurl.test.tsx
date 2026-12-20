@@ -1,3 +1,4 @@
+import * as qrHooks from '../../../hooks/useAliasQr'
 import * as aliasHooks from '../../../hooks/useReceiveAliases'
 import * as lightningHooks from '../../../hooks/useAliasLightningAddress'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -422,9 +423,28 @@ describe('Receive screen, rail composition', () => {
   })
 
   it('copies the exact SatsPath name from the Lightning field or the separate alias row after copying Arkade', async () => {
+    const check = vi.spyOn(qrHooks, 'useAliasQr').mockImplementation((name) =>
+      name
+        ? {
+            key: name,
+            state: {
+              alias: name,
+              digest: 'a'.repeat(64),
+              revision: 1,
+              pending: false,
+              rails: { ark: false, lightning: true, onchain: false },
+              lightningAddress: 'receiver@blink.sv',
+            },
+          }
+        : undefined,
+    )
+    onTestFinished(() => {
+      check.mockRestore()
+    })
     const alias = 'alice@satspath.com'
     const names = vi.spyOn(aliasHooks, 'useReceiveAliases').mockReturnValue({
-      aliases: [alias, 'other@daemon.satspath.com'],
+      aliases: [alias],
+      managementCandidates: [alias, 'other@daemon.satspath.com'],
       pending: false,
       checkingDirectory: false,
       pendingNames: [],
@@ -482,6 +502,14 @@ describe('Receive screen, rail composition', () => {
       expect(qrValues.at(-1)).toBe('satspath:other@daemon.satspath.com')
       fireEvent.click(sheet.getByRole('button', { name: 'Close' }))
       expect(qrValues.at(-1)).toBe(DECODABLE_ARK)
+      fireEvent.click(within(await openFormats()).getByRole('button', { name: 'SatsPath QR' }))
+      fireEvent.click(screen.getByRole('button', { name: 'other@daemon.satspath.com' }))
+      fireEvent.change(screen.getByTestId('satspath-qr-amount'), { target: { value: '1611' } })
+      expect(screen.getByText('receiver@blink.sv')).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Use as unified QR' }))
+      expect(await copiedQr()).toBe('satspath:other@daemon.satspath.com?sats=1611')
+      fireEvent.click(within(await openFormats()).getByRole('radio', { name: /^SatsPath alias/ }))
+      expect(await copiedQr()).toBe('satspath:' + alias)
     } finally {
       names.mockRestore()
       verified.mockRestore()

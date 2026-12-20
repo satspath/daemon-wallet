@@ -771,6 +771,7 @@ export const translations = {
     satspath: {
       action: 'Pay with SatsPath',
       qrTitle: 'SatsPath QR',
+      qrUse: 'Use as unified QR',
       qrAmount: 'Amount in sats (optional)',
       qrInvalid: 'Enter a positive whole number of sats.',
       qrHint: 'With an amount, Daemon compares routes automatically. Review the fee before signing.',
@@ -2114,6 +2115,7 @@ export const translations = {
     satspath: {
       action: 'Pagar con SatsPath',
       qrTitle: 'QR de SatsPath',
+      qrUse: 'Usar como QR unificado',
       qrAmount: 'Monto en sats (opcional)',
       qrInvalid: 'Ingresá un monto válido en sats enteros mayor que cero.',
       qrHint: 'Con monto, Daemon compara las rutas al escanear. Revisá la comisión antes de firmar.',
@@ -3467,6 +3469,7 @@ export const translations = {
     satspath: {
       action: 'Pagar com SatsPath',
       qrTitle: 'QR do SatsPath',
+      qrUse: 'Usar como QR unificado',
       qrAmount: 'Valor em sats (opcional)',
       qrInvalid: 'Digite um valor válido em sats inteiros maior que zero.',
       qrHint: 'Com valor, a Daemon compara as rotas ao escanear. Confira a taxa antes de assinar.',
