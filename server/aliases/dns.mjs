@@ -61,6 +61,8 @@ export async function relayDns(req) {
     return new Response(null, { status: 400 })
   }
   const type = 'application/dns-message'
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 4000)
   try {
     const upstream = await fetch(
       req.headers.get('x-dns-provider') === 'google'
@@ -70,12 +72,16 @@ export async function relayDns(req) {
         method: 'POST',
         headers: { accept: type, 'content-type': type },
         body,
-        redirect: 'error',
-        signal: AbortSignal.timeout(4000),
+        redirect: 'manual',
+        signal: controller.signal,
       },
     )
     if (upstream.ok && upstream.headers.get('content-type') === type)
       return new Response(upstream.body, { headers: { 'content-type': type, 'cache-control': 'no-store' } })
-  } catch {}
+  } catch {
+    return new Response(null, { status: 504 })
+  } finally {
+    clearTimeout(timer)
+  }
   return new Response(null, { status: 502 })
 }

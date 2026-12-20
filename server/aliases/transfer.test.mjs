@@ -139,3 +139,31 @@ test('DNS relay accepts hosted TXT and root DNSKEY only within allowed query cla
   assert.throws(() => question(packet('other.com', 16)))
   assert.throws(() => question(packet('satspath.com', 1)))
 })
+
+test('wire relay keeps providers distinct and never follows redirects', async (t) => {
+  const { relayDns } = await import('./dns.mjs')
+  const packet = new Uint8Array([0, 0, 1, 32, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 48, 0, 1])
+  const urls = []
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    urls.push(url)
+    assert.equal(init.redirect, 'manual')
+    assert.ok(init.signal)
+    return new Response(null, { status: 302 })
+  })
+  for (const provider of ['cloudflare', 'google']) {
+    const response = await relayDns(
+      new Request('https://daemon.satspath.com/api/aliases/dns', {
+        method: 'POST',
+        headers: {
+          'x-dns-provider': provider,
+          'content-length': String(packet.length),
+          'content-type': 'application/dns-message',
+          origin: 'https://daemon.satspath.com',
+        },
+        body: packet,
+      }),
+    )
+    assert.equal(response.status, 502)
+  }
+  assert.deepEqual(urls, ['https://cloudflare-dns.com/dns-query', 'https://dns.google/dns-query'])
+})
