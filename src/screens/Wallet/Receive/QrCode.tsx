@@ -982,7 +982,8 @@ export default function ReceiveQRCode() {
               ? receiveAliases
                   .filter(
                     (alias) =>
-                      alias !== copyValue && (verifiedLightning.includes(alias) || (!optedIn && shown === 'ark')),
+                      alias !== copyValue &&
+                      (verifiedLightning.includes(alias) || (!lnurlConfigured && shown === 'ark')),
                   )
                   .map((alias) => (
                     <div key={alias} data-testid='receive-satspath-alias' className='w-full max-w-85'>
@@ -1025,11 +1026,9 @@ export default function ReceiveQRCode() {
             (lnurlRail.status === 'loading' ||
               (receiveAliases.length > 0 && lnurlRail.status === 'ready' && !isLightningAlias)) ? (
               <p role='status' className='max-w-85 text-center text-xs text-muted-foreground'>
-                {t(
-                  lnurlRail.status === 'loading' || checkingLightning
-                    ? 'alias.checkingLightning'
-                    : 'alias.lightningUnverified',
-                )}
+                {lnurlRail.status === 'loading' || checkingLightning
+                  ? t('alias.checkingLightning')
+                  : t('alias.lightningUnverified')}
               </p>
             ) : null}
             {showingQr && !isLightningAlias ? <LnurlRailPanel rail={lnurlRail} /> : null}
