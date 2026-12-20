@@ -1,0 +1,23 @@
+@wallet {
+    method GET HEAD
+    header X-Origin-Key {$ORIGIN_KEY}
+    path /_wallet/*
+}
+handle @wallet {
+    uri strip_prefix /_wallet
+    root * /srv/daemon-wallet/current
+    header Cache-Control "no-store"
+    file_server
+}
+
+@previous {
+    method GET HEAD
+    header X-Origin-Key {$ORIGIN_KEY}
+    path /_previous/assets/*
+}
+handle @previous {
+    uri strip_prefix /_previous
+    root * /srv/daemon-wallet/previous
+    header Cache-Control "no-store"
+    file_server
+}

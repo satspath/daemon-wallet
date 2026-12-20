@@ -59,7 +59,15 @@ jobs:
     - name: Run unit tests
       run: pnpm test:unit
 
+    - name: Check deployment and alias services
+      run: |
+        node --test server/aliases/*.test.mjs server/deploy/*.test.mjs
+        python3 -B -m unittest discover -s server/aliases -p '*_test.py'
+        python3 -B -m unittest discover -s server/deploy -p '*_test.py'
+
     - name: Run build
+      env:
+        VITE_OPERATOR_URL: https://arkade.computer
       run: pnpm build
 
     - name: Install Playwright Chromium
@@ -67,3 +75,54 @@ jobs:
 
     - name: Run offline SatsPath smoke test
       run: node scripts/test-satspath.mjs
+
+    - name: Package tested mainnet wallet
+      if: github.repository == 'satspath/daemon-wallet' && github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+      run: tar --exclude='*.map' -czf wallet.tar.gz -C dist .
+
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      if: github.repository == 'satspath/daemon-wallet' && github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+      with:
+        name: mainnet-wallet
+        path: wallet.tar.gz
+        if-no-files-found: error
+        retention-days: 3
+
+  deploy:
+    if: github.repository == 'satspath/daemon-wallet' && github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+    needs: test
+    environment: wallet-production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    concurrency:
+      group: wallet-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mainnet-wallet
+      - name: Check current master revision
+        id: revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          head_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/master" --jq .sha)
+          if [[ "$head_sha" == "$GITHUB_SHA" ]]; then
+            echo 'current=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Install and verify wallet on the VPS
+        if: steps.revision.outputs.current == 'true'
+        env:
+          WALLET_VPS_HOST: ${{ vars.WALLET_VPS_HOST }}
+          WALLET_KNOWN_HOSTS: ${{ vars.WALLET_KNOWN_HOSTS }}
+          WALLET_DEPLOY_KEY: ${{ secrets.WALLET_DEPLOY_KEY }}
+        run: bash server/deploy/deploy.sh
