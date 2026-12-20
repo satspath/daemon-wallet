@@ -1,16 +1,14 @@
-import { ReactElement, useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { ReactElement, useContext, useEffect, useRef, useState } from 'react'
 import { generateMnemonic } from '@scure/bip39'
 import { wordlist } from '@scure/bip39/wordlists/english'
 import { PasskeyCancelled, PrfUnavailable, type ServiceWorkerWalletMode } from '@arkade-os/sdk'
 import Button from '../../components/Button'
-import ButtonsOnBottom from '../../components/ButtonsOnBottom'
+import { Fingerprint, KeyRound, Plus, RotateCcw } from 'lucide-react'
 import { NavigationContext, Pages } from '../../providers/navigation'
 import { OperatorContext } from '../../providers/operator'
 import { operatorErrorText } from '../../lib/operator'
 import ErrorMessage from '../../components/Error'
 import { FlowContext } from '../../providers/flow'
-import Content from '../../components/Content'
-import Padded from '../../components/Padded'
 import Text from '../../components/Text'
 import FlexCol from '../../components/FlexCol'
 import SheetModal from '../../components/SheetModal'
@@ -18,13 +16,8 @@ import { defaultPassword, isMainnet } from '../../lib/constants'
 import { isBiometricsSupported } from '../../lib/biometrics'
 import { createPasskeyWallet, loginWithPasskey, PasskeyNotConfirmed, type PasskeyWallet } from '../../lib/passkey'
 import { consoleError } from '../../lib/logs'
-import { OnboardStaggerChild } from '../../components/OnboardLoadIn'
-import { motion } from 'framer-motion'
-import { onboardStaggerContainer, EASE_OUT_QUINT_TUPLE } from '../../lib/animations'
-import { useReducedMotion } from '../../hooks/useReducedMotion'
-import OnboardingLogo from '../../components/OnboardingLogo'
 import SignalField from '../../components/SignalField'
-import SmallLogo from '../../components/SmallLogo'
+import BrandMark from '../../components/BrandMark'
 import BoltOutlineIcon from '../../icons/BoltOutline'
 import GlobeOutlineIcon from '../../icons/GlobeOutline'
 import ShieldCheckOutlineIcon from '../../icons/ShieldCheckOutline'
@@ -34,14 +27,17 @@ import Toggle from '../../components/Toggle'
 import { useTranslation } from '../../providers/language'
 import '../Wallet/home-en-registro.css'
 
-function BulletPoint({ icon, text }: { icon: ReactElement; text: string }) {
+function BulletPoint({ icon, title, text }: { icon: ReactElement; title: string; text: string }) {
   return (
-    <div className='dw-init-bullet'>
-      <div className='dw-init-bullet__icon' aria-hidden='true'>
+    <li className='dw-init-bullet'>
+      <span className='dw-init-bullet__icon' aria-hidden='true'>
         {icon}
+      </span>
+      <div>
+        <h2 className='dw-init-bullet__title'>{title}</h2>
+        <p className='dw-init-bullet__text'>{text}</p>
       </div>
-      <p className='dw-init-bullet__text'>{text}</p>
-    </div>
+    </li>
   )
 }
 
@@ -52,7 +48,6 @@ export default function Init() {
   const { authState, wallet } = useContext(WalletContext)
   const { devMode, handleTap } = useContext(DevModeContext)
 
-  const prefersReduced = useReducedMotion()
   const { t } = useTranslation()
   const [error, setError] = useState(false)
   const [showPasskeyUI, setShowPasskeyUI] = useState(false)
@@ -60,8 +55,6 @@ export default function Init() {
   const [passkeyError, setPasskeyError] = useState('')
   const [passkeyStep, setPasskeyStep] = useState<'intro' | 'waiting' | PasskeyWallet | null>(null)
   const [hdRotation, setHdRotation] = useState(false)
-  const [contentReady, setContentReady] = useState(prefersReduced)
-  const logoTargetRef = useRef<HTMLDivElement>(null)
   const passkeyAttempt = useRef(0)
 
   // A passkey result that lands after another setup started, or after Init unmounted, belongs to an abandoned
@@ -172,131 +165,70 @@ export default function Init() {
     }
   }
 
-  const handleLogoComplete = useCallback(() => {
-    setContentReady(true)
-  }, [])
+  const supportsPasskeys = isBiometricsSupported()
+  const passkeyMode = supportsPasskeys && showPasskeyUI
 
   return (
-    <div className='dw-init-surface'>
-      <OnboardingLogo targetRef={logoTargetRef} onComplete={handleLogoComplete} reducedMotion={prefersReduced} />
-      <Content className='dw-init-content' noRefresh>
-        <Padded>
-          <div className='dw-init-layout'>
-            <div className='dw-init-plate' aria-hidden='true'>
-              <SignalField variant='init' />
-              <div className='dw-init-plate__scrim' />
-            </div>
-
-            <div className='dw-init-body'>
-              <div className='flex flex-col gap-3'>
-                <div className='dw-init-brand-row'>
-                  <div ref={logoTargetRef} className='dw-init-logo-target'>
-                    {contentReady ? <SmallLogo size={32} /> : null}
-                  </div>
-                  <span className='dw-init-brand-rule' aria-hidden='true' />
-                  <p className='dw-init-brand-sub'>SatsPath</p>
-                </div>
-
-                <motion.div
-                  initial={prefersReduced ? false : { opacity: 0, y: 6 }}
-                  animate={
-                    contentReady && !prefersReduced
-                      ? { opacity: 1, y: 0 }
-                      : prefersReduced && contentReady
-                        ? { opacity: 1 }
-                        : { opacity: 0, y: 6 }
-                  }
-                  transition={{ duration: 0.3, ease: EASE_OUT_QUINT_TUPLE }}
-                >
-                  {/* Triple-tap the welcome heading to toggle devMode (hidden gesture) */}
-                  <h1 onClick={handleTap} data-testid='onboarding-devmode-tap' className='dw-init-heading'>
-                    {t('browser.welcome')}
-                  </h1>
-                </motion.div>
-              </div>
-
-              {/* Bullet points + error — always in DOM for stable layout, animated in when ready */}
-              <motion.div
-                variants={prefersReduced ? undefined : onboardStaggerContainer}
-                initial={prefersReduced ? false : 'initial'}
-                animate={
-                  contentReady ? (prefersReduced ? undefined : 'animate') : prefersReduced ? undefined : 'initial'
-                }
-                exit={
-                  prefersReduced
-                    ? undefined
-                    : { opacity: 0, transition: { duration: 0.15, ease: EASE_OUT_QUINT_TUPLE } }
-                }
-                style={{ width: '100%', visibility: contentReady ? 'visible' : 'hidden' }}
-              >
-                <div className='dw-init-bullets'>
-                  <OnboardStaggerChild>
-                    <BulletPoint icon={<BoltOutlineIcon />} text={t('init.tagline1')} />
-                  </OnboardStaggerChild>
-                  <OnboardStaggerChild>
-                    <BulletPoint icon={<GlobeOutlineIcon />} text={t('init.tagline2')} />
-                  </OnboardStaggerChild>
-                  <OnboardStaggerChild>
-                    <BulletPoint icon={<ShieldCheckOutlineIcon />} text={t('init.tagline3')} />
-                  </OnboardStaggerChild>
-                </div>
-              </motion.div>
-            </div>
+    <main className='dw-init-surface'>
+      <div className='dw-init-layout'>
+        <header className='dw-init-plate'>
+          <SignalField variant='init' />
+          <div className='dw-init-brand-row'>
+            <BrandMark size={40} variant='light' />
+            <span>SatsPath</span>
           </div>
-        </Padded>
-      </Content>
-
-      <div className='dw-init-footer'>
-        {error || passkeyError ? (
-          <div role='alert' className='dw-init-error'>
-            <ErrorMessage text={passkeyError} error={Boolean(passkeyError)} />
-            <ErrorMessage
-              error={error}
-              text={operatorErrorText(operatorInfo, t('init.operatorUnreachable'), t('errors.outdatedWallet'))}
-            />
+          <div className='dw-init-copy'>
+            {/* Triple-tap the welcome heading to toggle devMode (hidden gesture) */}
+            <h1 onClick={handleTap} data-testid='onboarding-devmode-tap' className='dw-init-heading'>
+              Daemon Wallet
+            </h1>
+            <p>{t('init.subtitle')}</p>
           </div>
-        ) : null}
-        {isBiometricsSupported() && showPasskeyUI ? (
-          <ButtonsOnBottom>
-            <Button
-              disabled={error || !operatorReady}
-              onClick={() => setPasskeyStep('intro')}
-              label={t('init.createWithPasskey')}
-            />
-            <Button disabled={error} onClick={handlePasskeyLogin} label={t('init.logInWithPasskey')} secondary />
-            <div className='flex justify-center'>
-              <button
-                type='button'
-                className='dw-init-passkey-link'
-                onClick={() => {
-                  setPasskeyError('')
-                  setShowPasskeyUI(false)
-                }}
-              >
-                {t('init.orUseAMnemonic')}
-              </button>
+        </header>
+        <ul className='dw-init-bullets'>
+          <BulletPoint icon={<BoltOutlineIcon />} title={t('init.payments')} text={t('init.tagline1')} />
+          <BulletPoint icon={<GlobeOutlineIcon />} title={t('init.assets')} text={t('init.tagline2')} />
+          <BulletPoint icon={<ShieldCheckOutlineIcon />} title={t('init.custody')} text={t('init.tagline3')} />
+        </ul>
+        <footer className='dw-init-footer'>
+          {error || passkeyError ? (
+            <div role='alert' className='dw-init-error'>
+              <ErrorMessage text={passkeyError} error={Boolean(passkeyError)} />
+              <ErrorMessage
+                error={error}
+                text={operatorErrorText(operatorInfo, t('init.operatorUnreachable'), t('errors.outdatedWallet'))}
+              />
             </div>
-          </ButtonsOnBottom>
-        ) : (
-          <ButtonsOnBottom>
-            <Button disabled={error || !operatorReady} onClick={handleNewWallet} label={t('init.createWallet')} />
-            <Button disabled={error} onClick={handleOldWallet} label={t('init.restoreWallet')} secondary />
-            {isBiometricsSupported() ? (
-              <div className='flex justify-center'>
-                <button
-                  type='button'
-                  className='dw-init-passkey-link'
-                  onClick={() => {
-                    setPasskeyError('')
-                    setShowPasskeyUI(true)
-                  }}
-                >
-                  {t('init.orUseAPasskey')}
-                </button>
-              </div>
-            ) : null}
-          </ButtonsOnBottom>
-        )}
+          ) : null}
+          <Button
+            disabled={error || !operatorReady}
+            onClick={passkeyMode ? () => setPasskeyStep('intro') : handleNewWallet}
+            icon={<Plus size={18} aria-hidden='true' />}
+            label={t(passkeyMode ? 'init.createWithPasskey' : 'init.createWallet')}
+          />
+          <Button
+            disabled={error}
+            onClick={passkeyMode ? handlePasskeyLogin : handleOldWallet}
+            icon={
+              passkeyMode ? <Fingerprint size={18} aria-hidden='true' /> : <RotateCcw size={17} aria-hidden='true' />
+            }
+            label={t(passkeyMode ? 'init.logInWithPasskey' : 'init.restoreWallet')}
+            secondary
+          />
+          {supportsPasskeys ? (
+            <button
+              type='button'
+              className='dw-init-passkey-link'
+              onClick={() => {
+                setPasskeyError('')
+                setShowPasskeyUI(!showPasskeyUI)
+              }}
+            >
+              {passkeyMode ? <KeyRound size={17} aria-hidden='true' /> : <Fingerprint size={18} aria-hidden='true' />}
+              {t(passkeyMode ? 'init.orUseAMnemonic' : 'init.orUseAPasskey')}
+            </button>
+          ) : null}
+        </footer>
       </div>
 
       <SheetModal
@@ -336,6 +268,6 @@ export default function Init() {
           <Button label={t('init.createWallet')} onClick={() => createWallet(hdRotation ? 'hd' : 'static')} />
         </FlexCol>
       </SheetModal>
-    </div>
+    </main>
   )
 }

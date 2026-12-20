@@ -7,6 +7,22 @@ import { ConfigContext } from '../../providers/config'
 import { mockConfigContextValue } from '../screens/mocks'
 
 describe('PrivacyAmount', () => {
+  it('removes the amount immediately when privacy mode is enabled', () => {
+    const amount = (showBalance: boolean) => (
+      <ConfigContext.Provider
+        value={{ ...mockConfigContextValue, config: { ...mockConfigContextValue.config, showBalance } }}
+      >
+        <PrivacyAmount masked='••••'>$8.22</PrivacyAmount>
+      </ConfigContext.Provider>
+    )
+
+    const { rerender } = render(amount(true))
+    expect(screen.getByText('$8.22')).toBeInTheDocument()
+    rerender(amount(false))
+    expect(screen.queryByText('$8.22')).not.toBeInTheDocument()
+    expect(screen.getByText('••••')).toBeInTheDocument()
+  })
+
   it('updates the saved balance visibility preference when interactive', () => {
     const backupAndUpdateConfig = vi.fn()
     const backupContextValue: ContextType<typeof BackupContext> = {

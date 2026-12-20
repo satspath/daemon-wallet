@@ -1,4 +1,3 @@
-import { AnimatePresence, motion } from 'framer-motion'
 import { MouseEvent, ReactNode, useContext } from 'react'
 import { ConfigContext } from '../providers/config'
 import { BackupContext } from '../providers/backup'
@@ -26,19 +25,11 @@ export function PrivacyAmount({ children, className, interactive = false, masked
     backupAndUpdateConfig({ ...config, showBalance: !visible })
   }
 
+  // Replace the amount immediately. An exit animation would leave it readable after masking.
   const value = (
-    <AnimatePresence mode='popLayout' initial={false}>
-      <motion.span
-        key={visible ? 'visible' : 'hidden'}
-        className='privacy-amount__value'
-        initial={{ opacity: 0, transform: 'translate3d(0, 0.25rem, 0)', filter: 'blur(2px)' }}
-        animate={{ opacity: 1, transform: 'translate3d(0, 0, 0)', filter: 'blur(0px)' }}
-        exit={{ opacity: 0, transform: 'translate3d(0, -0.25rem, 0)', filter: 'blur(2px)' }}
-        transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
-      >
-        {visible ? children : masked}
-      </motion.span>
-    </AnimatePresence>
+    <span className={cn('privacy-amount__value', visible && 'privacy-amount__value--visible')}>
+      {visible ? children : masked}
+    </span>
   )
 
   if (!interactive) {

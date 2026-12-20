@@ -898,11 +898,24 @@ button {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  will-change: transform, opacity, filter;
 }
 
-.privacy-amount--interactive:active .privacy-amount__value {
-  transform: scale(var(--active-transform-scale));
+@media (prefers-reduced-motion: no-preference) {
+  .privacy-amount--interactive:active .privacy-amount__value {
+    transform: scale(var(--active-transform-scale));
+  }
+
+  .dw-hero-balance .privacy-amount__value--visible,
+  .privacy-amount--interactive .privacy-amount__value--visible {
+    animation: amount-reveal 180ms var(--sp-ease);
+  }
+}
+
+@keyframes amount-reveal {
+  from {
+    opacity: 0.45;
+    transform: translateY(3px);
+  }
 }
 
 .asset-card__balance.privacy-amount {
@@ -911,12 +924,6 @@ button {
 
 .palette-dark .asset-card__balance.privacy-amount {
   color: color-mix(in srgb, var(--fg) 56%, transparent);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .privacy-amount__value {
-    transition-duration: 0.01ms !important;
-  }
 }
 
 .transactions-list-static {

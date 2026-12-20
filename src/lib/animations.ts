@@ -15,8 +15,8 @@ export const PAGE_TRANSITION_EXIT_DURATION = 0.24 // 20% faster exit
 export const STAGGER_DELAY = 0.06
 export const STAGGER_DURATION = 0.3
 
-// Slide distance (% of container)
-const SLIDE_OFFSET = '20%'
+// Keep the same short travel on phones and full-width desktop pages.
+const SLIDE_OFFSET = 28
 
 // Dynamic page transition variants — direction is passed via Framer Motion's `custom` prop.
 // AnimatePresence's `custom` overrides the child's `custom` for exiting elements,
@@ -24,32 +24,20 @@ const SLIDE_OFFSET = '20%'
 export const pageTransitionVariants: Variants = {
   initial: (direction: string) => {
     if (direction === 'forward') return { x: SLIDE_OFFSET, opacity: 0 }
-    if (direction === 'back') return { x: `-${SLIDE_OFFSET}`, opacity: 0 }
-    return { opacity: 1 }
+    if (direction === 'back') return { x: -SLIDE_OFFSET, opacity: 0 }
+    return { x: 0, opacity: 1 }
   },
   animate: (direction: string) => ({
-    x: '0%',
+    x: 0,
     opacity: 1,
-    transition:
-      direction === 'none' ? { duration: 0 } : { duration: PAGE_TRANSITION_DURATION, ease: EASE_OUT_QUINT_TUPLE },
+    transition: { duration: direction === 'none' ? 0 : 0.24, ease: EASE_OUT_QUINT_TUPLE },
   }),
-  exit: (direction: string) => {
-    if (direction === 'forward')
-      return {
-        x: `-${SLIDE_OFFSET}`,
-        opacity: 0,
-        pointerEvents: 'none' as const,
-        transition: { duration: PAGE_TRANSITION_EXIT_DURATION, ease: EASE_OUT_QUINT_TUPLE },
-      }
-    if (direction === 'back')
-      return {
-        x: SLIDE_OFFSET,
-        opacity: 0,
-        pointerEvents: 'none' as const,
-        transition: { duration: PAGE_TRANSITION_EXIT_DURATION, ease: EASE_OUT_QUINT_TUPLE },
-      }
-    return { opacity: 0, pointerEvents: 'none' as const, transition: { duration: 0 } }
-  },
+  exit: (direction: string) => ({
+    x: direction === 'forward' ? -SLIDE_OFFSET / 2 : direction === 'back' ? SLIDE_OFFSET / 2 : 0,
+    opacity: 0,
+    pointerEvents: 'none' as const,
+    transition: { duration: direction === 'none' ? 0 : 0.15, ease: EASE_OUT_QUINT_TUPLE },
+  }),
 }
 
 // Fullscreen overlay style (keyboard, scanner, etc.)
@@ -78,14 +66,14 @@ export const overlaySlideUp: Variants = {
 export const walletLoadInContainer: Variants = {
   initial: {},
   animate: {
-    transition: { delayChildren: 0.04, staggerChildren: 0.09 },
+    transition: { staggerChildren: 0.065 },
   },
 }
 
 export const walletLoadInChild: Variants = {
-  initial: { transform: 'translate3d(0, 18px, 0) scale(0.985)', opacity: 0 },
+  initial: { transform: 'translate3d(0, 10px, 0)', opacity: 0 },
   animate: {
-    transform: 'translate3d(0, 0, 0) scale(1)',
+    transform: 'translate3d(0, 0, 0)',
     opacity: 1,
     transition: { duration: 0.34, ease: EASE_OUT_QUINT_TUPLE },
   },

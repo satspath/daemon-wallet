@@ -163,6 +163,7 @@ export default function HomeQuickActions({ operatorUnavailable }: { operatorUnav
             key={action.key}
             type='button'
             className={`dw-action-strip__btn${action.disabled ? ' dw-action-strip__btn--disabled' : ''}`}
+            data-action={action.key}
             data-testid={action.testId}
             disabled={action.disabled}
             aria-disabled={action.disabled}

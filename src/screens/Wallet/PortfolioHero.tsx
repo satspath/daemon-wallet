@@ -116,7 +116,9 @@ const PortfolioHero = forwardRef<HTMLDivElement, PortfolioHeroProps>(function Po
           className='dw-hero-balance'
           style={{
             opacity: 1 - clampedProgress,
-            transform: `translate3d(0, ${-14 * clampedProgress}px, 0) scale(${1 - 0.14 * clampedProgress})`,
+            // The scroll handler measures this element's top. Scaling from the top
+            // keeps that anchor fixed as the amount moves into the sticky header.
+            transform: `scale(${1 - 0.14 * clampedProgress})`,
             willChange: clampedProgress > 0 && clampedProgress < 1 ? 'transform, opacity' : 'auto',
           }}
         >

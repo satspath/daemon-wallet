@@ -1,4 +1,7 @@
 import { useCallback, useContext, useEffect, useState } from 'react'
+import { motion } from 'framer-motion'
+import { useReducedMotion } from '../hooks/useReducedMotion'
+import { EASE_OUT_QUINT_TUPLE } from '../lib/animations'
 import { History, Home, Settings, Users } from 'lucide-react'
 import { useTranslation } from '../providers/language'
 import SmallLogo from './SmallLogo'
@@ -62,6 +65,15 @@ export default function DesktopWalletShell({ logoVisible, page }: DesktopWalletS
   const homeBusy = Boolean(booting) && !dataReady
   const { setOption, option } = useContext(OptionsContext)
   const isDesktop = useIsDesktop()
+  const reducedMotion = useReducedMotion()
+  const indicator = (
+    <motion.span
+      aria-hidden='true'
+      className='desktop-wallet-nav__indicator'
+      layoutId={reducedMotion ? undefined : 'wallet-nav-indicator'}
+      transition={{ duration: 0.26, ease: EASE_OUT_QUINT_TUPLE }}
+    />
+  )
 
   const logoRef = useCallback((element: HTMLDivElement | null) => setDesktopLogoAnchor(element), [])
   const { t } = useTranslation()
@@ -135,6 +147,7 @@ export default function DesktopWalletShell({ logoVisible, page }: DesktopWalletS
               <Home size={18} strokeWidth={1.65} />
             </span>
             <span className='desktop-wallet-nav__label'>{t('common.home')}</span>
+            {homeActive ? indicator : null}
           </button>
           <button
             type='button'
@@ -148,6 +161,7 @@ export default function DesktopWalletShell({ logoVisible, page }: DesktopWalletS
               <History size={18} strokeWidth={1.65} />
             </span>
             <span className='desktop-wallet-nav__label'>{t('wallet.activity')}</span>
+            {activityActive ? indicator : null}
           </button>
           <button
             type='button'
@@ -161,6 +175,7 @@ export default function DesktopWalletShell({ logoVisible, page }: DesktopWalletS
               <Users size={18} strokeWidth={1.65} />
             </span>
             <span className='desktop-wallet-nav__label'>{t('contacts.title')}</span>
+            {contactsActive ? indicator : null}
           </button>
           <button
             type='button'
@@ -177,6 +192,7 @@ export default function DesktopWalletShell({ logoVisible, page }: DesktopWalletS
               <Settings size={18} strokeWidth={1.65} />
             </span>
             <span className='desktop-wallet-nav__label'>{t('settings.title')}</span>
+            {settingsActive && !contactsActive ? indicator : null}
           </button>
         </nav>
       </div>
