@@ -37,6 +37,7 @@ export interface SatspathAutoInput {
   onchainAllowed: boolean
   offchainAllowed: boolean
   requestInvoice: boolean
+  sendMax?: boolean
   availableBalance: number
   ownArkAddress?: string
   wallet: IWallet
@@ -76,6 +77,7 @@ type CandidateOutcome =
 
 const COMPRESSED_PUBKEY_RE = /^(02|03)[0-9a-f]{64}$/i
 const HEX_32_RE = /^[0-9a-f]{64}$/i
+const MAX_QUOTE_ATTEMPTS = 4
 const AUTO_PRICE_TTL_SEC = 60
 const MIN_INVOICE_TTL_SEC = 60
 const RAILS_BUDGET_MS = 3_000
@@ -244,7 +246,7 @@ const buildCandidate = (
   if (deadline !== undefined && (!Number.isSafeInteger(deadline) || deadline <= quoteNow)) {
     return { ok: false, code: 'invalid_quote' }
   }
-  if (!Number.isSafeInteger(input.availableBalance) || input.availableBalance < total) {
+  if (!Number.isSafeInteger(input.availableBalance) || (!input.sendMax && input.availableBalance < total)) {
     return { ok: false, code: 'insufficient_funds' }
   }
 
@@ -468,7 +470,9 @@ const resolveLightning = async (
     : { ok: true, verification: Object.freeze({ ...resolved.verification, expiresAt }) }
 }
 
-export const selectSatspathRoute = async (input: SatspathAutoInput): Promise<SatspathAutoResult> => {
+const selectSatspathRouteOnce = async (
+  input: SatspathAutoInput,
+): Promise<SatspathAutoResult | { retryAmount: number }> => {
   if (!input.isCurrent()) return { ok: false, code: 'resolution_failed' }
   const alias = canonicalizeSatspathAlias(input.alias)
   if (!alias) return { ok: false, code: 'invalid_alias' }
@@ -677,7 +681,7 @@ export const selectSatspathRoute = async (input: SatspathAutoInput): Promise<Sat
 
   const commitNow = nowSec()
   if (winner.expiresAt <= commitNow) return { ok: false, code: 'expired_proof' }
-  if (!Number.isSafeInteger(input.availableBalance) || input.availableBalance < winner.total) {
+  if (!Number.isSafeInteger(input.availableBalance) || (!input.sendMax && input.availableBalance < winner.total)) {
     return { ok: false, code: 'insufficient_funds' }
   }
   if (winner.verification.rail === 'ark' && !arkOperatorOk(winner.verification, input)) {
@@ -690,10 +694,42 @@ export const selectSatspathRoute = async (input: SatspathAutoInput): Promise<Sat
   )
   if (finalError) return { ok: false, code: finalError }
 
+  // A Max probe prices the fee only. Never expose a route until the verified total matches the budget.
+  if (input.sendMax && winner.total !== input.availableBalance) {
+    const fee = winner.verification.autoFeeSats
+    if (fee === undefined || fee === 0) return { ok: false, code: 'invalid_quote' }
+    const retryAmount = input.availableBalance - fee
+    return retryAmount > 0 ? { retryAmount } : { ok: false, code: 'insufficient_funds' }
+  }
+
   return {
     ok: true,
     verification: winner.verification,
     ...(winner.pendingLnSend ? { pendingLnSend: winner.pendingLnSend } : {}),
     comparedRails: preview.candidates.map((c) => c.rail),
   }
+}
+
+export const selectSatspathRoute = async (input: SatspathAutoInput): Promise<SatspathAutoResult> => {
+  if (input.sendMax) {
+    if (!Number.isSafeInteger(input.availableBalance) || input.availableBalance <= 0) {
+      return { ok: false, code: 'insufficient_funds' }
+    }
+    if (parseWholeSats(input.amountSatsText) !== input.availableBalance) return { ok: false, code: 'invalid_amount' }
+  }
+
+  let request = input
+  const seen = new Set<string>()
+  for (let attempt = 0; attempt < MAX_QUOTE_ATTEMPTS; attempt++) {
+    seen.add(request.amountSatsText)
+    const result = await selectSatspathRouteOnce(request)
+    if (!input.isCurrent()) return { ok: false, code: 'resolution_failed' }
+    if (!('retryAmount' in result)) return result
+
+    // Re-resolve every rail for the net amount, including a fresh amount-bound Lightning invoice.
+    const next = String(result.retryAmount)
+    if (seen.has(next)) break
+    request = { ...input, amountSatsText: next }
+  }
+  return { ok: false, code: 'invalid_quote' }
 }

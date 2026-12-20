@@ -832,6 +832,13 @@ export const translations = {
       invalidInvoice: 'The invoice does not match the verified payment or has expired.',
       invalidArkAddress: 'The verified Arkade address does not match this operator.',
       invalidQuote: 'The quote expired or changed. Compare routes again.',
+      maxButton: 'Max',
+      maxBudgetLabel: 'Max amount (incl. fee)',
+      maxFeeDeductedNotice: 'Fees are deducted from {balance} sats. The recipient receives the net amount.',
+      maxLightningNotice:
+        'When comparing routes, the alias and Lightning providers may see your full spendable balance. Adjusting for fees may require multiple invoice requests. You only pay when you sign.',
+      maxTotalLabel: 'Total spent (incl. fee)',
+      recipientAmountLabel: 'Recipient receives',
     },
     send: {
       amountAboveLnurlMax: 'Amount above LNURL max limit',
@@ -2168,6 +2175,13 @@ export const translations = {
       invalidInvoice: 'La factura no coincide con el pago verificado o venció.',
       invalidArkAddress: 'La dirección Arkade verificada no corresponde a este operador.',
       invalidQuote: 'La cotización venció o cambió. Compara las rutas de nuevo.',
+      maxButton: 'Máx',
+      maxBudgetLabel: 'Saldo a usar (incluye comisión)',
+      maxFeeDeductedNotice: 'Las comisiones se descuentan de {balance} sats. El destinatario recibe el monto neto.',
+      maxLightningNotice:
+        'Al comparar, los proveedores del alias y de Lightning pueden ver tu saldo disponible. Máx puede pedir varias facturas para ajustar la comisión. Solo se paga al firmar.',
+      maxTotalLabel: 'Total con comisión',
+      recipientAmountLabel: 'El destinatario recibe',
     },
     send: {
       amountAboveLnurlMax: 'Monto por encima del máximo LNURL',
@@ -3515,6 +3529,13 @@ export const translations = {
       invalidInvoice: 'A fatura não corresponde ao pagamento verificado ou expirou.',
       invalidArkAddress: 'O endereço Arkade verificado não corresponde a este operador.',
       invalidQuote: 'A cotação expirou ou mudou. Compare as rotas novamente.',
+      maxButton: 'Máx',
+      maxBudgetLabel: 'Valor máx. (incl. taxa)',
+      maxFeeDeductedNotice: 'As taxas são descontadas de {balance} sats. O destinatário recebe o valor líquido.',
+      maxLightningNotice:
+        'Ao comparar, os provedores do alias e da Lightning podem ver seu saldo disponível. Máx pode solicitar várias faturas para ajustar a taxa. Você só paga ao assinar.',
+      maxTotalLabel: 'Total gasto (incl. taxa)',
+      recipientAmountLabel: 'Destinatário recebe',
     },
     send: {
       amountAboveLnurlMax: 'Valor acima do máximo LNURL',

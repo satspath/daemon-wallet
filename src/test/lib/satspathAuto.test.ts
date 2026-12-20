@@ -1661,4 +1661,470 @@ describe('selectSatspathRoute', () => {
       expect(fetchSpy).not.toHaveBeenCalled()
     })
   })
+
+  describe('sendMax mode', () => {
+    const HOSTED = 'alice@daemon.satspath.com'
+    const HOSTED_BTC_ALIAS = 'alice@btc.daemon.satspath.com'
+    const HOSTED_BTC_DNS = 'alice.user._bitcoin-payment.btc.daemon.satspath.com'
+    const RAILS_DIGEST = 'ab'.repeat(32)
+    const idSk = secp256k1.utils.randomSecretKey()
+    const idPk = hex.encode(secp256k1.getPublicKey(idSk, true))
+    const payeeSk = secp256k1.utils.randomSecretKey()
+    const BALANCE = 1611
+
+    type HostedInv = ReturnType<typeof makeHostedInvoice>
+
+    const makeHostedInvoice = (amountSats: number, tag: string) => {
+      const paymentHash = sha256(new TextEncoder().encode(`max-${amountSats}-${tag}`))
+      const built = buildTestBolt11({
+        hrp: `lnbc${amountSats * 10}n`,
+        timestamp: NOW,
+        expiry: 300,
+        secretKey: payeeSk,
+        includePayee: true,
+        paymentHash,
+      })
+      return { ...built, paymentHashHex: hex.encode(paymentHash), amountSats }
+    }
+
+    const withHostedReq = (exp = NOW + 300) =>
+      Object.defineProperty({ identityPin: idPk, expiresAt: exp }, 'requestHostedInvoice', {
+        value: createHostedLightningRequester({
+          alias: HOSTED,
+          profileHash: 'cd'.repeat(32),
+          identityPin: idPk,
+          expiresAt: exp,
+        }),
+      })
+
+    const lnQuoteFor = (inv: HostedInv, fee: number, overrides: Partial<RouteQuote> = {}) =>
+      makeQuote({
+        railId: LIGHTNING_RAIL,
+        amount: inv.amountSats,
+        fee,
+        total: inv.amountSats + fee,
+        meta: { paymentHash: inv.paymentHashHex },
+        ...overrides,
+      })
+
+    const lnRouterFor = (entries: [HostedInv, () => Promise<RouteQuote> | RouteQuote][]) =>
+      makeRouter(async (req) => {
+        const match = entries.find(([inv]) => inv.invoice === req.raw)
+        return match ? [optionFor(LIGHTNING_RAIL, async () => match[1]())] : []
+      })
+
+    const mockHostedFetch = (byAmount: Map<number, HostedInv>) =>
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+        const body = JSON.parse(String(init?.body))
+        const inv = byAmount.get(body.amountSats)
+        if (!inv) return new Response('missing invoice', { status: 404 })
+        const expiresAt = NOW + 120
+        const digest = hostedInvoiceSigningHash({
+          ...body,
+          invoice: inv.invoice,
+          receiverPin: inv.receiverPin,
+          expiresAt,
+        })
+        const signature = hex.encode(secp256k1.sign(digest, idSk, { prehash: false, format: 'compact', lowS: true }))
+        return new Response(
+          JSON.stringify({ invoice: inv.invoice, receiverPin: inv.receiverPin, expiresAt, signature }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        )
+      })
+
+    const maxInput = (overrides: Partial<SatspathAutoInput> = {}) =>
+      baseInput({
+        alias: HOSTED,
+        amountSatsText: String(BALANCE),
+        walletNetwork: 'bitcoin',
+        ownArkAddress: mainnetArkDestination,
+        availableBalance: BALANCE,
+        sendMax: true,
+        ...overrides,
+      })
+
+    const disabledLoader = () => makeAdapterLoader(async () => Promise.reject(new Error('disabled')))
+
+    afterEach(() => {
+      vi.restoreAllMocks()
+    })
+
+    it('deducts fee for 1611 sat LN-only hosted alias with fresh invoices while manual mode rejects 1611', async () => {
+      const inv1611 = makeHostedInvoice(1611, 'a')
+      const inv1603 = makeHostedInvoice(1603, 'b')
+      mockHostedFetch(
+        new Map([
+          [1611, inv1611],
+          [1603, inv1603],
+        ]),
+      )
+      discoverProfileMock.mockImplementation(async () => withHostedReq())
+
+      const quote1611 = lnQuoteFor(inv1611, 8)
+      const quote1603 = lnQuoteFor(inv1603, 8)
+      const router = lnRouterFor([
+        [inv1611, () => quote1611],
+        [inv1603, () => quote1603],
+      ])
+      const { loadAdapter } = disabledLoader()
+
+      // Same input manually must remain receiver-exact and fail insufficient_funds.
+      const manualRes = await selectSatspathRoute(
+        maxInput({ sendMax: false, getRouter: async () => router, loadAdapter }),
+      )
+      expect(manualRes).toEqual({ ok: false, code: 'insufficient_funds' })
+
+      discoverProfileMock.mockClear()
+      const maxRes = await selectSatspathRoute(maxInput({ getRouter: async () => router, loadAdapter }))
+      expect(maxRes.ok).toBe(true)
+      if (!maxRes.ok) return
+      expect(maxRes.verification).toMatchObject({
+        rail: 'lightning',
+        alias: HOSTED,
+        address: inv1603.invoice,
+        amountSats: 1603,
+        autoFeeSats: 8,
+      })
+      expect(maxRes.verification.amountSats + (maxRes.verification.autoFeeSats ?? 0)).toBe(BALANCE)
+      expect(maxRes.pendingLnSend).toBe(quote1603)
+      expect(maxRes.pendingLnSend?.meta?.paymentHash).toBe(inv1603.paymentHashHex)
+      expect(inv1603.invoice).not.toBe(inv1611.invoice)
+      expect(inv1603.paymentHashHex).not.toBe(inv1611.paymentHashHex)
+      expect(discoverProfileMock).toHaveBeenCalledTimes(2)
+      expect(discoverProfileMock.mock.calls.map((c) => c[1])).toEqual([1611, 1603])
+      expect(quote1611.send).not.toHaveBeenCalled()
+      expect(quote1603.send).not.toHaveBeenCalled()
+    })
+
+    it('retries when fee changes up to 4 attempts, stops on cycles, exhaustion, and zero fee on retry', async () => {
+      const setupSequence = (seq: [number, number][]) => {
+        const invoices = new Map<number, HostedInv>()
+        const entries: [HostedInv, () => RouteQuote][] = []
+        seq.forEach(([amount, fee], idx) => {
+          const inv = makeHostedInvoice(amount, `s${idx}`)
+          invoices.set(amount, inv)
+          entries.push([inv, () => lnQuoteFor(inv, fee)])
+        })
+        const fetchSpy = mockHostedFetch(invoices)
+        discoverProfileMock.mockImplementation(async () => withHostedReq())
+        return { router: lnRouterFor(entries), fetchSpy }
+      }
+
+      const { loadAdapter } = disabledLoader()
+
+      // Converges on 4th attempt: 8 -> 10 -> 12 -> 12.
+      const ok4 = setupSequence([
+        [1611, 8],
+        [1603, 10],
+        [1601, 12],
+        [1599, 12],
+      ])
+      discoverProfileMock.mockClear()
+      const res4 = await selectSatspathRoute(maxInput({ getRouter: async () => ok4.router, loadAdapter }))
+      expect(res4.ok).toBe(true)
+      if (res4.ok) {
+        expect(res4.verification.amountSats).toBe(1599)
+        expect(res4.verification.autoFeeSats).toBe(12)
+        expect(res4.verification.amountSats + (res4.verification.autoFeeSats ?? 0)).toBe(BALANCE)
+      }
+      expect(discoverProfileMock).toHaveBeenCalledTimes(4)
+      ok4.fetchSpy.mockRestore()
+
+      // Exhausts 4 attempts: 8 -> 10 -> 12 -> 14.
+      const exhaust = setupSequence([
+        [1611, 8],
+        [1603, 10],
+        [1601, 12],
+        [1599, 14],
+      ])
+      discoverProfileMock.mockClear()
+      expect(await selectSatspathRoute(maxInput({ getRouter: async () => exhaust.router, loadAdapter }))).toEqual({
+        ok: false,
+        code: 'invalid_quote',
+      })
+      expect(discoverProfileMock).toHaveBeenCalledTimes(4)
+      exhaust.fetchSpy.mockRestore()
+
+      // Stops immediately on cycle: 8 -> 10 -> 8 (1603 already tried).
+      const cycle = setupSequence([
+        [1611, 8],
+        [1603, 10],
+        [1601, 8],
+      ])
+      discoverProfileMock.mockClear()
+      expect(await selectSatspathRoute(maxInput({ getRouter: async () => cycle.router, loadAdapter }))).toEqual({
+        ok: false,
+        code: 'invalid_quote',
+      })
+      expect(discoverProfileMock).toHaveBeenCalledTimes(3)
+      cycle.fetchSpy.mockRestore()
+
+      // Stops when fee drops to 0 on retry (1603 + 0 !== 1611).
+      const zeroRetry = setupSequence([
+        [1611, 8],
+        [1603, 0],
+      ])
+      discoverProfileMock.mockClear()
+      expect(await selectSatspathRoute(maxInput({ getRouter: async () => zeroRetry.router, loadAdapter }))).toEqual({
+        ok: false,
+        code: 'invalid_quote',
+      })
+      expect(discoverProfileMock).toHaveBeenCalledTimes(2)
+      zeroRetry.fetchSpy.mockRestore()
+    })
+
+    it('prefers zero-cost Ark immediately on attempt 1 with no retries', async () => {
+      discoverProfileMock.mockResolvedValue(withHostedReq())
+      const inv1611 = makeHostedInvoice(1611, 'ark')
+      mockHostedFetch(new Map([[1611, inv1611]]))
+      const { loadAdapter, prepare } = makeAdapterLoader(async (req) => {
+        if (req.rail === 'ark') {
+          const h = mainnetArkHandoff(NOW + 300)
+          return {
+            ...h,
+            alias: HOSTED,
+            amount_sats: req.amountSats,
+            payment_uri: `bitcoin:?ark=${mainnetArkDestination}&amount=${(req.amountSats / 1e8).toFixed(8)}`,
+            proof: { ...h.proof, dns_name: 'alice.user._bitcoin-payment.daemon.satspath.com' },
+          }
+        }
+        if (req.rail === 'onchain' && !req.identityPin) {
+          const h = mainnetOnchainHandoff(NOW + 300)
+          const onchainAlias = req.alias === HOSTED_BTC_ALIAS ? HOSTED_BTC_ALIAS : HOSTED
+          const dnsName =
+            onchainAlias === HOSTED_BTC_ALIAS ? HOSTED_BTC_DNS : 'alice.user._bitcoin-payment.daemon.satspath.com'
+          return {
+            ...h,
+            alias: onchainAlias,
+            amount_sats: req.amountSats,
+            payment_uri: `bitcoin:${MAINNET_ADDR}?amount=${(req.amountSats / 1e8).toFixed(8)}`,
+            proof: { ...h.proof, dns_name: dnsName },
+          }
+        }
+        throw new Error(`unexpected ${req.rail}`)
+      })
+      const router = makeRouter(async (req) => {
+        if (req.raw === inv1611.invoice) return [optionFor(LIGHTNING_RAIL, async () => lnQuoteFor(inv1611, 8))]
+        if (req.raw === MAINNET_ADDR) {
+          return [
+            optionFor(WALLET_EXIT_RAIL, async () =>
+              makeQuote({ railId: WALLET_EXIT_RAIL, amount: 1611, fee: 400, total: 2011 }),
+            ),
+          ]
+        }
+        return []
+      })
+
+      const res = await selectSatspathRoute(maxInput({ getRouter: async () => router, loadAdapter }))
+      expect(res.ok).toBe(true)
+      if (!res.ok) return
+      expect(res.verification).toMatchObject({ rail: 'ark', amountSats: 1611, autoFeeSats: 0 })
+      expect(res.verification.amountSats + (res.verification.autoFeeSats ?? 0)).toBe(BALANCE)
+      expect(res.comparedRails).toEqual(['ark', 'lightning', 'onchain'])
+      expect(prepare.mock.calls.filter(([r]) => r.rail === 'ark')).toHaveLength(1)
+      expect(prepare.mock.calls.filter(([r]) => r.rail === 'onchain')).toEqual([
+        [expect.objectContaining({ rail: 'onchain', alias: HOSTED_BTC_ALIAS, amountSats: 1611 })],
+      ])
+      expect(discoverProfileMock).toHaveBeenCalledTimes(1)
+    })
+
+    it('supports on-chain swap/exit max selection picking cheapest valid option', async () => {
+      const { loadAdapter, prepare } = makeAdapterLoader(async (req) => ({
+        ...signetOnchainHandoff(NOW + 300),
+        amount_sats: req.amountSats,
+        payment_uri: `bitcoin:${TESTNET_ADDR}?amount=${(req.amountSats / 1e8).toFixed(8)}`,
+      }))
+      const router = makeRouter(async (req) => [
+        optionFor(WALLET_EXIT_RAIL, async () =>
+          makeQuote({ railId: WALLET_EXIT_RAIL, amount: req.amount!, fee: 500, total: req.amount! + 500 }),
+        ),
+        optionFor(ONCHAIN_SWAP_RAIL, async () =>
+          makeQuote({ railId: ONCHAIN_SWAP_RAIL, amount: req.amount!, fee: 350, total: req.amount! + 350 }),
+        ),
+      ])
+
+      const res = await selectSatspathRoute(
+        baseInput({
+          amountSatsText: String(BALANCE),
+          availableBalance: BALANCE,
+          offchainAllowed: false,
+          requestInvoice: false,
+          sendMax: true,
+          getRouter: async () => router,
+          loadAdapter,
+        }),
+      )
+      expect(res.ok).toBe(true)
+      if (!res.ok) return
+      expect(res.verification).toMatchObject({
+        rail: 'onchain',
+        amountSats: 1261,
+        autoFeeSats: 350,
+        autoOnchainRailId: ONCHAIN_SWAP_RAIL,
+      })
+      expect(res.verification.amountSats + (res.verification.autoFeeSats ?? 0)).toBe(BALANCE)
+      expect(prepare.mock.calls.map(([r]) => r.amountSats)).toEqual([1611, 1261])
+    })
+
+    it('rejects overfee, invalid/malformed quotes, mismatched budget, and missing consent without retrying', async () => {
+      const inv1611 = makeHostedInvoice(1611, 'bad')
+      const inv1603 = makeHostedInvoice(1603, 'good')
+      const fetchSpy = mockHostedFetch(
+        new Map([
+          [1611, inv1611],
+          [1603, inv1603],
+        ]),
+      )
+      discoverProfileMock.mockImplementation(async () => withHostedReq())
+      const { loadAdapter } = disabledLoader()
+
+      // Overfee (fee >= balance) stops with insufficient_funds in 1 attempt.
+      const overfeeRouter = lnRouterFor([[inv1611, () => lnQuoteFor(inv1611, 1611)]])
+      discoverProfileMock.mockClear()
+      expect(await selectSatspathRoute(maxInput({ getRouter: async () => overfeeRouter, loadAdapter }))).toEqual({
+        ok: false,
+        code: 'insufficient_funds',
+      })
+      expect(discoverProfileMock).toHaveBeenCalledTimes(1)
+
+      // Bad payment hash, negative fee, and mismatched amount fail without retry.
+      for (const bad of [
+        lnQuoteFor(inv1611, 1, { meta: { paymentHash: 'ff'.repeat(32) } }),
+        lnQuoteFor(inv1611, -5),
+        lnQuoteFor(inv1611, 8, { amount: 1600, total: 1608 }),
+      ]) {
+        const badRouter = lnRouterFor([[inv1611, () => bad]])
+        discoverProfileMock.mockClear()
+        const res = await selectSatspathRoute(maxInput({ getRouter: async () => badRouter, loadAdapter }))
+        expect(res.ok).toBe(false)
+        expect(discoverProfileMock).toHaveBeenCalledTimes(1)
+      }
+
+      // Malformed cheap quote cannot poison price discovery against valid over-budget quote.
+      const mixedRouter = makeRouter(async (req) => {
+        if (req.raw === inv1611.invoice) {
+          return [
+            optionFor(LIGHTNING_RAIL, async () => lnQuoteFor(inv1611, 1, { meta: { paymentHash: '00'.repeat(32) } })),
+            optionFor(LIGHTNING_RAIL, async () => lnQuoteFor(inv1611, 8)),
+          ]
+        }
+        if (req.raw === inv1603.invoice) {
+          return [optionFor(LIGHTNING_RAIL, async () => lnQuoteFor(inv1603, 8))]
+        }
+        return []
+      })
+      const mixedRes = await selectSatspathRoute(maxInput({ getRouter: async () => mixedRouter, loadAdapter }))
+      expect(mixedRes.ok).toBe(true)
+      if (mixedRes.ok) {
+        expect(mixedRes.verification.amountSats).toBe(1603)
+        expect(mixedRes.verification.autoFeeSats).toBe(8)
+        expect(mixedRes.verification.amountSats + (mixedRes.verification.autoFeeSats ?? 0)).toBe(BALANCE)
+      }
+
+      // Missing consent on an LN-only alias (vetoed by registry) fails without profile calls.
+      const originalLocation = window.location
+      const railsFetchCalls: string[] = []
+      fetchSpy.mockImplementation(async (url) => {
+        const urlStr = String(url)
+        railsFetchCalls.push(urlStr)
+        if (urlStr.startsWith('/api/aliases/rails')) {
+          return new Response(
+            JSON.stringify({
+              alias: HOSTED,
+              digest: RAILS_DIGEST,
+              revision: 1,
+              rails: { ark: false, lightning: true, onchain: false },
+              pending: false,
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          )
+        }
+        return new Response('unexpected fetch', { status: 500 })
+      })
+      discoverProfileMock.mockClear()
+      try {
+        Object.defineProperty(window, 'location', {
+          configurable: true,
+          value: {
+            protocol: 'https:',
+            hostname: 'daemon.satspath.com',
+            origin: 'https://daemon.satspath.com',
+            port: '',
+          },
+        })
+        for (const override of [{}, { operatorUrl: undefined, operatorSigner: undefined }]) {
+          expect(await selectSatspathRoute(maxInput({ requestInvoice: false, ...override, loadAdapter }))).toEqual({
+            ok: false,
+            code: 'invoice_consent_required',
+          })
+        }
+      } finally {
+        Object.defineProperty(window, 'location', { configurable: true, value: originalLocation })
+      }
+      expect(railsFetchCalls.every((u) => u.startsWith('/api/aliases/rails'))).toBe(true)
+
+      // Non-positive balance and initial budget mismatch make zero profile calls.
+      expect(await selectSatspathRoute(maxInput({ availableBalance: 0, amountSatsText: '0', loadAdapter }))).toEqual({
+        ok: false,
+        code: 'insufficient_funds',
+      })
+      expect(await selectSatspathRoute(maxInput({ amountSatsText: '1000', loadAdapter }))).toEqual({
+        ok: false,
+        code: 'invalid_amount',
+      })
+      expect(discoverProfileMock).not.toHaveBeenCalled()
+    })
+
+    it('stops immediately without retrying or succeeding after cancellation', async () => {
+      const inv1611 = makeHostedInvoice(1611, 'c1')
+      const inv1603 = makeHostedInvoice(1603, 'c2')
+      mockHostedFetch(
+        new Map([
+          [1611, inv1611],
+          [1603, inv1603],
+        ]),
+      )
+      discoverProfileMock.mockImplementation(async () => withHostedReq())
+      const { loadAdapter } = disabledLoader()
+
+      // Cancel during attempt 1 quote -> no attempt 2.
+      let current = true
+      const routerCancel1 = lnRouterFor([
+        [
+          inv1611,
+          () => {
+            current = false
+            return lnQuoteFor(inv1611, 8)
+          },
+        ],
+      ])
+      discoverProfileMock.mockClear()
+      expect(
+        await selectSatspathRoute(
+          maxInput({ isCurrent: () => current, getRouter: async () => routerCancel1, loadAdapter }),
+        ),
+      ).toEqual({ ok: false, code: 'resolution_failed' })
+      expect(discoverProfileMock).toHaveBeenCalledTimes(1)
+
+      // Cancel during attempt 2 quote -> no success returned.
+      current = true
+      const routerCancel2 = lnRouterFor([
+        [inv1611, () => lnQuoteFor(inv1611, 8)],
+        [
+          inv1603,
+          () => {
+            current = false
+            return lnQuoteFor(inv1603, 8)
+          },
+        ],
+      ])
+      discoverProfileMock.mockClear()
+      expect(
+        await selectSatspathRoute(
+          maxInput({ isCurrent: () => current, getRouter: async () => routerCancel2, loadAdapter }),
+        ),
+      ).toEqual({ ok: false, code: 'resolution_failed' })
+      expect(discoverProfileMock).toHaveBeenCalledTimes(2)
+    })
+  })
 })

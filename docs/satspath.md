@@ -1,6 +1,10 @@
 # SatsPath alias payments
 
-Open **Send → Pay with SatsPath** for a BTC payment. Enter only an alias such as `chelo@example.com` and a positive whole number of sats. There is no manual payment-method selector, verification-method selector, or public key entry in **Pay with SatsPath**. The sheet is unavailable for asset transfers, designated currency accounts, and external app payment intents.
+Open **Send → Pay with SatsPath** for a BTC payment. Enter an alias such as `chelo@example.com` and choose an amount or **Max**. There is no manual payment-method selector, verification-method selector, or public key entry in **Pay with SatsPath**. The sheet is unavailable for asset transfers, designated currency accounts, and external app payment intents.
+
+A typed amount is the exact number of whole sats the recipient should receive. **Max** uses your spendable balance as the total, including fees. Tapping **Max** alone makes no network requests. Editing the amount switches back to an exact payment.
+
+When you compare routes with **Max**, the wallet deducts the quoted fee and checks the routes again for the resulting amount. Lightning providers may see your full spendable balance and receive multiple invoice requests. Review the recipient amount, fee and total before signing. A zero-fee route can use the full balance immediately. If the fee consumes the balance or the total cannot match it within four comparisons, the wallet stops without preparing a payment.
 
 ## Supported networks
 

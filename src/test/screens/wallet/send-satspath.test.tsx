@@ -146,6 +146,7 @@ import fixtures from '../../fixtures.json'
 import { forgetContact, saveContact } from '../../../lib/contacts'
 import { scheduleProofExpiry, type SatspathRail, type SatspathVerification } from '../../../lib/satspath'
 import { selectSatspathRoute } from '../../../lib/satspathAuto'
+import { translations } from '../../../lib/i18n'
 import { ONCHAIN_SWAP_RAIL } from '../../../lib/sendRouter'
 import {
   mockBackupContextValue,
@@ -2274,5 +2275,270 @@ describe('SatsPath auto-route off-chain and lowest-fee flow', () => {
     await act(async () => pending.resolve(ownAddress))
     expect(send).not.toHaveBeenCalled()
     expect(await screen.findByText(/operator changed/i)).toBeInTheDocument()
+  })
+})
+
+describe('SatspathSheet Max budget mode', () => {
+  beforeEach(() => {
+    brantaVerifyMock.mockClear()
+    discoverProfileMock.mockReset().mockResolvedValue(undefined)
+    initWasmMock.mockClear()
+    prepareMock.mockReset()
+    collaborativeExitMock.mockClear()
+    consoleErrorMock.mockClear()
+    consoleLogMock.mockClear()
+  })
+
+  const makeDynamicOnchainAdapter = () => {
+    const prepare = vi.fn(async (req: PrepareRequest) =>
+      req.rail === 'onchain'
+        ? onchainHandoff({ alias: req.alias, amountSats: req.amountSats })
+        : Promise.reject(new Error('skip')),
+    )
+    return { prepare, loadAdapter: vi.fn(async () => ({ prepare })) }
+  }
+
+  it('localizes the Max toggle as Max (EN), Máx (ES), and Máx (PT)', () => {
+    expect(translations.en.satspath.maxButton).toBe('Max')
+    expect(translations.es.satspath.maxButton).toBe('Máx')
+    expect(translations.pt.satspath.maxButton).toBe('Máx')
+  })
+
+  it('sets spendable balance without issuing requests on toggle, quotes exact net amount for 1611 sats, and applies net + fee === balance', async () => {
+    const { prepare, loadAdapter } = makeDynamicOnchainAdapter()
+    const getRouter = vi.fn(makeMockRouter(buildDefaultRouterOptions(111)))
+    const onClose = vi.fn()
+    const { onApply } = renderSatspathSheet({
+      availableBalance: 1611,
+      offchainAllowed: true,
+      getRouter,
+      loadAdapter,
+      onClose,
+    })
+
+    const maxBtn = getSheet().getByTestId('satspath-max')
+    expect(maxBtn).toHaveTextContent('Max')
+    expect(maxBtn).toHaveAttribute('aria-pressed', 'false')
+    expect(maxBtn).toBeEnabled()
+    expect(getSheet().queryByTestId('satspath-max-notice')).not.toBeInTheDocument()
+
+    fireEvent.click(maxBtn)
+
+    expect(maxBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(getSheet().getByTestId('satspath-amount')).toHaveValue('1611')
+    expect(getSheet().getByTestId('satspath-max-notice')).toHaveTextContent(/1,611 sats/)
+    expect(getSheet().getByTestId('satspath-lightning-notice')).toHaveTextContent(/multiple invoice requests/i)
+    // Clicking Max must not request invoices, resolve aliases, or call router.
+    expect(loadAdapter).not.toHaveBeenCalled()
+    expect(prepare).not.toHaveBeenCalled()
+    expect(discoverProfileMock).not.toHaveBeenCalled()
+    expect(getRouter).not.toHaveBeenCalled()
+
+    fillAlias('alex@example.com')
+    fireEvent.click(getResolveButton())
+
+    expect(await screen.findByTestId('satspath-verified-review')).toBeInTheDocument()
+    expect(prepare.mock.calls.filter(([req]) => req.rail === 'onchain').map(([req]) => req.amountSats)).toEqual([
+      1611, 1500,
+    ])
+    expect(getSheet().getByTestId('satspath-verified-review')).toHaveTextContent(/recipient receives/i)
+    expect(getSheet().getByTestId('satspath-verified-amount')).toHaveTextContent('1,500 sats')
+    expect(getSheet().getByTestId('satspath-verified-fee')).toHaveTextContent('111 sats')
+    expect(getSheet().getByTestId('satspath-verified-review')).toHaveTextContent(/total spent/i)
+    expect(getSheet().getByTestId('satspath-verified-total')).toHaveTextContent('1,611 sats')
+
+    fireEvent.click(getApplyButton())
+    expect(onApply).toHaveBeenCalledTimes(1)
+    const [appliedVerification, appliedPendingLn] = vi.mocked(onApply).mock.calls[0]
+    expect(appliedVerification.amountSats).toBe(1500)
+    expect(appliedVerification.autoFeeSats).toBe(111)
+    expect(appliedVerification.amountSats + (appliedVerification.autoFeeSats ?? 0)).toBe(1611)
+    expect(appliedPendingLn).toBeUndefined()
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps manual 1611 sats receiver-exact and rejects when fee exceeds spendable balance', async () => {
+    const { prepare, loadAdapter } = makeDynamicOnchainAdapter()
+    const { onApply } = renderSatspathSheet({
+      availableBalance: 1611,
+      getRouter: makeMockRouter(buildDefaultRouterOptions(111)),
+      loadAdapter,
+    })
+
+    fillAlias('alex@example.com')
+    fillAmount('1611')
+    expect(getSheet().getByTestId('satspath-max')).toHaveAttribute('aria-pressed', 'false')
+
+    fireEvent.click(getResolveButton())
+    expect(await getSheet().findByRole('alert')).toHaveTextContent(/insufficient funds/i)
+    expect(prepare).toHaveBeenCalledTimes(1)
+    expect(prepare).toHaveBeenCalledWith(expect.objectContaining({ amountSats: 1611 }))
+    expect(onApply).not.toHaveBeenCalled()
+  })
+
+  it('disables the Max toggle for zero, invalid, or unavailable contexts and while loading', async () => {
+    for (const badBalance of [0, -1, 1.5, Number.NaN]) {
+      const view = renderSatspathSheet({ availableBalance: badBalance })
+      expect(getSheet().getByTestId('satspath-max')).toBeDisabled()
+      view.unmount()
+    }
+
+    const unavailableView = renderSatspathSheet({ availableBalance: 1611, walletNetwork: 'testnet4' })
+    expect(getSheet().getByTestId('satspath-max')).toBeDisabled()
+    unavailableView.unmount()
+
+    const pending = deferred<unknown>()
+    const loadAdapter = vi.fn(async () => ({
+      prepare: (req: PrepareRequest) => (req.rail === 'onchain' ? pending.promise : Promise.reject(new Error('skip'))),
+    }))
+    renderSatspathSheet({ availableBalance: 1611, loadAdapter })
+    fillAlias('alex@example.com')
+    fireEvent.click(getSheet().getByTestId('satspath-max'))
+    fireEvent.click(getResolveButton())
+
+    await waitFor(() => expect(getSheet().getByTestId('satspath-max')).toBeDisabled())
+    await act(async () => {
+      pending.reject(new Error('done'))
+      await flushMicrotasks()
+    })
+    expect(getSheet().getByTestId('satspath-max')).toBeEnabled()
+  })
+
+  it('clears Max budget on toggle-off and cancels Max on manual edit even back to the same amount', async () => {
+    const { loadAdapter } = makeDynamicOnchainAdapter()
+    renderSatspathSheet({
+      availableBalance: 1611,
+      getRouter: makeMockRouter(buildDefaultRouterOptions(111)),
+      loadAdapter,
+    })
+
+    const maxBtn = getSheet().getByTestId('satspath-max')
+    const amountInput = getSheet().getByTestId('satspath-amount')
+
+    fireEvent.click(maxBtn)
+    expect(maxBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(amountInput).toHaveValue('1611')
+
+    // Toggle off clears the budget so it never becomes a manual exact amount.
+    fireEvent.click(maxBtn)
+    expect(maxBtn).toHaveAttribute('aria-pressed', 'false')
+    expect(amountInput).toHaveValue('')
+    expect(getSheet().queryByTestId('satspath-max-notice')).not.toBeInTheDocument()
+
+    // Re-enable Max, resolve a review, then manually edit back to 1611.
+    fillAlias('alex@example.com')
+    fireEvent.click(maxBtn)
+    fireEvent.click(getResolveButton())
+    expect(await screen.findByTestId('satspath-verified-review')).toBeInTheDocument()
+
+    fireEvent.change(amountInput, { target: { value: '161' } })
+    expect(maxBtn).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.queryByTestId('satspath-verified-review')).not.toBeInTheDocument()
+
+    fireEvent.change(amountInput, { target: { value: '1611' } })
+    expect(maxBtn).toHaveAttribute('aria-pressed', 'false')
+    expect(getSheet().queryByTestId('satspath-max-notice')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    { label: 'availableBalance change', patch: () => ({ availableBalance: 1500 }) },
+    { label: 'permission change', patch: () => ({ offchainAllowed: true }) },
+    { label: 'network change', patch: () => ({ walletNetwork: 'signet' }) },
+    { label: 'wallet instance change', patch: () => ({ wallet: makeMockWallet() }) },
+  ])('invalidates Max mode, budget amount, and review on $label', async ({ patch }) => {
+    const { loadAdapter } = makeDynamicOnchainAdapter()
+    const { rerenderSheet } = renderSatspathSheet({
+      availableBalance: 1611,
+      getRouter: makeMockRouter(buildDefaultRouterOptions(111)),
+      loadAdapter,
+    })
+
+    fillAlias('alex@example.com')
+    fireEvent.click(getSheet().getByTestId('satspath-max'))
+    fireEvent.click(getResolveButton())
+    expect(await screen.findByTestId('satspath-verified-review')).toBeInTheDocument()
+
+    rerenderSheet(patch())
+
+    expect(getSheet().getByTestId('satspath-max')).toHaveAttribute('aria-pressed', 'false')
+    expect(getSheet().getByTestId('satspath-amount')).toHaveValue('')
+    expect(getSheet().queryByTestId('satspath-max-notice')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('satspath-verified-review')).not.toBeInTheDocument()
+  })
+
+  it('invalidates Max mode and review on close/reopen and discards late responses', async () => {
+    const pending = deferred<unknown>()
+    const loadAdapter = vi.fn(async () => ({
+      prepare: (req: PrepareRequest) => (req.rail === 'onchain' ? pending.promise : Promise.reject(new Error('skip'))),
+    }))
+    const { onApply, rerenderSheet } = renderSatspathSheet({
+      availableBalance: 1611,
+      getRouter: makeMockRouter(buildDefaultRouterOptions(111)),
+      loadAdapter,
+    })
+
+    fillAlias('alex@example.com')
+    fireEvent.click(getSheet().getByTestId('satspath-max'))
+    fireEvent.click(getResolveButton())
+    await waitFor(() => expect(loadAdapter).toHaveBeenCalledTimes(1))
+
+    rerenderSheet({ isOpen: false })
+    await act(async () => {
+      pending.resolve(onchainHandoff({ amountSats: 1611 }))
+      await flushMicrotasks()
+    })
+
+    rerenderSheet({ isOpen: true })
+    expect(getSheet().getByTestId('satspath-max')).toHaveAttribute('aria-pressed', 'false')
+    expect(getSheet().getByTestId('satspath-amount')).toHaveValue('')
+    expect(screen.queryByTestId('satspath-verified-review')).not.toBeInTheDocument()
+    expect(onApply).not.toHaveBeenCalled()
+  })
+
+  it('clears Max review when quote expires', async () => {
+    vi.useFakeTimers()
+    try {
+      const { loadAdapter } = makeDynamicOnchainAdapter()
+      const { onApply } = renderSatspathSheet({
+        availableBalance: 1611,
+        getRouter: makeMockRouter(buildDefaultRouterOptions(111)),
+        loadAdapter,
+      })
+
+      fillAlias('alex@example.com')
+      fireEvent.click(getSheet().getByTestId('satspath-max'))
+      fireEvent.click(getResolveButton())
+
+      await act(async () => {
+        await flushMicrotasks()
+      })
+      expect(screen.getByTestId('satspath-verified-review')).toBeInTheDocument()
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(61_000)
+      })
+      expect(screen.queryByTestId('satspath-verified-review')).not.toBeInTheDocument()
+      expect(getSheet().getByRole('alert')).toHaveTextContent(/quote expired|proof expired/i)
+      expect(onApply).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('never enables Max mode during QR auto comparison', async () => {
+    mockPrepareByRail({
+      onchain: (req) => onchainHandoff({ alias: req.alias, amountSats: req.amountSats }),
+    })
+    const { getSendInfo } = renderStatefulSendForm({
+      balance: 1611,
+      outputFee: 111,
+      initialSendInfo: { ...emptySendInfo, recipient: 'satspath:alex@example.com?sats=1611' },
+    })
+
+    expect(await getSheet().findByRole('alert')).toHaveTextContent(/insufficient funds/i)
+    expect(getSheet().getByTestId('satspath-max')).toHaveAttribute('aria-pressed', 'false')
+    expect(prepareMock.mock.calls.some(([req]) => req.rail === 'lightning')).toBe(false)
+    expect(prepareMock.mock.calls.map(([req]) => req.amountSats)).toEqual([1611])
+    expect(getSendInfo().satspath).toBeUndefined()
   })
 })

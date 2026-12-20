@@ -56,6 +56,7 @@ interface SelectedRoute extends RouteCandidate {
   readonly feeSats: number
   readonly totalSats: number
   readonly expiresAt: number
+  readonly maxBudgetSats?: number
 }
 
 export default function SatspathSheet({
@@ -80,6 +81,7 @@ export default function SatspathSheet({
 
   const [alias, setAlias] = useState('')
   const [amountText, setAmountText] = useState('')
+  const [sendMax, setSendMax] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [selected, setSelected] = useState<SelectedRoute | null>(null)
@@ -123,6 +125,13 @@ export default function SatspathSheet({
               : t('satspath.errorOnchainNotAllowed')
     : ''
 
+  const hasValidMaxBalance =
+    typeof availableBalance === 'number' &&
+    Number.isSafeInteger(availableBalance) &&
+    availableBalance > 0 &&
+    availableBalance <= SATSPATH_MAX_SATS
+  const maxDisabled = Boolean(unavailable) || loading || !hasValidMaxBalance
+
   const context = JSON.stringify([
     walletNetwork ?? '',
     normalizedOperatorUrl,
@@ -140,6 +149,7 @@ export default function SatspathSheet({
     wallet,
     alias,
     amountText,
+    sendMax,
     requestInvoice: lightningEligible,
   })
   // Updated during render so in-flight isCurrent() checks reject stale work even before effects flush.
@@ -149,6 +159,7 @@ export default function SatspathSheet({
     wallet,
     alias,
     amountText,
+    sendMax,
     requestInvoice: lightningEligible,
   }
 
@@ -158,7 +169,9 @@ export default function SatspathSheet({
   }
 
   useEffect(() => {
-    if (isOpen && !wasOpenRef.current) {
+    const opening = isOpen && !wasOpenRef.current
+    const invalidated = !isOpen || opening || contextRef.current !== context || walletRef.current !== wallet
+    if (opening) {
       autoPending.current = Boolean(initialAlias && initialAmountSats)
       setAlias(initialAlias ?? '')
       setAmountText(
@@ -170,8 +183,13 @@ export default function SatspathSheet({
           : '',
       )
     }
-    if (!isOpen || !wasOpenRef.current || contextRef.current !== context || walletRef.current !== wallet) {
+    if (invalidated) {
       requestIdRef.current += 1
+      if (!opening && sendMax) {
+        // Never silently turn a Max budget into a manual exact receiver amount.
+        setAmountText('')
+      }
+      setSendMax(false)
       setError('')
       setSelected(null)
       setLoading(false)
@@ -179,7 +197,7 @@ export default function SatspathSheet({
     contextRef.current = context
     walletRef.current = wallet
     wasOpenRef.current = isOpen
-  }, [isOpen, initialAlias, initialAmountSats, context, wallet])
+  }, [isOpen, initialAlias, initialAmountSats, context, wallet, sendMax])
 
   // Cancel any pending async update on unmount while staying safe under React StrictMode remounts.
   useEffect(() => {
@@ -213,11 +231,25 @@ export default function SatspathSheet({
 
   const handleAmountChange = (value: string) => {
     clearReviewAndInvalidate()
+    setSendMax(false)
     setAmountText(value)
+  }
+
+  const handleToggleMax = () => {
+    if (maxDisabled) return
+    clearReviewAndInvalidate()
+    if (sendMax) {
+      setSendMax(false)
+      setAmountText('')
+      return
+    }
+    setSendMax(true)
+    setAmountText(String(availableBalance))
   }
 
   const validateRoute = (
     route: RouteCandidate,
+    maxBudgetSats?: number,
   ): { readonly ok: true; readonly selected: SelectedRoute } | { readonly ok: false; readonly message: string } => {
     const { verification, pendingLnSend } = route
     const nowSec = Math.floor(Date.now() / 1000)
@@ -269,9 +301,18 @@ export default function SatspathSheet({
     if (!Number.isSafeInteger(totalSats) || totalSats > availableBalance) {
       return { ok: false, message: t('send.insufficientFundsDetail', { balance: prettyNumber(availableBalance) }) }
     }
+    if (maxBudgetSats !== undefined && (maxBudgetSats !== availableBalance || totalSats !== maxBudgetSats)) {
+      return { ok: false, message: translateSatspathError('invalid_quote', t) }
+    }
     return {
       ok: true,
-      selected: { ...route, feeSats, totalSats, expiresAt: verification.expiresAt },
+      selected: {
+        ...route,
+        feeSats,
+        totalSats,
+        expiresAt: verification.expiresAt,
+        ...(maxBudgetSats !== undefined ? { maxBudgetSats } : {}),
+      },
     }
   }
 
@@ -279,13 +320,19 @@ export default function SatspathSheet({
     autoPending.current = false
     if (unavailable || loading || !alias.trim() || !amountText.trim()) return
 
+    const requestSendMax = !automatic && sendMax
+    const requestAmountText = requestSendMax ? String(availableBalance) : amountText
+    if (requestSendMax && (!hasValidMaxBalance || amountText !== String(availableBalance))) return
+
     const requestId = requestIdRef.current + 1
     requestIdRef.current = requestId
     const snapshot = {
       context,
       wallet,
       alias,
-      amountText,
+      amountText: requestAmountText,
+      sendMax: requestSendMax,
+      maxBudgetSats: requestSendMax ? availableBalance : undefined,
       requestInvoice: lightningEligible,
     }
     const isCurrent = () =>
@@ -296,6 +343,7 @@ export default function SatspathSheet({
       latestRef.current.wallet === snapshot.wallet &&
       latestRef.current.alias === snapshot.alias &&
       latestRef.current.amountText === snapshot.amountText &&
+      latestRef.current.sendMax === snapshot.sendMax &&
       latestRef.current.requestInvoice === snapshot.requestInvoice
 
     setLoading(true)
@@ -319,6 +367,7 @@ export default function SatspathSheet({
         getRouter: () => getRouterRef.current(),
         isCurrent,
         loadAdapter,
+        ...(snapshot.sendMax ? { sendMax: true } : {}),
       })
     } catch {
       if (!isCurrent()) return
@@ -334,11 +383,14 @@ export default function SatspathSheet({
       return
     }
 
-    const checked = validateRoute({
-      verification: result.verification,
-      pendingLnSend: result.pendingLnSend,
-      comparedRails: result.comparedRails,
-    })
+    const checked = validateRoute(
+      {
+        verification: result.verification,
+        pendingLnSend: result.pendingLnSend,
+        comparedRails: result.comparedRails,
+      },
+      snapshot.maxBudgetSats,
+    )
     if (!checked.ok) {
       setError(checked.message)
       return
@@ -357,6 +409,7 @@ export default function SatspathSheet({
       !autoReady ||
       unavailable ||
       loading ||
+      sendMax ||
       alias !== initialAlias ||
       amountText !== String(initialAmountSats)
     )
@@ -366,7 +419,7 @@ export default function SatspathSheet({
 
   const handleUseSelected = () => {
     if (!selected || !mountedRef.current || !isOpen) return
-    const checked = validateRoute(selected)
+    const checked = validateRoute(selected, selected.maxBudgetSats)
     if (!checked.ok) {
       setSelected(null)
       setError(checked.message)
@@ -379,8 +432,10 @@ export default function SatspathSheet({
   const proofSourceLabel = (source: SatspathVerification['proofSource']) =>
     source === 'signed_profile' ? t('satspath.sourceSignedProfile') : t('satspath.sourceDnssec')
 
-  const findDisabled = Boolean(unavailable) || loading || !alias.trim() || !amountText.trim()
+  const findDisabled =
+    Boolean(unavailable) || loading || !alias.trim() || !amountText.trim() || (sendMax && !hasValidMaxBalance)
   const activeIsLightning = selected?.verification.rail === 'lightning'
+  const selectedIsMax = selected?.maxBudgetSats !== undefined
 
   return (
     <SheetModal ariaLabel={t('satspath.sheetTitle')} isOpen={isOpen} onClose={onClose}>
@@ -415,7 +470,7 @@ export default function SatspathSheet({
             data-testid='satspath-lightning-notice'
             className='rounded-[var(--sp-radius-control)] border border-[var(--sp-rule-strong)] bg-[var(--sp-surface)] px-3 py-2 text-xs leading-relaxed text-foreground'
           >
-            {t('satspath.autoLightningNotice')}
+            {t(sendMax ? 'satspath.maxLightningNotice' : 'satspath.autoLightningNotice')}
           </div>
         ) : (
           <p id='satspath-method-desc' className='text-xs leading-relaxed text-[var(--sp-muted)]'>
@@ -443,7 +498,7 @@ export default function SatspathSheet({
           />
         </InputContainer>
 
-        <InputContainer label={t('satspath.amountLabel')}>
+        <InputContainer label={t(sendMax ? 'satspath.maxBudgetLabel' : 'satspath.amountLabel')}>
           <input
             id='satspath-amount'
             data-testid='satspath-amount'
@@ -451,14 +506,37 @@ export default function SatspathSheet({
             inputMode='numeric'
             autoComplete='off'
             spellCheck={false}
-            aria-label={t('satspath.amountLabel')}
+            aria-label={t(sendMax ? 'satspath.maxBudgetLabel' : 'satspath.amountLabel')}
+            aria-describedby={sendMax ? 'satspath-max-desc' : undefined}
             placeholder='21000'
-            className='input font-mono tabular-nums'
+            className='input min-w-0 flex-1 font-mono tabular-nums'
             value={amountText}
             onChange={(e) => handleAmountChange(e.target.value)}
             disabled={loading}
           />
+          <button
+            type='button'
+            data-testid='satspath-max'
+            aria-pressed={sendMax}
+            aria-describedby={sendMax ? 'satspath-max-desc' : undefined}
+            disabled={maxDisabled}
+            onClick={handleToggleMax}
+            className='inline-flex min-h-9 shrink-0 items-center justify-center rounded-[var(--sp-radius-chip)] border border-[var(--sp-rule-strong)] bg-[var(--sp-surface-raised)] px-3 font-mono text-xs font-semibold uppercase tracking-[0.06em] text-foreground transition-colors hover:bg-[var(--sp-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] disabled:cursor-not-allowed disabled:opacity-45 aria-pressed:border-[var(--sp-signal-border)] aria-pressed:bg-[var(--sp-signal-soft)] aria-pressed:text-[var(--sp-signal-text)]'
+          >
+            {t('satspath.maxButton')}
+          </button>
         </InputContainer>
+
+        {sendMax ? (
+          <p
+            id='satspath-max-desc'
+            role='note'
+            data-testid='satspath-max-notice'
+            className='text-xs leading-relaxed text-[var(--sp-muted)]'
+          >
+            {t('satspath.maxFeeDeductedNotice', { balance: prettyNumber(availableBalance, 0) })}
+          </p>
+        ) : null}
 
         {error ? (
           <div role='alert'>
@@ -511,8 +589,12 @@ export default function SatspathSheet({
                 </dd>
               </div>
               <div className='sp-dossier__row'>
-                <dt className='sp-dossier__key'>{t('satspath.amountLabel')}</dt>
-                <dd className='sp-dossier__val'>{prettyNumber(selected.verification.amountSats, 0)} sats</dd>
+                <dt className='sp-dossier__key'>
+                  {t(selectedIsMax ? 'satspath.recipientAmountLabel' : 'satspath.amountLabel')}
+                </dt>
+                <dd className='sp-dossier__val' data-testid='satspath-verified-amount'>
+                  {prettyNumber(selected.verification.amountSats, 0)} sats
+                </dd>
               </div>
               <div className='sp-dossier__row'>
                 <dt className='sp-dossier__key'>{t('satspath.feeLabel')}</dt>
@@ -521,7 +603,9 @@ export default function SatspathSheet({
                 </dd>
               </div>
               <div className='sp-dossier__row'>
-                <dt className='sp-dossier__key'>{t('satspath.totalLabel')}</dt>
+                <dt className='sp-dossier__key'>
+                  {t(selectedIsMax ? 'satspath.maxTotalLabel' : 'satspath.totalLabel')}
+                </dt>
                 <dd className='sp-dossier__val' data-testid='satspath-verified-total'>
                   {prettyNumber(selected.totalSats, 0)} sats
                 </dd>
