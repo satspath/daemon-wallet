@@ -218,7 +218,11 @@ export default function QrCode({ value, logo, plain }: QrCodeProps) {
     return svgContent ? (
       <div className='relative'>
         {svgContent.svg}
-        <div className='absolute top-1/2 left-1/2 aspect-square w-[16%] -translate-x-1/2 -translate-y-1/2 rounded-full bg-white p-[1.5%]'>
+        {/* The theme's white token turns black in dark mode. Match the QR's paper in both themes. */}
+        <div
+          aria-hidden='true'
+          className='absolute top-1/2 left-1/2 flex aspect-square w-[17%] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#fff] p-[2%]'
+        >
           {logo ?? <BrandMark variant='dark' className='h-full w-full' />}
         </div>
       </div>

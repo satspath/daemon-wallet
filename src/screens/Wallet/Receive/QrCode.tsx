@@ -66,7 +66,7 @@ import {
 } from '../../../lib/receive/receiveTargets'
 import { decodeInvoice } from '../../../lib/bolt11'
 import LnurlRailPanel from './LnurlRail'
-import ReceiveFormats, { FormatsCard, type FormatRow } from './ReceiveFormats'
+import ReceiveFormats, { FormatsCard, type FormatAction, type FormatRow } from './ReceiveFormats'
 import { useTranslation } from '../../../providers/language'
 import { TokenOnChainLogo } from '../../../components/ChainLogo'
 import TokenLogo, { tokenLogoTickerForTicker } from '../../../components/TokenLogo'
@@ -75,7 +75,7 @@ import { decodeCashInput } from '../../../lib/arkadeCash'
 import Scanner from '../../../components/Scanner'
 import { CashContext } from '../../../providers/cash'
 import ButtonsOnBottom from '@/components/ButtonsOnBottom'
-import { Check, ChevronDown, Copy, QrCode as QrIcon, ScanLine, Share, X, Zap } from 'lucide-react'
+import { Check, ChevronDown, Copy, ScanLine, Share, X, Zap } from 'lucide-react'
 import '../../sections.css'
 
 const railLogo = (rail: LnurlTokenRail, ring: string) => (
@@ -683,7 +683,7 @@ export default function ReceiveQRCode() {
     lnaddress: {
       icon: isLightningAlias ? <BrandMark size={24} /> : lightningMark('size-6'),
       title: isLightningAlias ? t('alias.lightningAlias') : t('receive.unifiedAddress'),
-      subtitle: isLightningAlias ? t('satspath.qrTitle') : t('receive.lnAddressSub'),
+      subtitle: isLightningAlias ? undefined : t('receive.lnAddressSub'),
     },
     lightning: satoshis
       ? {
@@ -749,7 +749,7 @@ export default function ReceiveQRCode() {
     ? t('receive.arkadeSub')
     : {
         full: (satoshis ? invoice : lnurl) ? t('receive.anyWalletHint') : t('receive.bitcoinWalletHint'),
-        lnaddress: aliasQr ? t('satspath.qrTitle') : t('receive.anyWalletHint'),
+        lnaddress: aliasQr ? '' : t('receive.anyWalletHint'),
         lightning: satoshis ? t('receive.lnInvoiceHint') : t('receive.hintLnAddress'),
         ark: t('receive.arkadeSub'),
         btc: t('receive.bitcoinSub'),
@@ -798,6 +798,26 @@ export default function ReceiveQRCode() {
   )
   const pillClass = 'sp-receive-asset'
   const showingQr = addressesCurrent && !hasError && !noPaymentMethods && Boolean(bip21Uri)
+  const qrActions: FormatAction[] = []
+  if (showingQr && !generating && canShowLnQr) {
+    qrActions.push({
+      id: 'receive-lightning-qr',
+      icon: lightningMark('size-6'),
+      title: `${t('settings.lightningAddress')} · QR`,
+      onClick: () => setLnQr(unifiedAddress),
+    })
+  }
+  if (showingQr && !generating && receiveAliases.length) {
+    qrActions.push({
+      id: 'receive-satspath-qr',
+      icon: <BrandMark size={24} />,
+      title: t('satspath.qrTitle'),
+      onClick: () => {
+        setQrAmount('')
+        setQrAlias(isLightningAlias ? unifiedAddress : receiveAliases[0])
+      },
+    })
+  }
   const qrLogo = isAssetReceive
     ? undefined
     : shown === 'token' && activeToken
@@ -998,31 +1018,6 @@ export default function ReceiveQRCode() {
                 </button>
               </div>
             ) : null}
-            {showingQr && !generating && canShowLnQr ? (
-              <button
-                type='button'
-                data-testid='receive-lightning-qr'
-                onClick={() => setLnQr(unifiedAddress)}
-                className='flex min-h-12 w-full max-w-85 items-center justify-center gap-2 rounded-xl border border-border bg-card px-3 text-sm font-semibold'
-              >
-                <Zap size={20} aria-hidden />
-                {t('settings.lightningAddress')} · QR
-              </button>
-            ) : null}
-            {showingQr && !generating && receiveAliases.length > 0 ? (
-              <button
-                type='button'
-                data-testid='receive-satspath-qr'
-                onClick={() => {
-                  setQrAmount('')
-                  setQrAlias(isLightningAlias ? unifiedAddress : receiveAliases[0])
-                }}
-                className='flex min-h-12 w-full max-w-85 items-center justify-center gap-2 rounded-xl border border-border bg-card px-3 text-sm font-semibold'
-              >
-                <QrIcon size={20} aria-hidden />
-                {t('satspath.qrTitle')}
-              </button>
-            ) : null}
             {showingQr && !generating && (shown === 'ark' || shown === 'full' || shown === 'lnaddress')
               ? receiveAliases
                   .filter(
@@ -1086,6 +1081,7 @@ export default function ReceiveQRCode() {
             formats={formatRows}
             active={shown}
             onPick={pickFormat}
+            actions={qrActions}
             tokens={tokenRows}
             onPickToken={pickToken}
           />
@@ -1113,8 +1109,13 @@ export default function ReceiveQRCode() {
             <div className='mx-auto w-full max-w-72' data-testid='lightning-qr-image'>
               <QrCode plain value={lnQr} logo={lightningMark('size-full')} />
             </div>
-            <button type='button' className='min-h-11 font-mono wrap-anywhere' onClick={() => handleCopy(lnQr)}>
-              {lnQr} {copied === lnQr ? <Check className='inline' /> : <Copy className='inline' />}
+            <button
+              type='button'
+              className='flex min-h-11 items-center justify-center gap-2 font-mono wrap-anywhere'
+              onClick={() => handleCopy(lnQr)}
+            >
+              {lnQr}
+              {copied === lnQr ? <Check size={16} className='shrink-0' /> : <Copy size={16} className='shrink-0' />}
             </button>
             <Button label={t('common.close')} onClick={() => setLnQr(undefined)} secondary />
           </div>

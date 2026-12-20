@@ -50,18 +50,22 @@ configure({ asyncUtilTimeout: 3_000 })
 
 // Every value the QR is rendered with, including renders the DOM no longer shows by the time a test looks.
 const qrValues = vi.hoisted(() => [] as string[])
-vi.mock('../../../components/QrCode', () => ({
-  default: ({ value, logo }: { value: string; logo?: ReactNode }) => {
-    qrValues.push(value)
-    return logo ? (
-      <div data-testid='qr-logo' aria-hidden='true'>
-        {logo}
-      </div>
-    ) : (
-      <div data-testid='qr-default-logo' aria-hidden='true' />
-    )
-  },
-}))
+vi.mock('../../../components/QrCode', async (importOriginal) => {
+  const { default: QrCode } = await importOriginal<typeof import('../../../components/QrCode')>()
+  return {
+    default: (props: React.ComponentProps<typeof QrCode>) => {
+      qrValues.push(props.value)
+      if (props.plain) return <QrCode {...props} />
+      return props.logo ? (
+        <div data-testid='qr-logo' aria-hidden='true'>
+          {props.logo}
+        </div>
+      ) : (
+        <div data-testid='qr-default-logo' aria-hidden='true' />
+      )
+    },
+  }
+})
 // A closed sheet leaves the DOM at once, so the titles it shares with the screen stay unique.
 vi.mock('../../../components/SheetModal', () => ({
   default: ({ isOpen, children }: { isOpen: boolean; children?: ReactNode }) =>
@@ -241,6 +245,11 @@ const expectLightningMark = (el: HTMLElement) => {
   expect(zap?.parentElement).toHaveAttribute('aria-hidden', 'true')
   expect(zap?.parentElement).toHaveClass('rounded-full', 'bg-yellow-500')
   expect(el.querySelector('img[src="/arkade-icon.svg"]')).not.toBeInTheDocument()
+}
+const expectSatspathMark = (el: HTMLElement) => {
+  const logo = el.querySelector('img[src="/brand/SatsPath-04-Marfil.svg"]')
+  expect(logo).toBeInTheDocument()
+  expect(logo?.parentElement).toHaveClass('bg-[#fff]')
 }
 
 let server: ReturnType<typeof fakeLnurlServer>
@@ -430,8 +439,15 @@ describe('Receive screen, rail composition', () => {
       const field = await screen.findByTestId('receive-lightning-address')
       expect(field).toHaveTextContent('SatsPath alias')
       expect(qrValues.at(-1)).toBe('satspath:' + alias)
-      fireEvent.click(screen.getByTestId('receive-lightning-qr'))
+      expectSatspathMark(screen.getByTestId('receive-qr'))
+      expect(screen.queryByText('Lightning address · QR')).not.toBeInTheDocument()
+      expect(screen.queryByText('SatsPath QR')).not.toBeInTheDocument()
+      const formats = within(await openFormats())
+      expect(formats.getByText('SatsPath QR')).toBeInTheDocument()
+      fireEvent.click(formats.getByRole('button', { name: 'Lightning address · QR' }))
+      expect(screen.queryByRole('radiogroup', { name: 'Other formats' })).not.toBeInTheDocument()
       expect(qrValues.at(-1)).toBe(alias)
+      expectLightningMark(screen.getByTestId('lightning-qr-image'))
       const ln = within(screen.getByTestId('lightning-qr-image').parentElement!)
       fireEvent.click(ln.getByRole('button', { name: 'Close' }))
       expect(screen.queryByText('other@daemon.satspath.com')).not.toBeInTheDocument()
@@ -447,10 +463,13 @@ describe('Receive screen, rail composition', () => {
       await act(async () => fireEvent.click(within(row).getByText(alias)))
       expect(copyToClipboard).toHaveBeenCalledTimes(1)
       expect(copyToClipboard).toHaveBeenCalledWith(alias)
-      fireEvent.click(screen.getByTestId('receive-satspath-qr'))
+      expect(screen.queryByTestId('receive-satspath-qr')).not.toBeInTheDocument()
+      fireEvent.click(within(await openFormats()).getByRole('button', { name: 'SatsPath QR' }))
+      expect(screen.queryByRole('radiogroup', { name: 'Other formats' })).not.toBeInTheDocument()
       const sheet = within(
         screen.getByTestId('satspath-qr-image').closest('[data-testid="sheet-modal"]') as HTMLElement,
       )
+      expectSatspathMark(screen.getByTestId('satspath-qr-image'))
       expect(qrValues.at(-1)).toBe('satspath:' + alias)
       fireEvent.click(sheet.getByRole('button', { name: 'other@daemon.satspath.com' }))
       expect(qrValues.at(-1)).toBe('satspath:other@daemon.satspath.com')
@@ -461,6 +480,8 @@ describe('Receive screen, rail composition', () => {
       expect(screen.queryByTestId('satspath-qr-image')).toBeNull()
       fireEvent.change(amount, { target: { value: '' } })
       expect(qrValues.at(-1)).toBe('satspath:other@daemon.satspath.com')
+      fireEvent.click(sheet.getByRole('button', { name: 'Close' }))
+      expect(qrValues.at(-1)).toBe(DECODABLE_ARK)
     } finally {
       names.mockRestore()
       verified.mockRestore()
@@ -496,6 +517,8 @@ describe('Receive screen, rail composition', () => {
 
     await screen.findByTestId('lnaddress-address-copy')
     const sheet = await openFormats()
+    expect(within(sheet).getByRole('button', { name: 'Lightning address · QR' })).toBeInTheDocument()
+    expect(within(sheet).queryByTestId('receive-satspath-qr')).not.toBeInTheDocument()
     const [first, second, ark, btc] = within(sheet).getAllByRole('radio')
     expect(first).toHaveAccessibleName(/^Unified address/)
     expect(first).toBeChecked()
@@ -525,7 +548,10 @@ describe('Receive screen, rail composition', () => {
     serve({ modes: ['session'], addresses: [namelessAddress()] })
     renderReceive()
 
-    const lightningRow = await within(await openFormats()).findByRole('radio', { name: /^Lightning(?! address)/ })
+    const formats = within(await openFormats())
+    const lightningRow = await formats.findByRole('radio', { name: /^Lightning(?! address)/ })
+    expect(formats.queryByTestId('receive-lightning-qr')).not.toBeInTheDocument()
+    expect(formats.queryByTestId('receive-satspath-qr')).not.toBeInTheDocument()
     expectLightningMark(lightningRow)
     fireEvent.click(lightningRow)
 
@@ -1120,7 +1146,7 @@ describe('Receive screen, token rails', () => {
 
     const sheet = await openFormats()
     await within(sheet).findByRole('button', { name: /^USDT on Arbitrum One/ })
-    const rails = within(sheet).getAllByRole('button')
+    const rails = within(within(sheet).getByRole('group', { name: 'Stablecoins' })).getAllByRole('button')
     expect(rails).toHaveLength(1)
     expect(rails[0]).toHaveTextContent('About 4.29 USDT')
   })
@@ -1130,7 +1156,7 @@ describe('Receive screen, token rails', () => {
     renderReceive(0, tokensOn)
     const sheet = await openFormats()
     const arbitrum = await within(sheet).findByRole('button', { name: /^USDT on Arbitrum One/ })
-    const rails = within(sheet).getAllByRole('button')
+    const rails = within(within(sheet).getByRole('group', { name: 'Stablecoins' })).getAllByRole('button')
     expect(rails).toEqual([arbitrum, within(sheet).getByRole('button', { name: /^USDT on Tron/ })])
     for (const rail of rails) expect(rail).toHaveTextContent('Set an amount first')
 

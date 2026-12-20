@@ -15,6 +15,10 @@ export interface FormatRow {
   compact?: boolean
 }
 
+export interface FormatAction extends FormatRow {
+  onClick: () => void
+}
+
 const CARD = 'sp-format-card'
 
 export default function ReceiveFormats(p: {
@@ -23,6 +27,7 @@ export default function ReceiveFormats(p: {
   formats: FormatRow[]
   active: string
   onPick: (id: string) => void
+  actions?: FormatAction[]
   tokens?: FormatRow[]
   onPickToken?: (id: string) => void
   /** Replaces the formats heading and its hint, for the asset list. */
@@ -52,13 +57,30 @@ export default function ReceiveFormats(p: {
             />
           ))}
         </div>
+        {p.actions?.length ? (
+          <div className={CARD}>
+            {p.actions.map((action) => (
+              <Row
+                key={action.id}
+                row={action}
+                data-testid={action.id}
+                aria-haspopup='dialog'
+                onClick={() => {
+                  p.onClose()
+                  action.onClick()
+                }}
+                trailing={<Chevron />}
+              />
+            ))}
+          </div>
+        ) : null}
         {p.tokens?.length ? (
           <FlexCol gap='0.625rem'>
             <FlexCol gap='0.1875rem'>
               <p className='sp-eyebrow'>{t('receive.methodStablecoins')}</p>
               <TextSecondary>{t('receive.stablecoinsSub')}</TextSecondary>
             </FlexCol>
-            <div className={CARD}>
+            <div className={CARD} role='group' aria-label={t('receive.methodStablecoins')}>
               {p.tokens.map((r) => (
                 <Row key={r.id} row={r} onClick={() => p.onPickToken?.(r.id)} trailing={<Chevron />} />
               ))}
