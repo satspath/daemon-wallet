@@ -213,30 +213,19 @@ hr {
     opacity 160ms var(--sp-ease);
 }
 
-.desktop-wallet-nav__item::after {
-  content: '';
+.desktop-wallet-nav__indicator {
   position: absolute;
   top: -1px;
-  left: 50%;
+  left: calc(50% - 0.75rem);
   width: 1.5rem;
   height: 2px;
   background: var(--sp-signal);
-  transform: translateX(-50%) scaleX(0);
-  transform-origin: center;
-  opacity: 0;
-  transition:
-    transform 180ms var(--sp-ease),
-    opacity 160ms var(--sp-ease);
+  pointer-events: none;
 }
 
 .desktop-wallet-nav__item--active {
   color: var(--fg);
   font-weight: 600;
-}
-
-.desktop-wallet-nav__item--active::after {
-  transform: translateX(-50%) scaleX(1);
-  opacity: 1;
 }
 
 .desktop-wallet-nav__item:disabled {
@@ -438,26 +427,17 @@ hr {
     line-height: 1;
   }
 
-  .desktop-wallet-nav__item::after {
+  .desktop-wallet-nav__indicator {
     top: auto;
-    right: 0;
     bottom: -1px;
     left: 0;
-    width: auto;
-    height: 2px;
-    transform: scaleX(0);
-    transform-origin: left center;
+    width: 100%;
   }
 
   .desktop-wallet-nav__item--active {
     background: transparent;
     color: var(--fg);
     font-weight: 600;
-  }
-
-  .desktop-wallet-nav__item--active::after {
-    transform: scaleX(1);
-    opacity: 1;
   }
 
   .desktop-wallet-nav__item:active:not(:disabled) {
@@ -1521,7 +1501,6 @@ html.palette-dark .sp-modal-card {
 
 @media (prefers-reduced-motion: reduce) {
   .desktop-wallet-nav__item,
-  .desktop-wallet-nav__item::after,
   .desktop-wallet-brand,
   .sp-header__back,
   .sp-header__aux,

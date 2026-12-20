@@ -369,8 +369,18 @@ export default function SignalField({ variant = 'hero', className }: SignalField
         ))}
 
         {/* Single vivid Señal path with restrained ambient bloom */}
-        <path d={geometry.signalPath} stroke='#FF273F' strokeOpacity='0.16' strokeWidth='5.5' strokeLinecap='round' />
         <path
+          className='sf-trace'
+          pathLength={1}
+          d={geometry.signalPath}
+          stroke='#FF273F'
+          strokeOpacity='0.16'
+          strokeWidth='5.5'
+          strokeLinecap='round'
+        />
+        <path
+          className='sf-trace'
+          pathLength={1}
           d={geometry.signalPath}
           stroke={`url(#${signalFadeId})`}
           strokeWidth={variant === 'unlock' ? '1.35' : '1.6'}
@@ -379,7 +389,7 @@ export default function SignalField({ variant = 'hero', className }: SignalField
       </g>
 
       {/* Lit terminal signal point */}
-      <g>
+      <g className='sf-terminal'>
         <circle
           className='sf-signal-halo'
           cx={round(terminal.x)}

@@ -93,6 +93,19 @@ describe('Init screen — passkey wallets', () => {
     Object.defineProperty(navigator, 'credentials', { value: {}, configurable: true })
   })
 
+  it('keeps keyboard focus on the method switch and restores the original wallet actions', () => {
+    const { navigate } = renderWithSpies()
+    const switchMethod = screen.getByRole('button', { name: tr.init.orUseAPasskey })
+    switchMethod.focus()
+    fireEvent.click(switchMethod)
+    expect(screen.getByRole('button', { name: tr.init.orUseAMnemonic })).toHaveFocus()
+    expect(screen.getByRole('button', { name: tr.init.logInWithPasskey })).toBeEnabled()
+    fireEvent.click(switchMethod)
+    expect(screen.getByRole('button', { name: tr.init.orUseAPasskey })).toHaveFocus()
+    fireEvent.click(screen.getByRole('button', { name: tr.init.restoreWallet }))
+    expect(navigate).toHaveBeenCalledWith(Pages.InitRestore)
+  })
+
   const startPasskeyWallet = async () => {
     fireEvent.click(screen.getByText(tr.init.orUseAPasskey))
     fireEvent.click(screen.getByText(tr.init.createWithPasskey))
