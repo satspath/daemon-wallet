@@ -41,7 +41,7 @@ export function usePortfolioBalanceDisplay() {
     return {
       balance: bitcoin.amount,
       maskedBalance: maskedBtc,
-      unit: bitcoin.unit,
+      unit: config.showBalance ? bitcoin.unit : '',
       secondaryBalance: '',
       secondaryUnit: '',
       maskedSecondary: maskedBtc,
@@ -55,7 +55,7 @@ export function usePortfolioBalanceDisplay() {
     minimumFractionDigits: decimals,
   })
   const balance = unknown ? t('common.unknown') : formatted.amount
-  const unit = unknown ? '' : formatted.unit
+  const unit = unknown || !config.showBalance ? '' : formatted.unit
 
   // Secondary line: the same total expressed in the configured bitcoin unit.
   const secondary = formatBitcoinAmountParts(Math.max(totalSats, 0), config.unit, {
@@ -73,9 +73,7 @@ export function usePortfolioBalanceDisplay() {
         : `•••• ${config.currency}`
 
   const maskedSecondary =
-    config.unit === Unit.BIP177
-      ? `${BITCOIN_SYMBOL}••••`
-      : `•••• ${config.unit === Unit.SATS ? (totalSats === 1 ? 'sat' : 'sats') : config.unit}`
+    config.unit === Unit.BIP177 ? `${BITCOIN_SYMBOL}••••` : `•••• ${config.unit === Unit.SATS ? 'sats' : config.unit}`
 
   // When the currency is BTC both lines show the same total; hide the
   // redundant secondary line.
@@ -86,7 +84,7 @@ export function usePortfolioBalanceDisplay() {
     maskedBalance,
     unit,
     secondaryBalance: secondary.amount,
-    secondaryUnit: secondary.unit,
+    secondaryUnit: config.showBalance ? secondary.unit : '',
     maskedSecondary,
     showSecondary,
   }

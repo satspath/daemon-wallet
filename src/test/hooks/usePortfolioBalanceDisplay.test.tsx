@@ -8,11 +8,21 @@ import { ConfigContext } from '../../providers/config'
 import { FiatContext } from '../../providers/fiat'
 import { mockConfigContextValue, mockFiatContextValue, mockWalletContextValue } from '../screens/mocks'
 
-function wrapper({ currency, unit, balance = 0 }: { currency: Currencies; unit: Unit; balance?: number }) {
+function wrapper({
+  currency,
+  unit,
+  balance = 0,
+  showBalance = true,
+}: {
+  currency: Currencies
+  unit: Unit
+  balance?: number
+  showBalance?: boolean
+}) {
   const config = {
     currency,
     unit,
-    showBalance: true,
+    showBalance,
   } as any
   return function Wrapper({ children }: { children: ReactNode }) {
     return (
@@ -85,4 +95,14 @@ describe('usePortfolioBalanceDisplay', () => {
     })
     expect(result.current.balance).toBe('Unknown')
   })
+})
+
+it.each(Object.values(Currencies))('omits duplicate unit labels when hiding %s', (currency) => {
+  const { result } = renderHook(() => usePortfolioBalanceDisplay(), {
+    wrapper: wrapper({ currency, unit: Unit.BTC, showBalance: false }),
+  })
+  expect(result.current.unit).toBe('')
+  expect(result.current.secondaryUnit).toBe('')
+  expect(result.current.maskedSecondary).toBe('•••• BTC')
+  expect(result.current.maskedBalance).toContain('••••')
 })
