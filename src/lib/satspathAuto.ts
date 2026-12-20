@@ -1,6 +1,7 @@
 import { arkRail, PaymentRouter, type IWallet, type PaymentRequest, type RouteQuote } from '@arkade-os/sdk'
 import { chooseLowestFeePreview, type FeePreviewQuote, type PreviewNetwork } from '@satspath/wasm/wallet'
 import { discoverSatspathProfile } from './satspathProfile'
+import { isHostedLightningAlias, type HostedLightningFn } from './hostedLightning'
 import {
   canonicalizeSatspathAlias,
   matchesArkOperator,
@@ -52,6 +53,7 @@ interface ValidatedProfile {
   readonly receiverPin?: string
   readonly expiresAt: number
   readonly loadAdapter?: () => Promise<SatspathAdapterLike>
+  readonly requestHostedInvoice?: HostedLightningFn
 }
 
 interface PricedCandidate {
@@ -103,7 +105,7 @@ const deriveArkPins = (signer?: string): string[] => {
 
 const validateProfile = (raw: unknown, now: number): ValidatedProfile | undefined => {
   if (!isRecord(raw)) return undefined
-  const { identityPin, receiverPin, expiresAt, loadAdapter } = raw
+  const { identityPin, receiverPin, expiresAt, loadAdapter, requestHostedInvoice } = raw
   if (typeof identityPin !== 'string' || !COMPRESSED_PUBKEY_RE.test(identityPin.trim())) return undefined
   if (typeof expiresAt !== 'number' || !Number.isSafeInteger(expiresAt) || expiresAt <= now) return undefined
   if (
@@ -113,11 +115,15 @@ const validateProfile = (raw: unknown, now: number): ValidatedProfile | undefine
     return undefined
   }
   if (loadAdapter !== undefined && typeof loadAdapter !== 'function') return undefined
+  if (requestHostedInvoice !== undefined && typeof requestHostedInvoice !== 'function') return undefined
   return {
     identityPin: identityPin.trim().toLowerCase(),
     ...(typeof receiverPin === 'string' ? { receiverPin: receiverPin.trim().toLowerCase() } : {}),
     expiresAt,
     ...(typeof loadAdapter === 'function' ? { loadAdapter: loadAdapter as () => Promise<SatspathAdapterLike> } : {}),
+    ...(receiverPin === undefined && typeof requestHostedInvoice === 'function'
+      ? { requestHostedInvoice: requestHostedInvoice as HostedLightningFn }
+      : {}),
   }
 }
 
@@ -401,8 +407,44 @@ const resolveLightning = async (
 ): Promise<ResolveOutcome> => {
   const profile = await getProfile()
   if (!input.isCurrent() || !profile) return { ok: false, code: 'resolution_failed' }
-  if (!profile.receiverPin) return { ok: false, code: 'invalid_receiver_pin' }
+  if (!profile.receiverPin && !profile.requestHostedInvoice) return { ok: false, code: 'invalid_receiver_pin' }
   if (profile.expiresAt - nowSec() < MIN_INVOICE_TTL_SEC) return { ok: false, code: 'expired_proof' }
+
+  if (!profile.receiverPin) {
+    if (
+      !profile.requestHostedInvoice ||
+      input.walletNetwork !== 'bitcoin' ||
+      input.requestInvoice !== true ||
+      !isHostedLightningAlias(alias)
+    ) {
+      return { ok: false, code: 'invalid_receiver_pin' }
+    }
+    const amountSats = parseWholeSats(amountSatsText)
+    if (amountSats === null) return { ok: false, code: 'invalid_amount' }
+    const controller = new AbortController()
+    const bounded = await runBounded(input.isCurrent, (isActive) =>
+      profile.requestHostedInvoice!({
+        amountSats,
+        walletNetwork: input.walletNetwork,
+        operatorUrl: input.operatorUrl,
+        requestInvoice: input.requestInvoice,
+        isActive,
+        signal: controller.signal,
+      }),
+    )
+    if (!bounded.ok && bounded.timedOut) controller.abort()
+    if (!input.isCurrent()) return { ok: false, code: 'resolution_failed' }
+    if (!bounded.ok) {
+      return { ok: false, code: 'resolution_failed', ...(bounded.timedOut ? { timedOut: true as const } : {}) }
+    }
+    if (!bounded.value.ok) return bounded.value
+    const afterNow = nowSec()
+    const expiresAt = clipExpiry(bounded.value.verification.expiresAt, profile.expiresAt, afterNow)
+    if (expiresAt === null || expiresAt - afterNow < MIN_INVOICE_TTL_SEC) {
+      return { ok: false, code: 'expired_proof' }
+    }
+    return { ok: true, verification: Object.freeze({ ...bounded.value.verification, expiresAt }) }
+  }
 
   const resolved = await resolveBounded(
     input,

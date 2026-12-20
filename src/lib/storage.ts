@@ -1,5 +1,5 @@
 import { AssetDetails } from '@arkade-os/sdk'
-import { Config, LnSendActivity, Wallet } from '../lib/types'
+import { Config, LnSendActivity, PaymentRail, Wallet } from '../lib/types'
 import { consoleError } from './logs'
 import { isValidUrl } from './validators'
 
@@ -80,6 +80,7 @@ export type TransactionActivityMetadata = {
   assetAction?: 'issued' | 'reissued' | 'burned'
   destination?: string
   satspathAlias?: string
+  paymentRail?: PaymentRail
   /** When a unilaterally exited VTXO's exit transaction confirmed onchain, in
    * unix seconds. Shares its entry with the receive row that was created by the
    * same txid — harmless, since the graft in `activityHistory` reads none of

@@ -507,6 +507,65 @@ describe('lightning send activities', () => {
     expect(rows[0].lnurl).toBeUndefined()
   })
 
+  it('preserves real lnurl resolver metadata when an LNURL send is absorbed by its Lightning swap', () => {
+    const lnurlWithMeta: Activity['intent'] = {
+      kind: 'lnurl-send',
+      label: '→ alice@pay.example',
+      metadata: { target: 'alice@pay.example', rail: 'lnurl-lightning' },
+    }
+    const rows = activitiesToTxs(
+      [
+        { ...activity(`swap:${RFQ_ID}`, [funding], lnIntent('pending')), amount: -1_030 },
+        { ...activity('sent:funding-txid', [funding], lnurlWithMeta), amount: -1_030 },
+      ],
+      empty,
+    )
+
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({
+      historyKey: `swap:${RFQ_ID}`,
+      lnSwap: { label: 'Lightning send' },
+      lnurl: { address: 'alice@pay.example', rail: 'lnurl-lightning' },
+    })
+  })
+
+  it('does not attach ambiguous or incompatible absorbed lnurl metadata onto a corridor send', () => {
+    const first: Activity['intent'] = {
+      kind: 'lnurl-send',
+      label: '→ first@pay.example',
+      metadata: { target: 'first@pay.example', rail: 'lnurl-lightning' },
+    }
+    const second: Activity['intent'] = {
+      kind: 'lnurl-send',
+      label: '→ second@pay.example',
+      metadata: { target: 'second@pay.example', rail: 'lnurl-lightning' },
+    }
+    const [ambiguous] = activitiesToTxs(
+      [
+        { ...activity(`swap:${RFQ_ID}`, [funding], lnIntent('pending')), amount: -1_030 },
+        { ...activity('sent:funding-txid', [funding], first), amount: -1_030 },
+        { ...activity('sent:funding-txid-2', [funding], second), amount: -1_030 },
+      ],
+      empty,
+    )
+    expect(ambiguous.lnurl).toBeUndefined()
+
+    const onchainIntent: Activity['intent'] = {
+      kind: 'swap',
+      label: 'Onchain send',
+      outcome: 'pending',
+      metadata: { rfqId: RFQ_ID, swapKind: 'onchain_send' },
+    }
+    const [onchain] = activitiesToTxs(
+      [
+        { ...activity(`swap:${RFQ_ID}`, [funding], onchainIntent), amount: -1_030 },
+        { ...activity('sent:funding-txid', [funding], first), amount: -1_030 },
+      ],
+      empty,
+    )
+    expect(onchain.lnurl).toBeUndefined()
+  })
+
   it('still shows an LNURL send no other group covers', () => {
     const paid = arkTx('ark-txid', { type: 'SENT' as ArkTransaction['type'], amount: 2_100 })
     const rows = activitiesToTxs([activity('sent:ark-txid', [paid], lnurlSendIntent)], empty)
@@ -875,7 +934,7 @@ describe('lnurl resolvers, driven end to end from the installed package', () => 
     const [row] = activitiesToTxs(await activityHistoryOf([claim], [namelessReceive()], []), empty)
 
     expect(row.lnurl).toEqual({ address: undefined, rail: 'arkade' })
-    expect(lnurlLabel(row, t)).toBe('Received via arkade')
+    expect(lnurlLabel(row, t)).toBe('Received via Arkade')
   })
 
   it('carries a real send onto the row and its rendered label', async () => {

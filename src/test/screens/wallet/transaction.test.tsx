@@ -24,7 +24,8 @@ import { NavigationContext } from '../../../providers/navigation'
 import { BackupContext } from '../../../providers/backup'
 import { ConfigContext } from '../../../providers/config'
 import { FiatContext } from '../../../providers/fiat'
-import { Currencies } from '../../../lib/types'
+import { Currencies, Language, type Tx } from '../../../lib/types'
+import { LanguageContext, translate } from '../../../providers/language'
 import { AssetsContext } from '../../../providers/assets'
 import { MUTINYNET_USDT_ASSET_ID } from '../../../lib/accountAssets'
 import { SwapsContext } from '../../../providers/swaps'
@@ -798,6 +799,92 @@ describe('Transaction screen', () => {
 
     expect(screen.getByText('USD to BRL')).toBeInTheDocument()
     expect(screen.queryByText(/USDT|DEPIX/)).not.toBeInTheDocument()
+    expect(screen.queryByTestId('Rail')).not.toBeInTheDocument()
+  })
+
+  const renderReceipt = (txInfo: Tx, language: Language = Language.English) =>
+    render(
+      <LanguageContext.Provider value={{ language, t: (key, params) => translate(language, key, params) }}>
+        <NavigationContext.Provider value={mockNavigationContextValue}>
+          <OperatorContext.Provider value={mockOperatorContextValue}>
+            <ConfigContext.Provider
+              value={{ ...mockConfigContextValue, config: { ...mockConfigContextValue.config, language } }}
+            >
+              <FiatContext.Provider value={mockFiatContextValue}>
+                <FlowContext.Provider value={{ ...mockFlowContextValue, txInfo }}>
+                  <WalletContext.Provider value={{ ...mockWalletContextValue, txs: [txInfo] }}>
+                    <LimitsContext.Provider value={mockLimitsContextValue}>
+                      <Transaction />
+                    </LimitsContext.Provider>
+                  </WalletContext.Provider>
+                </FlowContext.Provider>
+              </FiatContext.Provider>
+            </ConfigContext.Provider>
+          </OperatorContext.Provider>
+        </NavigationContext.Provider>
+      </LanguageContext.Provider>,
+    )
+
+  it('shows Rail and Recipient without duplicating Corridor on an LNURL Lightning swap send', () => {
+    const txInfo: Tx = {
+      ...mockTxInfo,
+      boardingTxid: '',
+      destination: 'lnbc10u1ptestinvoice',
+      redeemTxid: 'ln-funding-tx',
+      type: 'sent',
+      lnSwap: {
+        label: 'Lightning send',
+        outcome: 'settled',
+        corridor: 'lightning',
+        fundingTxid: 'ln-funding-tx',
+        spendTxid: 'ln-spend-tx',
+      },
+      lnurl: { address: 'bob@pay.example', rail: 'lnurl-lightning' },
+    }
+
+    renderReceipt(txInfo)
+
+    expect(screen.getByTestId('Recipient')).toHaveTextContent('bob@pay.example')
+    expect(screen.getByTestId('Rail')).toHaveTextContent('Lightning')
+    expect(screen.queryByTestId('Corridor')).not.toBeInTheDocument()
+  })
+
+  it('shows full destination text when destination is a long alias without promoting it to Payment alias', () => {
+    const longAlias = 'store-payments@very-long-merchant-domain.example'
+    const txInfo: Tx = {
+      ...mockTxInfo,
+      boardingTxid: '',
+      destination: longAlias,
+      redeemTxid: 'alias-dest-tx',
+      type: 'sent',
+      lnSwap: { label: 'Lightning send', outcome: 'pending', fundingTxid: 'alias-dest-tx' },
+    }
+
+    renderReceipt(txInfo)
+
+    expect(screen.getByTestId('Destination')).toHaveTextContent(longAlias)
+    expect(screen.queryByTestId('Payment alias')).not.toBeInTheDocument()
+    expect(screen.getByTestId('Rail')).toHaveTextContent('Lightning')
+  })
+
+  it('shows Bitcoin en cadena on an exit receipt in Spanish without fabricating a sender', () => {
+    const exitTxInfo: Tx = {
+      amount: 5_000,
+      boardingTxid: '',
+      createdAt: 1_700_090_000,
+      explorable: 'exit-txid-es',
+      networkFee: 0,
+      preconfirmed: false,
+      redeemTxid: 'exit-txid-es',
+      roundTxid: '',
+      settled: true,
+      type: 'exit',
+    }
+
+    renderReceipt(exitTxInfo, Language.Spanish)
+
+    expect(screen.getByTestId('Vía')).toHaveTextContent('Bitcoin en cadena')
+    expect(screen.queryByTestId('De')).not.toBeInTheDocument()
   })
 
   it.each([

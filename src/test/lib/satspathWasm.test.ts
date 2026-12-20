@@ -35,6 +35,9 @@ class FakeWorker {
   readonly options?: WorkerOptions
   terminated = false
   postedMessages: { message: unknown; transfer?: Transferable[] }[] = []
+  onmessage: Listener | null = null
+  onerror: Listener | null = null
+  onmessageerror: Listener | null = null
   private readonly listeners = new Map<string, Set<Listener>>()
 
   constructor(url: string | URL, options?: WorkerOptions) {
@@ -66,6 +69,15 @@ class FakeWorker {
   }
 
   emit(type: string, event: unknown): void {
+    const handler =
+      type === 'message'
+        ? this.onmessage
+        : type === 'error'
+          ? this.onerror
+          : type === 'messageerror'
+            ? this.onmessageerror
+            : null
+    handler?.(event)
     for (const listener of [...(this.listeners.get(type) ?? [])]) {
       listener(event)
     }
@@ -382,5 +394,132 @@ describe('public/satspath-compiler.js', () => {
       { protocol: PROTOCOL, type: 'error', requestId: 'req-bad-magic', code: 'invalid_bytes' },
     ])
     expect(harness.isClosed()).toBe(false)
+  })
+})
+
+describe('isolatedVerification verifiedProfileBytes', () => {
+  beforeEach(() => {
+    vi.resetModules()
+    vi.useFakeTimers()
+    mockState.wasmUrl = '/assets/satspath_wasm_bg-abc123.wasm'
+    FakeWorker.instances = []
+    FakeWorker.handler = () => {}
+    vi.stubGlobal('Worker', FakeWorker as unknown as typeof Worker)
+    vi.stubGlobal('fetch', vi.fn())
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  it('returns canonical bytes from the worker without fetching operator info', async () => {
+    const expected = new Uint8Array([1, 2, 3, 4])
+    const fetchMock = vi.mocked(fetch).mockResolvedValueOnce(makeWasmResponse())
+    FakeWorker.handler = (worker, message) => {
+      const req = message as { operation: string; input: string }
+      expect(req.operation).toBe('verifiedProfileBytes')
+      expect(req.input).toBe('{"profile":{},"signature":"ab"}')
+      worker.emit('message', { origin: '', data: { type: 'result', value: expected } })
+    }
+
+    const { isolatedVerification } = await loadLoader()
+    const result = await isolatedVerification('verifiedProfileBytes', '{"profile":{},"signature":"ab"}')
+    expect(result).toEqual(expected)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(FakeWorker.instances[0].terminated).toBe(true)
+  })
+
+  it('denies all packet forwarding for verifiedProfileBytes', async () => {
+    const fetchMock = vi.mocked(fetch).mockResolvedValueOnce(makeWasmResponse())
+    FakeWorker.handler = (worker) => {
+      worker.emit('message', {
+        origin: '',
+        data: { type: 'packet', id: 1, operator: false, google: true, packet: new Uint8Array([1, 2]) },
+      })
+    }
+
+    const { isolatedVerification } = await loadLoader()
+    await expect(isolatedVerification('verifiedProfileBytes', '{}')).rejects.toMatchObject({ code: 'worker_error' })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(FakeWorker.instances[0].terminated).toBe(true)
+  })
+
+  it('propagates worker failure for verifiedProfileBytes', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(makeWasmResponse())
+    FakeWorker.handler = (worker) => {
+      worker.emit('message', { origin: '', data: { type: 'failure', code: 'worker_error' } })
+    }
+
+    const { isolatedVerification } = await loadLoader()
+    await expect(isolatedVerification('verifiedProfileBytes', '{}')).rejects.toThrow('Verification failed')
+    expect(FakeWorker.instances[0].terminated).toBe(true)
+  })
+})
+
+describe('src/satspathVerifier.worker.ts verifiedProfileBytes', () => {
+  afterEach(() => {
+    vi.resetModules()
+    vi.unstubAllGlobals()
+    vi.doUnmock('@satspath/wasm/signed-profile')
+    vi.doUnmock('@satspath/wasm/wallet')
+  })
+
+  it('returns canonical_profile_json only after verify_signed_profile returns true', async () => {
+    const initSync = vi.fn()
+    const verifySignedProfile = vi.fn()
+    const canonicalProfileJson = vi.fn()
+    const posted: unknown[] = []
+    const wasmBytes = makeWasmBuffer()
+    const digest = await crypto.subtle.digest('SHA-256', wasmBytes)
+    const digestHex = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('')
+
+    vi.stubGlobal('__VERIFIER_SHA256__', digestHex)
+    vi.stubGlobal('postMessage', (msg: unknown) => {
+      posted.push(msg)
+    })
+    vi.doMock('@satspath/wasm/signed-profile', () => ({
+      initSync,
+      Bip353Resolver: class {},
+      verify_signed_profile: verifySignedProfile,
+      canonical_profile_json: canonicalProfileJson,
+    }))
+    vi.doMock('@satspath/wasm/wallet', () => ({
+      createWalletAdapter: vi.fn(),
+    }))
+
+    const runWorker = async (input: string) => {
+      vi.resetModules()
+      posted.length = 0
+      await import('../../satspathVerifier.worker')
+      await (self as unknown as { onmessage: (ev: { data: unknown }) => Promise<void> }).onmessage({
+        data: { bytes: wasmBytes.slice(0), operation: 'verifiedProfileBytes', input },
+      })
+      return [...posted]
+    }
+
+    // Valid signature returns canonical bytes.
+    const expectedBytes = new Uint8Array([123, 125])
+    verifySignedProfile.mockReturnValueOnce(true)
+    canonicalProfileJson.mockReturnValueOnce(expectedBytes)
+    const okMessages = await runWorker('{"profile":{"a":1},"signature":"00"}')
+    expect(verifySignedProfile).toHaveBeenCalledWith('{"profile":{"a":1},"signature":"00"}')
+    expect(canonicalProfileJson).toHaveBeenCalledWith('{"a":1}')
+    expect(okMessages).toEqual([{ type: 'result', value: expectedBytes }])
+
+    // False verification fails before calling canonical_profile_json.
+    canonicalProfileJson.mockClear()
+    verifySignedProfile.mockReturnValueOnce(false)
+    const failMessages = await runWorker('{"profile":{"a":1},"signature":"00"}')
+    expect(canonicalProfileJson).not.toHaveBeenCalled()
+    expect(failMessages).toEqual([{ type: 'failure', code: 'worker_error' }])
+
+    // Missing profile key fails even if verify_signed_profile returns true.
+    canonicalProfileJson.mockClear()
+    verifySignedProfile.mockReturnValueOnce(true)
+    const missingProfileMessages = await runWorker('{"signature":"00"}')
+    expect(canonicalProfileJson).not.toHaveBeenCalled()
+    expect(missingProfileMessages).toEqual([{ type: 'failure', code: 'worker_error' }])
   })
 })

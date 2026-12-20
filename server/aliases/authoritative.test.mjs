@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { publishHosted, useAuthority } from './authoritative.mjs'
+import { disabledMarker, publishHosted, useAuthority } from './authoritative.mjs'
 import { replaceDns } from './replace.mjs'
 
 test('a misconfigured private publisher cannot fall back to public DNS', async () => {
@@ -46,4 +46,79 @@ test('conflicting Bitcoin route stops replacement before either write', async ()
     calls.map((r) => r.checkOnly),
     [true, true],
   )
+})
+
+test('publishHosted validates profileHash payload and enforces symmetric marker receipts', async () => {
+  const host = 'satspath.com'
+  const name = 'alice'
+  const address = 'ark1' + '0'.repeat(110)
+  const btcAddress = 'bc1p' + '0'.repeat(58)
+  const fqdn = 'alice.user._bitcoin-payment.satspath.com'
+  const h1 = '1'.repeat(64)
+  const h2 = '2'.repeat(64)
+  const commit1 = 'bitcoin:?sp-profile-hash=' + h1
+  const oldMarker = await disabledMarker('ark', address)
+
+  let called = 0
+  const spyEnv = {
+    DNS_AUTHORITY: {
+      publish: async () => {
+        called++
+        return { status: 'ok', exists: true, fqdn, address, enabled: false, marker: commit1 }
+      },
+    },
+  }
+
+  // Invalid profileHash / previousProfileHash combinations fail before RPC
+  const invalidCalls = [
+    [name, host, btcAddress, true, false, true, btcAddress, false, true, h1, null],
+    [name, host, btcAddress, true, false, true, btcAddress, true, false, null, h1],
+    [name, host, address, false, false, true, address, true, true, h1, null],
+    [name, host, address, false, false, true, address, false, true, null, h1],
+    [name, host, address, false, false, false, null, false, true, h1, null],
+    [name, host, address, false, false, true, null, true, false, null, h1],
+    [name, 'other.example', address, false, false, true, address, false, true, h1, null],
+    ['Alice', host, address, false, false, true, address, false, true, h1, null],
+    ['chello', host, address, false, false, true, address, false, true, h1, null],
+    ['mutinynet-ark', host, address, false, false, true, address, false, true, h1, null],
+    ['signet-onchain', host, address, false, false, true, address, false, true, h1, null],
+    [name, host, address, false, false, true, address, false, true, 'A'.repeat(64), null],
+    [name, host, address, false, false, true, address, true, false, null, 'bad'],
+  ]
+  for (const args of invalidCalls) {
+    await assert.rejects(publishHosted(spyEnv, ...args), /conflict/)
+  }
+  assert.equal(called, 0)
+
+  // Valid profileHash call succeeds with exact marker receipt
+  const receipt = await publishHosted(spyEnv, name, host, address, false, false, true, address, false, false, h1, h2)
+  assert.deepEqual(receipt, { name: fqdn, created: false, exists: true })
+  assert.equal(called, 1)
+
+  // Rejects mismatched or unexpected receipts
+  for (const bad of [
+    { enabled: false, marker: oldMarker },
+    { enabled: false, marker: 'bitcoin:?sp-profile-hash=' + h2 },
+    { enabled: false, marker: commit1, profileHash: h2 },
+    { marker: commit1 },
+  ]) {
+    const env = {
+      DNS_AUTHORITY: { publish: async () => ({ status: 'ok', exists: true, fqdn, address, ...bad }) },
+    }
+    await assert.rejects(
+      publishHosted(env, name, host, address, false, false, true, address, false, true, h1, null),
+      /unavailable/,
+    )
+  }
+
+  // Rejects unexpected marker or profileHash when enabling
+  for (const bad of [{ marker: oldMarker }, { profileHash: h1 }]) {
+    const env = {
+      DNS_AUTHORITY: { publish: async () => ({ status: 'ok', exists: true, fqdn, address, ...bad }) },
+    }
+    await assert.rejects(
+      publishHosted(env, name, host, address, false, false, true, address, true, false, null, h1),
+      /unavailable/,
+    )
+  }
 })

@@ -1,4 +1,5 @@
 """Private publisher backend. Configure with locally provisioned TSIG and DNSSEC pins."""
+import hashlib
 import re
 import time
 
@@ -10,8 +11,25 @@ import dns.rcode
 import dns.update
 
 
+MANAGED_HOSTS = frozenset(("satspath.com", "daemon.satspath.com"))
+LEGACY_SPECIAL_NAMES = frozenset(("chello", "mutinynet-ark", "signet-onchain"))
+PROFILE_HASH_RE = re.compile(r"[0-9a-f]{64}")
+PROFILE_PREFIX = "bitcoin:?sp-profile-hash="
+
+
 class Conflict(Exception):
     pass
+
+
+def disabled_marker(rail, address):
+    digest = hashlib.sha256(address.encode("utf-8")).hexdigest()
+    return f"satspath-rail-disabled=v1;rail={rail};sha256={digest}"
+
+
+def profile_commitment(profile_hash):
+    if not isinstance(profile_hash, str) or not PROFILE_HASH_RE.fullmatch(profile_hash):
+        raise Conflict()
+    return PROFILE_PREFIX + profile_hash
 
 
 class Authority:
@@ -41,8 +59,25 @@ class Authority:
         except Conflict:
             return {"status": "conflict"}
 
-    def _publish(self, name, host, rail, address, checkOnly, mustExist, previous):
+    def _publish(
+        self,
+        name,
+        host,
+        rail,
+        address,
+        checkOnly,
+        mustExist,
+        previous,
+        enabled=True,
+        previousEnabled=True,
+        profileHash=None,
+        previousProfileHash=None,
+    ):
         if host not in self.hosts or rail not in ("ark", "btc") or name == "chello":
+            raise Conflict()
+        if not isinstance(enabled, bool) or not isinstance(previousEnabled, bool):
+            raise Conflict()
+        if not enabled and not mustExist:
             raise Conflict()
         if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", name):
             raise Conflict()
@@ -51,14 +86,42 @@ class Authority:
         if not re.fullmatch(pattern, address) or (previous is not None and
                 (not mustExist or not re.fullmatch(pattern, previous))):
             raise Conflict()
+        if previous is None and not previousEnabled:
+            raise Conflict()
+        if profileHash is not None:
+            if btc or enabled or not mustExist or host not in MANAGED_HOSTS or name in LEGACY_SPECIAL_NAMES:
+                raise Conflict()
+            target_profile = profile_commitment(profileHash)
+        else:
+            target_profile = None
+        if previousProfileHash is not None:
+            if (
+                btc
+                or previousEnabled
+                or previous is None
+                or not mustExist
+                or host not in MANAGED_HOSTS
+                or name in LEGACY_SPECIAL_NAMES
+            ):
+                raise Conflict()
+            previous_profile = profile_commitment(previousProfileHash)
+        else:
+            previous_profile = None
         prefix = "bitcoin:" if btc else "bitcoin:?ark="
         zone = "user._bitcoin-payment." + ("btc." if btc else "") + self.hosts[host]
         fqdn = f"{name}.user._bitcoin-payment." + ("btc." if btc else "") + host
-        target = prefix + address
+        target = prefix + address if enabled else (
+            target_profile if target_profile is not None else disabled_marker(rail, address)
+        )
+        expected_previous = None if previous is None else (
+            prefix + previous if previousEnabled else (
+                previous_profile if previous_profile is not None else disabled_marker(rail, previous)
+            )
+        )
         current = self.read(self.primary, zone, name)
         if current is None and mustExist:
             raise Conflict()
-        if current is not None and current != target and (previous is None or current != prefix + previous):
+        if current is not None and current != target and (expected_previous is None or current != expected_previous):
             raise Conflict()
         if not checkOnly and current != target:
             update = dns.update.Update(zone, keyring=self.keyring)
@@ -76,5 +139,14 @@ class Authority:
                 if time.monotonic() >= deadline:
                     raise RuntimeError("replication pending")
                 time.sleep(.15)
-        return dict(status="ok", fqdn=fqdn, exists=not checkOnly or current is not None,
-                    created=not checkOnly and current is None, address=address)
+        receipt = dict(
+            status="ok",
+            fqdn=fqdn,
+            exists=not checkOnly or current is not None,
+            created=not checkOnly and current is None,
+            address=address,
+        )
+        if not enabled:
+            receipt["enabled"] = False
+            receipt["marker"] = target
+        return receipt

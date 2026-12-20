@@ -3,6 +3,7 @@ import { prettyCurrencyAssetAmount, prettyFiatAmount, prettyFiatHide, prettyHide
 import { designatedAccountCurrency, walletAccountTicker } from './accountAssets'
 import { reportingSatsForFiatAmount } from './fiat'
 import type { WalletAssetSwap } from './swapRepository'
+import { normalizePaymentRail, paymentRailLabel } from './transactionHistory'
 import { Currencies, Tx, Unit } from './types'
 
 export type SwapStatus = 'pending' | 'failed' | 'completed' | 'cancelled' | 'recoverable' | 'refunded'
@@ -110,7 +111,11 @@ export function lnurlLabel(tx: Tx, t: Translate): string | undefined {
   const sent = tx.type === 'sent'
   if (lnurl.address)
     return t(sent ? 'transaction.lnurlSentTo' : 'transaction.lnurlReceivedAt', { address: lnurl.address })
-  if (lnurl.rail) return t(sent ? 'transaction.lnurlSentVia' : 'transaction.lnurlReceivedVia', { rail: lnurl.rail })
+  if (lnurl.rail) {
+    const normalized = normalizePaymentRail(lnurl.rail)
+    const rail = normalized ? paymentRailLabel(normalized, t) : lnurl.rail
+    return t(sent ? 'transaction.lnurlSentVia' : 'transaction.lnurlReceivedVia', { rail })
+  }
   return undefined
 }
 

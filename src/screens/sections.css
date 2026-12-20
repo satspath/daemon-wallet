@@ -334,6 +334,8 @@ html.palette-dark .sp-tx-icon--pending {
   font-weight: 500;
   line-height: 1.3;
   letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .sp-activity-list .activity-row__meta {
@@ -342,6 +344,8 @@ html.palette-dark .sp-tx-icon--pending {
   font-size: 0.6875rem;
   line-height: 1.3;
   letter-spacing: 0.03em;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .sp-activity-list .activity-row__amount {

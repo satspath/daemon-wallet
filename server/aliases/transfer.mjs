@@ -1,7 +1,209 @@
 import { verifyOwner } from './ownership.mjs'
 
 const domain = 'daemon.satspath.com'
-const response = (status, value = {}) => Response.json(value, { status, headers: { 'cache-control': 'no-store' } })
+const label = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/
+const response = (status, value = {}) =>
+  Response.json(value, { status, headers: { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } })
+
+export function activeRails(row) {
+  const r = row?.rails
+  return {
+    ark: r ? r.ark === true : true,
+    lightning: Boolean(row?.lnurl) && (r ? r.lightning === true : true),
+    onchain: Boolean(row?.btcPinned) && (r ? r.onchain === true : true),
+  }
+}
+
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
+function parseAlias(alias) {
+  if (typeof alias !== 'string') return null
+  const parts = alias.split('@')
+  if (parts.length !== 2) return null
+  const [name, host] = parts
+  if (!['satspath.com', domain].includes(host) || !label.test(name) || name === 'chello' || alias !== name + '@' + host)
+    return null
+  return { name, host }
+}
+
+function isRailsEligible(row, name, host) {
+  return Boolean(
+    row?.live &&
+      row.btcPinned &&
+      (row.publicRegistration || row.domain === 'satspath.com') &&
+      row.domain === host &&
+      row.name === name &&
+      row.arkAddress &&
+      row.onchainAddress &&
+      row.lnurl,
+  )
+}
+
+function readRailsFlags(rails) {
+  if (!isPlainObject(rails)) return null
+  const keys = Object.keys(rails)
+  if (
+    keys.length !== 3 ||
+    typeof rails.ark !== 'boolean' ||
+    typeof rails.lightning !== 'boolean' ||
+    typeof rails.onchain !== 'boolean'
+  )
+    return null
+  if (!(rails.ark || rails.lightning || rails.onchain)) return null
+  return { ark: rails.ark, lightning: rails.lightning, onchain: rails.onchain }
+}
+
+async function readJsonLimited(req, maxBytes) {
+  if (!req.body) throw Error('missing_body')
+  const reader = req.body.getReader()
+  const buffer = new Uint8Array(maxBytes)
+  let total = 0
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    if (total + value.byteLength > maxBytes) {
+      await reader.cancel()
+      throw Error('too_large')
+    }
+    buffer.set(value, total)
+    total += value.byteLength
+  }
+  return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(0, total)))
+}
+
+async function sha256Hex(value) {
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))
+  return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+function validateStoredRoutes(prior, name, host, readRoutes, arkKey) {
+  const row = readRoutes(
+    {
+      name,
+      domain: host,
+      arkAddress: prior.arkAddress,
+      onchainAddress: prior.onchainAddress,
+      lnurl: prior.lnurl,
+      ...(prior.lightningAddress !== undefined ? { lightningAddress: prior.lightningAddress } : {}),
+      ...(prior.bolt12 !== undefined ? { bolt12: prior.bolt12 } : {}),
+    },
+    host,
+  )
+  if (!row) return null
+  arkKey(prior.arkAddress)
+  return row
+}
+
+export async function railsMessage(alias, arkAddress, revision, rails, expires) {
+  const data = JSON.stringify([
+    'SatsPath/daemon.satspath.com/mainnet/rails/v1',
+    alias,
+    arkAddress,
+    revision,
+    rails.ark,
+    rails.lightning,
+    rails.onchain,
+    expires,
+  ])
+  return new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(data)))
+}
+
+export async function handleRails(
+  req,
+  env,
+  { slot, readRoutes, arkKey, checkProviderBinding, digestAddress = sha256Hex },
+) {
+  if (req.method === 'GET') {
+    const origin = req.headers.get('origin')
+    if (origin !== null && origin !== 'https://' + domain) return response(403)
+    const url = new URL(req.url)
+    const keys = [...url.searchParams.keys()]
+    const aliases = url.searchParams.getAll('alias')
+    if (keys.length !== 1 || aliases.length !== 1) return response(400)
+    const alias = aliases[0]
+    const parsed = parseAlias(alias)
+    if (!parsed) return response(400)
+    try {
+      const handle = slot(env, parsed.name, parsed.host)
+      const { row: prior, pending } = await handle.railsSnapshot()
+      if (!isRailsEligible(prior, parsed.name, parsed.host)) return response(404)
+      if (!validateStoredRoutes(prior, parsed.name, parsed.host, readRoutes, arkKey)) return response(404)
+      return response(200, {
+        alias,
+        digest: await digestAddress(prior.arkAddress),
+        revision: prior.revision ?? 0,
+        rails: activeRails(prior),
+        pending: Boolean(pending),
+      })
+    } catch {
+      return response(404)
+    }
+  }
+  if (req.method !== 'POST') return response(405)
+  const contentLength = req.headers.get('content-length')
+  if (
+    req.headers.get('origin') !== 'https://' + domain ||
+    req.headers.get('content-type') !== 'application/json' ||
+    contentLength === null ||
+    !/^\d+$/.test(contentLength) ||
+    Number(contentLength) > 8192
+  )
+    return response(400)
+  if (!(await env.TRANSFER_LIMIT.limit({ key: req.headers.get('CF-Connecting-IP') || 'unknown' })).success)
+    return response(429)
+  let body
+  try {
+    body = await readJsonLimited(req, 8192)
+  } catch {
+    return response(400)
+  }
+  if (!isPlainObject(body)) return response(400)
+  const allowed = new Set(['alias', 'revision', 'rails', 'expires', 'owner'])
+  if (Object.keys(body).some((k) => !allowed.has(k))) return response(400)
+  const { alias, revision, expires, owner } = body
+  const parsed = parseAlias(alias)
+  const rails = readRailsFlags(body.rails)
+  const now = Date.now()
+  if (
+    !parsed ||
+    !rails ||
+    !Number.isSafeInteger(revision) ||
+    revision < 0 ||
+    !Number.isSafeInteger(expires) ||
+    expires <= now ||
+    expires > now + 300000 ||
+    !isPlainObject(owner)
+  )
+    return response(400)
+  try {
+    const handle = slot(env, parsed.name, parsed.host)
+    const { row: prior, pending } = await handle.railsSnapshot()
+    if (!isRailsEligible(prior, parsed.name, parsed.host)) return response(409)
+    if (!validateStoredRoutes(prior, parsed.name, parsed.host, readRoutes, arkKey)) return response(409)
+    const version = prior.revision ?? 0
+    if (revision !== version) return response(409, { error: 'stale_revision', revision: version })
+    if (!verifyOwner(prior.arkAddress, owner, await railsMessage(alias, prior.arkAddress, version, rails, expires)))
+      return response(403)
+    if (pending) return response(409)
+    if (rails.lightning && !activeRails(prior).lightning) {
+      try {
+        await checkProviderBinding(prior)
+      } catch (err) {
+        return err?.message === 'conflict'
+          ? response(409, { error: 'conflict' })
+          : response(503, { error: 'provider_unavailable' })
+      }
+    }
+    const next = { ...prior, rails }
+    if (!(await handle.beginTransfer(next, version, expires))) return response(409)
+    return response(202, { status: 'accepted', alias, revision: version + 1 })
+  } catch {
+    return response(400)
+  }
+}
+
 export async function transferMessage(o, previous, revision) {
   const data = JSON.stringify([
     'SatsPath/daemon.satspath.com/mainnet/transfer/v1',
@@ -102,7 +304,9 @@ export async function beginTransfer(storage, next, revision, expires) {
       Date.now() >= expires
     )
       return false
+    const rails = next.rails ?? old.rails
     const updated = { ...old, ...next, revision: revision + 1 }
+    if (rails !== undefined) updated.rails = rails
     if (!next.lightningAddress) delete updated.lightningAddress
     if (!next.bolt12) delete updated.bolt12
     await tx.put('transfer', updated)

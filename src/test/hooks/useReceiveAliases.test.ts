@@ -267,3 +267,133 @@ it('follows founder pages before the public directory even when the domain trans
   await waitFor(() => expect(result.current.aliases).toEqual([alias]))
   expect(request).toHaveBeenCalledTimes(3)
 })
+
+it('exposes management candidates separately from verified aliases when Ark TXT is inactive, even if a sibling verifies', async () => {
+  const sibling = 'bob@daemon.satspath.com'
+  vi.stubGlobal(
+    'fetch',
+    list([
+      { alias, digest },
+      { alias: sibling, digest },
+    ]),
+  )
+  vi.mocked(resolveDisplayAlias).mockImplementation(async (name) =>
+    name === sibling ? { alias: sibling, address, expiresAt: Math.floor(Date.now() / 1000) + 300 } : null,
+  )
+  const { result, rerender } = renderHook((addr: string) => useReceiveAliases(addr, 'bitcoin'), {
+    initialProps: address,
+  })
+  await waitFor(() => expect(result.current.aliases).toEqual([sibling]))
+  expect(result.current.pending).toBe(false)
+  expect(result.current.pendingNames).toEqual([])
+  expect(result.current.managementCandidates).toEqual([alias, sibling])
+
+  // Switching away clears management candidates immediately.
+  rerender('')
+  expect(result.current.aliases).toEqual([])
+  expect(result.current.managementCandidates).toEqual([])
+})
+
+it('keeps directory matches as management candidates only when Ark TXT is missing and never marks them verified', async () => {
+  vi.mocked(resolveDisplayAlias).mockRejectedValueOnce({ code: 'NoPaymentInstruction' })
+  const { result } = renderHook(() => useReceiveAliases(address, 'bitcoin'))
+  await waitFor(() => expect(result.current.issue).toBe('NoPaymentInstruction'))
+  expect(result.current.aliases).toEqual([])
+  expect(result.current.pending).toBe(true)
+  expect(result.current.managementCandidates).toEqual([alias])
+})
+
+it('keeps a single arkDisabled alias only in managementCandidates without DNS checks, errors, or history labels', async () => {
+  const fetchMock = vi.fn(async () => Response.json({ routes: [{ alias, digest, arkDisabled: true }] }))
+  vi.stubGlobal('fetch', fetchMock)
+
+  const { result } = renderHook(() => useReceiveAliases(address, 'bitcoin'))
+  await waitFor(() => expect(result.current.checkingDirectory).toBe(false))
+  expect(result.current).toMatchObject({
+    aliases: [],
+    pending: false,
+    pendingNames: [],
+    managementCandidates: [alias],
+  })
+  expect(result.current.issue).toBeUndefined()
+  expect(resolveDisplayAlias).not.toHaveBeenCalled()
+
+  // History must never resolve or label an arkDisabled alias even if residual TXT exists.
+  const legacy = { type: 'sent', destination: address } as Tx
+  const history = renderHook(() => useHistoryAliases([legacy], 'bitcoin'))
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+  expect(history.result.current(legacy)).toEqual([])
+  expect(resolveDisplayAlias).not.toHaveBeenCalled()
+})
+
+it('handles mixed active and arkDisabled siblings without verifying or reporting pending/errors for the disabled one', async () => {
+  const disabled = 'off@daemon.satspath.com'
+  const fetchMock = vi.fn(async () =>
+    Response.json({
+      routes: [
+        { alias, digest },
+        { alias: disabled, digest, arkDisabled: true },
+      ],
+    }),
+  )
+  vi.stubGlobal('fetch', fetchMock)
+  vi.mocked(resolveDisplayAlias).mockRejectedValueOnce({ code: 'DnsUnavailable' })
+
+  const { result } = renderHook(() => useReceiveAliases(address, 'bitcoin'))
+  await waitFor(() => expect(result.current.issue).toBe('DnsUnavailable'))
+  expect(result.current.aliases).toEqual([])
+  expect(result.current.pendingNames).toEqual([alias])
+  expect(result.current.managementCandidates).toEqual([alias, disabled])
+  expect(resolveDisplayAlias).toHaveBeenCalledTimes(1)
+  expect(resolveDisplayAlias).toHaveBeenCalledWith(alias, expect.any(Function))
+
+  // On refresh after reactivation, both aliases are verified.
+  fetchMock.mockResolvedValueOnce(
+    Response.json({
+      routes: [
+        { alias, digest },
+        { alias: disabled, digest },
+      ],
+    }),
+  )
+  vi.mocked(resolveDisplayAlias)
+    .mockResolvedValueOnce(proof())
+    .mockResolvedValueOnce({ alias: disabled, address, expiresAt: Math.floor(Date.now() / 1000) + 300 })
+  act(() => {
+    result.current.refresh?.()
+  })
+  await waitFor(() => expect(result.current.aliases).toEqual([alias, disabled]))
+  expect(result.current.managementCandidates).toEqual([alias, disabled])
+})
+
+it('rejects malformed non-boolean arkDisabled values from the directory', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => Response.json({ routes: [{ alias, digest, arkDisabled: 'yes' }] })),
+  )
+  const { result } = renderHook(() => useReceiveAliases(address, 'bitcoin'))
+  await waitFor(() => expect(result.current.checkingDirectory).toBe(false))
+  expect(result.current).toMatchObject({ aliases: [], managementCandidates: [] })
+  expect(resolveDisplayAlias).not.toHaveBeenCalled()
+})
+
+it('keeps the management refresh callback reference stable across rerenders with the same inputs', async () => {
+  const { result, rerender } = renderHook(
+    ({ addr, net }: { addr: string; net: string }) => useReceiveAliases(addr, net),
+    { initialProps: { addr: address, net: 'bitcoin' } },
+  )
+  const initialRefresh = result.current.refresh
+  expect(typeof initialRefresh).toBe('function')
+  await waitFor(() => expect(result.current.aliases).toEqual([alias]))
+  expect(result.current.refresh).toBe(initialRefresh)
+
+  rerender({ addr: address, net: 'bitcoin' })
+  expect(result.current.refresh).toBe(initialRefresh)
+  expect(fetch).toHaveBeenCalledTimes(1)
+
+  act(() => {
+    result.current.refresh?.()
+  })
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
+  expect(result.current.refresh).toBe(initialRefresh)
+})

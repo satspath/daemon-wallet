@@ -40,6 +40,8 @@ const keepEnglishTermAllowList = new Set([
   'solvers.solverCountPlural',
   'solvers.solverCountSingular',
   'transaction.boarding',
+  'transaction.railArkade',
+  'transaction.railLightning',
   'transaction.swap',
   'transaction.totalTicker',
   'vtxos.subdust',

@@ -1,5 +1,6 @@
 export { mainnetOffer } from '../../src/lib/bolt12'
 export { externalAddress, publicLightningHost } from '../../src/lib/externalLightning'
+export { hostedInvoiceTerms } from '../../src/lib/hostedInvoice'
 
 import ipaddr from 'ipaddr.js'
 

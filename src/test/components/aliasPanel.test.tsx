@@ -28,7 +28,9 @@ vi.mock('../../lib/receive/lnurlRail', async (original) => ({
   useLnurlRail: ({ enabled }: { enabled: boolean }) =>
     enabled ? { status: 'ready', receiver: { lnurl: pilotLnurl } } : { status: 'off' },
 }))
-const receiveNames = vi.hoisted(() => vi.fn(() => ({ aliases: [] as string[], pending: false })))
+const receiveNames = vi.hoisted(() =>
+  vi.fn(() => ({ aliases: [] as string[], managementCandidates: [] as string[], pending: false })),
+)
 vi.mock('../../hooks/useReceiveAliases', () => ({ useReceiveAliases: () => receiveNames() }))
 const IDENTITY_PUBKEY = lightning.signed.profile.identity_pubkey
 const RECEIVER_PUBKEY = lightning.receiver
@@ -89,7 +91,7 @@ const jsonResponse = (body: unknown, status = 200) =>
 
 describe('AliasPanel', () => {
   beforeEach(() => {
-    receiveNames.mockReturnValue({ aliases: [], pending: false })
+    receiveNames.mockReturnValue({ aliases: [], managementCandidates: [], pending: false })
     localStorage.clear()
     setLocation('https:', 'wallet.example.com')
     Object.defineProperty(navigator, 'onLine', { configurable: true, value: true })
@@ -102,10 +104,39 @@ describe('AliasPanel', () => {
   })
 
   it('shows verified public aliases in the SatsPath card while keeping keys private', () => {
-    receiveNames.mockReturnValue({ aliases: ['alice@daemon.satspath.com'], pending: false })
+    receiveNames.mockReturnValue({ aliases: ['alice@daemon.satspath.com'], managementCandidates: [], pending: false })
     renderPanel()
     expect(screen.getByTestId('alias-home-value')).toHaveTextContent('alice@daemon.satspath.com')
     expect(screen.getByTestId('alias-panel')).not.toHaveTextContent(IDENTITY_PUBKEY)
+  })
+
+  it('passes unverified management candidates only to the rail manager in the Pub keys tab', async () => {
+    setLocation('https:', 'daemon.satspath.com')
+    saveWalletToStorage({ pubkey: IDENTITY_PUBKEY, network: 'bitcoin', nextRollover: 0 })
+    receiveNames.mockReturnValue({
+      aliases: [],
+      managementCandidates: ['alice@daemon.satspath.com'],
+      pending: true,
+    })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async () =>
+        jsonResponse({
+          alias: 'alice@daemon.satspath.com',
+          digest: '0'.repeat(64),
+          revision: 1,
+          rails: { ark: false, lightning: false, onchain: true },
+          pending: false,
+        }),
+      ),
+    )
+
+    renderPanel()
+    // Directory match must never render as a verified home alias.
+    expect(screen.queryByTestId('alias-home-value')).toBeNull()
+
+    fireEvent.click(screen.getByTestId('alias-open-keys'))
+    await waitFor(() => expect(screen.getByTestId('alias-rails-select')).toHaveValue('alice@daemon.satspath.com'))
   })
 
   it('keeps home entry compact without exposing saved keys or host details', () => {

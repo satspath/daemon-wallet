@@ -5,6 +5,7 @@ import LinkWallet from './LinkWallet'
 import { useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Crown, AtSign, Check, Copy, KeyRound, ShieldAlert, X } from 'lucide-react'
 import NostrAliasCheck from './NostrAliasCheck'
+import AliasRails from './AliasRails'
 import BrandMark from './BrandMark'
 import Button from './Button'
 import SheetModal from './SheetModal'
@@ -190,7 +191,15 @@ export default function AliasPanel() {
     display.settled === executorSettledCount
       ? display
       : undefined
-  const { aliases, pending, pendingNames, issue, retry } = useReceiveAliases(current?.ark, operatorNetwork)
+  const {
+    aliases,
+    managementCandidates = [],
+    pending,
+    pendingNames,
+    issue,
+    retry,
+    refresh,
+  } = useReceiveAliases(current?.ark, operatorNetwork)
   const [linkOpen, setLinkOpen] = useState(false)
   const receiver = useLnurlRail({
     enabled: isTesterAuthHost && (linkOpen || (isOpen && activeTab === 'claim')) && optedIn && !!current,
@@ -1109,6 +1118,16 @@ export default function AliasPanel() {
               className='flex flex-col gap-3'
             >
               <NostrAliasCheck aliases={aliases} />
+              <AliasRails
+                candidates={managementCandidates}
+                wallet={svcWallet}
+                arkAddress={current?.ark}
+                network={network}
+                hasNetworkMismatch={hasNetworkMismatch}
+                isScopeValid={isActiveWalletScopeValid}
+                scopeKey={scopeKey}
+                onPublished={refresh ?? retry}
+              />
               <div className='flex flex-col gap-1 rounded-[10px] border border-border bg-background px-3 py-2'>
                 <p className='text-xs leading-snug text-muted-foreground'>{t('alias.keysPrivacyNotice')}</p>
                 <p className='text-xs font-medium leading-snug text-[var(--brand-red-text)]'>

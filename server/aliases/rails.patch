@@ -1,0 +1,327 @@
+--- a/founders.mjs
++++ b/founders.mjs
+@@ -94,6 +94,11 @@
+     const current = await handle.get();
+     if (!founder && current && !current.publicRegistration) return fail(409, "conflict");
+     if (
++      current?.rails &&
++      (!current.rails.ark || !current.rails.lightning || !current.rails.onchain)
++    )
++      return fail(409, "conflict");
++    if (
+       current &&
+       (current.arkAddress !== arkAddress ||
+         current.onchainAddress !== onchainAddress ||
+--- a/identity.test.mjs
++++ b/identity.test.mjs
+@@ -476,3 +476,83 @@
+   assert.equal((await externalPayment('alice@xn--bcher-kva.de',request)).metadata,metadata)
+   await assert.rejects(externalPayment('other@xn--bcher-kva.de',request),/provider_metadata/)
+ })
++
++test('disabled rails omit Nostr methods and lud16, suppress stale NIP-05 during relay outage, and preserve on renewal', async () => {
++  const storage = store()
++  const now = Math.floor(Date.now() / 1000)
++  const row0 = { ...claim, live: true, btcPinned: true, revision: 0, rails: { ark: true, lightning: true, onchain: true } }
++  storage.put('routes', row0)
++  await publishDue(storage, async () => 'confirmed', now)
++  const pub0 = storage.get('publication')
++  assert.equal((await publicIdentity(storage)).author, pub0.author)
++  assert.equal(storage.get('announced').revision, 0)
++
++  const row1 = { ...row0, revision: 1, rails: { ark: false, lightning: false, onchain: true } }
++  storage.put('routes', row1)
++  // Stale revision must not be announced via NIP-05 while relays fail
++  assert.equal(await publicIdentity(storage), null)
++  await publishDue(storage, async () => 'timeout', now + 10)
++  assert.equal(await publicIdentity(storage), null)
++  assert.equal(storage.get('announced').revision, 0)
++  const pub1 = storage.get('publication')
++  assert.equal(pub1.author, pub0.author)
++  assert.ok(verify_signed_profile(pub1.events[1].content))
++  assert.ok(verifyEvent({ ...pub1.events[0] }))
++  assert.ok(verifyEvent({ ...pub1.events[1] }))
++  assert.deepEqual(JSON.parse(pub1.events[1].content).profile.methods.map((m) => m.type), ['Onchain'])
++  assert.equal(JSON.parse(pub1.events[0].content).lud16, undefined)
++
++  // Updating preferences again while relays are down is not blocked
++  const row2 = { ...row1, revision: 2, rails: { ark: false, lightning: true, onchain: false } }
++  storage.put('routes', row2)
++  await publishDue(storage, async () => 'confirmed', now + 20)
++  assert.equal(storage.get('announced').revision, 2)
++  assert.equal((await publicIdentity(storage)).author, pub0.author)
++  const pub2 = storage.get('publication')
++  assert.deepEqual(JSON.parse(pub2.events[1].content).profile.methods.map((m) => m.type), ['Lightning'])
++  assert.equal(JSON.parse(pub2.events[0].content).lud16, name + '@' + domain)
++
++  // Renewal preserves disabled rails
++  await publishDue(storage, async () => 'confirmed', pub2.expires - 7 * 86400)
++  const renewed = storage.get('publication')
++  assert.equal(renewed.author, pub0.author)
++  assert.equal(renewed.sequence, pub2.sequence + 1)
++  assert.deepEqual(JSON.parse(renewed.events[1].content).profile.methods.map((m) => m.type), ['Lightning'])
++})
++
++test('disabled rails suppress LNURL without provider fetch, filter paymentOptions, and block re-registration', async (t) => {
++  const { worker, env, objects, request, fakeFetch } = app()
++  let providerCalls = 0
++  t.mock.method(globalThis, 'fetch', async (url, opts) => {
++    if (url.startsWith(session)) {
++      providerCalls++
++      if (url === session) {
++        return Response.json({
++          ...provider,
++          paymentOptions: [
++            ...provider.paymentOptions,
++            { id: 'arkade', type: 'arkade', caip19Id: 'ark:bitcoin/slip44:0' },
++          ],
++        })
++      }
++      return Response.json({ paymentOption: 'onchain', paymentDestination: claim.onchainAddress })
++    }
++    return fakeFetch(url, opts)
++  })
++  assert.equal((await request()).status, 200)
++  const storage = objects.get(name + '@' + domain).storage
++  const active = storage.get('routes')
++  const lookup = () => worker.fetch(new Request('https://' + domain + '/.well-known/lnurlp/' + name), env).then((r) => r.json())
++
++  storage.put('routes', { ...active, revision: 1, rails: { ark: true, lightning: false, onchain: true } })
++  const before = providerCalls
++  assert.equal((await lookup()).status, 'ERROR')
++  assert.equal(providerCalls, before)
++  assert.equal((await request()).status, 409)
++  assert.equal(await objects.get(name + '@' + domain).reserve(claim), 'conflict')
++
++  storage.put('routes', { ...active, revision: 2, rails: { ark: false, lightning: true, onchain: false } })
++  const filtered = await lookup()
++  assert.equal(filtered.tag, 'payRequest')
++  assert.deepEqual(filtered.paymentOptions.map((o) => o.type), ['lightning'])
++})
+--- a/index.mjs
++++ b/index.mjs
+@@ -26,11 +26,17 @@
+   beginTransfer(next,revision,expires) {
+     return beginTransfer(this.ctx.storage,next,revision,expires)
+   }
+-  async replaceDigest(alias,oldDigest,digest){
++  async railsSnapshot() {
++    return this.ctx.storage.transaction(async (tx) => ({
++      row: await tx.get('routes'),
++      pending: Boolean(await tx.get('transfer')),
++    }))
++  }
++  async replaceDigest(alias,oldDigest,digest,arkDisabled=false){
+     return this.ctx.storage.transaction(async tx=>{
+       const k='alias:'+alias, row=await tx.get(k)
+       if(!row||![oldDigest,digest].includes(row.digest))throw Error('directory')
+-      await tx.put(k,{alias,digest})
++      await tx.put(k,{alias,digest,...(arkDisabled?{arkDisabled:true}:{})})
+     })
+   }
+   identity() {
+@@ -58,7 +64,7 @@
+     if(await this.ctx.storage.get("transfer")){
+       await finishTransfer(this.ctx.storage,(old,next)=>replaceDns(this.env,old,next,dns),async(old,next)=>{
+         const dir=slot(this.env,next.domain==='satspath.com'?'#founders-directory':'#daemon-directory')
+-        await dir.replaceDigest(next.name+'@'+next.domain,await digestAddress(old.arkAddress),await digestAddress(next.arkAddress))
++        await dir.replaceDigest(next.name+'@'+next.domain,await digestAddress(old.arkAddress),await digestAddress(next.arkAddress),next.rails?.ark===false)
+       })
+       return
+     }
+--- a/nostr.mjs
++++ b/nostr.mjs
+@@ -8,6 +8,7 @@
+   verify_signed_profile,
+ } from "./vendor/signer.mjs";
+ import { bech32m } from "../bridge/deps/index.js";
++import { activeRails } from "./transfer.mjs";
+ import { RELAYS, confirmRelay } from "./relay.mjs";
+
+ const DAY = 86400;
+@@ -47,10 +48,18 @@
+   const alias = row.name + "@" + host;
+   const pk = getPublicKey(key);
+   if (previous && previous.author !== pk) throw Error("identity");
++  const rails = activeRails(row);
++  if (
++    !rails.ark &&
++    !(row.btcPinned && rails.onchain) &&
++    !(row.lnurl && rails.lightning)
++  )
++    throw Error("inactive");
+   const created_at = Math.max(now, (previous?.createdAt ?? 0) + 1);
+   const expires = created_at + 30 * DAY;
+-  const methods = [
+-    {
++  const methods = [];
++  if (rails.ark)
++    methods.push({
+       type: "Ark",
+       label: "Arkade",
+       server: "https://arkade.computer",
+@@ -59,9 +68,8 @@
+       vtxo_pointer: null,
+       proof: null,
+       expires_at: null,
+-    },
+-  ];
+-  if (row.btcPinned)
++    });
++  if (row.btcPinned && rails.onchain)
+     methods.push({
+       type: "Onchain",
+       label: "Bitcoin",
+@@ -70,7 +78,7 @@
+       pubkey_hint: null,
+       descriptor_hint: null,
+     });
+-  if (row.lnurl)
++  if (row.lnurl && rails.lightning)
+     methods.push({
+       type: "Lightning",
+       label: "Lightning",
+@@ -98,7 +106,7 @@
+     name: row.name,
+     display_name: row.name,
+     nip05: alias,
+-    ...(row.lnurl ? { lud16: alias } : {}),
++    ...(row.lnurl && rails.lightning ? { lud16: alias } : {}),
+   });
+   const card = finalizeEvent(
+     { kind: 0, created_at, content: metadata, tags: [] },
+@@ -137,8 +145,10 @@
+   const meta = JSON.parse(card.content);
+   const { profile } = JSON.parse(event.content);
+   const find = (kind) => profile.methods.find((m) => m.type === kind);
+-  const btc = find("Onchain"),
++  const ark = find("Ark"),
++    btc = find("Onchain"),
+     ln = find("Lightning");
++  const rails = activeRails(row);
+   if (
+     job.alias !== alias ||
+     meta.nip05 !== alias ||
+@@ -146,10 +156,14 @@
+     profile.identity_pubkey.slice(2) !== job.author ||
+     event.pubkey !== job.author ||
+     card.pubkey !== job.author ||
+-    find("Ark")?.opaque_uri !== row.arkAddress ||
++    (ark && ark.opaque_uri !== row.arkAddress) ||
+     (btc && btc.address !== row.onchainAddress) ||
+     (ln &&
+-      ((ln.bolt12 ?? undefined) !== row.bolt12 || !row.lnurl || ln.lightning_address !== (row.lightningAddress ?? alias) || meta.lud16 !== alias)) ||
++      ((ln.bolt12 ?? undefined) !== row.bolt12 ||
++        !row.lnurl ||
++        ln.lightning_address !== (row.lightningAddress ?? alias) ||
++        meta.lud16 !== alias)) ||
++    (!ln && meta.lud16 !== undefined) ||
+     event.tags[0]?.[1] !== "satspath-profile:" + alias ||
+     job.expires !== profile.expires_at ||
+     !verifyEvent({ ...card }) ||
+@@ -158,8 +172,9 @@
+   )
+     throw Error("profile conflict");
+   return (
+-    Boolean(btc) !== Boolean(row.btcPinned) ||
+-    Boolean(ln) !== Boolean(row.lnurl)
++    Boolean(ark) !== rails.ark ||
++    Boolean(btc) !== (Boolean(row.btcPinned) && rails.onchain) ||
++    Boolean(ln) !== (Boolean(row.lnurl) && rails.lightning)
+   );
+ }
+
+@@ -172,6 +187,7 @@
+ ) {
+   const row = await storage.get("routes");
+   if (!row?.live || !(row.btcPinned || row.arkOnly)) return;
++  if (await storage.get("transfer")) return;
+   let job = await storage.get("publication");
+   if (!job || (job.revision??0)!==(row.revision??0) || checkPrevious(job, row) || job.expires - now <= 7 * DAY) {
+     let key = (await storage.get("nostr-key"))?.slice();
+@@ -207,6 +223,7 @@
+     const current = await tx.get("routes");
+     if (
+       !current?.live ||
++      (current.revision ?? 0) !== (row.revision ?? 0) ||
+       current.lightningAddress !== row.lightningAddress || current.bolt12 !== row.bolt12 || current.arkAddress !== row.arkAddress || current.lnurl !== row.lnurl ||
+       current.onchainAddress !== row.onchainAddress
+     )
+@@ -219,6 +236,7 @@
+         author: job.author,
+         relays: job.relays,
+         expires: job.expires,
++        revision: row.revision ?? 0,
+       });
+     await tx.setAlarm((now + Math.max(5, wait)) * 1000);
+   });
+@@ -231,7 +249,8 @@
+     !row?.live ||
+     !job ||
+     job.expires <= Date.now() / 1000 ||
+-    job.alias !== row.name + "@" + (row.domain ?? DAEMON)
++    job.alias !== row.name + "@" + (row.domain ?? DAEMON) ||
++    (row.rails && (job.revision ?? 0) !== (row.revision ?? 0))
+   )
+     return null;
+   return { author: job.author, relays: job.relays, alias: job.alias };
+--- a/routes.mjs
++++ b/routes.mjs
+@@ -1,3 +1,4 @@
++import { activeRails } from "./transfer.mjs";
+ import { externalPayment } from "./external.mjs";
+ import { mainnetOffer, externalAddress } from "./bolt12.mjs";
+ import { bech32, bech32m } from "../bridge/deps/index.js";
+@@ -177,6 +178,11 @@
+       const active = await tx.get("routes");
+       const pending = await tx.get("upgrade");
+       const prev = pending ?? active;
++      if (
++        active?.rails &&
++        (!active.rails.ark || !active.rails.lightning || !active.rails.onchain)
++      )
++        return "conflict";
+       if (pending && pending.lnurl !== next.lnurl) return "conflict";
+       if (
+         prev &&
+@@ -266,7 +272,17 @@
+       entries[0].digest !== (await digestAddress(row.arkAddress))
+     )
+       return unavailable();
++    const rails = activeRails(row);
++    if (!rails.lightning) return unavailable();
+     const pay = await checkProviderBinding(row);
++    if (Array.isArray(pay.paymentOptions)) {
++      pay.paymentOptions = pay.paymentOptions.filter(
++        (o) =>
++          (o.type === "lightning" && rails.lightning) ||
++          (o.type === "arkade" && rails.ark) ||
++          (o.type === "onchain" && rails.onchain),
++      );
++    }
+     if (row.lightningAddress) return json(pay);
+     // The public Lightning address is hosted here. Arkade issues a plain-description
+     // invoice for this callback. Never modify the invoice or any payer parameters.
+--- a/worker.mjs
++++ b/worker.mjs
+@@ -1,4 +1,4 @@
+-import {transfer} from './transfer.mjs'
++import {transfer, handleRails} from './transfer.mjs'
+ import {arkKey} from './nostr.mjs'
+ import {relayDns} from "./dns.mjs";
+ import {
+@@ -346,6 +346,14 @@
+       }
+       if (root) return jsonErr(404, "Not found");
+       if(path==='/api/aliases/transfer')return transfer(request,env,{slot,readRoutes,arkKey,checkProviderBinding})
++      if (path === "/api/aliases/rails")
++        return handleRails(request, env, {
++          slot,
++          readRoutes,
++          arkKey,
++          checkProviderBinding,
++          digestAddress,
++        });
+       if (path === "/api/aliases/dns") return relayDns(request);
+       if (path === "/api/aliases/register") return founderClaim(request, env, readClaimJson, DAEMON);
+       if (path === "/api/aliases/founders")

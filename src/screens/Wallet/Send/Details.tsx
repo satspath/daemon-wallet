@@ -22,6 +22,7 @@ import {
   ASSET_RAIL,
   LIGHTNING_RAIL,
   LNURL_ARKADE_RAIL,
+  LNURL_LIGHTNING_RAIL,
   ONCHAIN_ROUTE_LOG,
   ONCHAIN_SWAP_RAIL,
   WALLET_EXIT_RAIL,
@@ -353,6 +354,7 @@ export default function SendDetails() {
     saveTransactionActivityMetadata(txid, {
       destination: details?.destination,
       satspathAlias: paidAlias(satspath, details?.destination, isAssetSend ? undefined : 'ark'),
+      paymentRail: isAssetSend ? undefined : 'arkade',
       networkFee: details?.fees,
     })
     // Refresh now instead of waiting on the worker's VTXO_UPDATE broadcast:
@@ -408,9 +410,18 @@ export default function SendDetails() {
           : railId === ONCHAIN_SWAP_RAIL || railId === WALLET_EXIT_RAIL
             ? 'onchain'
             : undefined
+      const paymentRail =
+        railId === LIGHTNING_RAIL || railId === LNURL_LIGHTNING_RAIL
+          ? 'lightning'
+          : railId === LNURL_ARKADE_RAIL
+            ? 'arkade'
+            : railId === ONCHAIN_SWAP_RAIL || railId === WALLET_EXIT_RAIL
+              ? 'onchain'
+              : undefined
       saveTransactionActivityMetadata(txid, {
         destination: details?.destination,
         satspathAlias: paidAlias(satspath, details?.destination, rail),
+        paymentRail,
         networkFee: fee,
       })
     }

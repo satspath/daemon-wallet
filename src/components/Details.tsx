@@ -1,3 +1,4 @@
+import { canonicalizeSatspathAlias } from '../lib/satspathHistory'
 import { useContext, useState } from 'react'
 import { prettyBitcoinAmount, prettyBitcoinHide, prettyFiatAmount, prettyFiatHide } from '../lib/format'
 import { ConfigContext } from '../providers/config'
@@ -56,6 +57,8 @@ export interface DetailsProps {
   rail?: string
   /** The wallet's own lightning address an lnurl receive arrived at — not the payer. */
   receivedAt?: string
+  /** Counterparty alias or address on a send when distinct from destination and SatsPath alias. */
+  recipient?: string
   satoshis?: number
   spendLabel?: string
   spendTxid?: string
@@ -108,6 +111,7 @@ export default function Details({ details, variant }: { details?: DetailsProps; 
     priceRate,
     rail,
     receivedAt,
+    recipient,
     satoshis,
     spendLabel,
     spendTxid,
@@ -255,8 +259,10 @@ export default function Details({ details, variant }: { details?: DetailsProps; 
           {saveContactAction.label}
         </button>
       ) : undefined,
+      destination && canonicalizeSatspathAlias(destination) ? 'full' : undefined,
     ],
-    [t('accounts.receivedAt'), receivedAt, <TypeIcon key='received-at-icon' />],
+    [t('transaction.recipient'), recipient, <TypeIcon key='recipient-icon' />, undefined, undefined, 'full'],
+    [t('accounts.receivedAt'), receivedAt, <TypeIcon key='received-at-icon' />, undefined, undefined, 'full'],
     [t('accounts.rail'), rail, <DirectionIcon key='rail-icon' />],
     [t('accounts.funded'), fundedTxid, <HashIcon key='funded-icon' />, offchainTxOnClick(fundedTxid)],
     [spendLabel ?? t('accounts.completed'), spendTxid, <HashIcon key='spend-icon' />, offchainTxOnClick(spendTxid)],

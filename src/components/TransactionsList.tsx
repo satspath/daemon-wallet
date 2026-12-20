@@ -6,6 +6,7 @@ import { OperatorContext } from '../providers/operator'
 import { WalletContext } from '../providers/wallet'
 import { Currencies, Tx } from '../lib/types'
 import { isBurn, isIssuance, prettyDate } from '../lib/format'
+import { destinationAlias, normalizePaymentRail, paymentRailDisplay } from '../lib/transactionHistory'
 import AssetAvatar from './AssetAvatar'
 import FlexRow from './FlexRow'
 import { FlowContext } from '../providers/flow'
@@ -120,10 +121,11 @@ const TransactionLine = ({
 
   const kind = tx.cash ? (tx.cash.direction === 'issued' ? t('cash.cashIssued') : t('cash.cashClaimed')) : undefined
 
+  const lnurlKind = lnurlLabel(tx, t)
   const kindLabel =
     (contactName ? t('settings.contactSent', { name: contactName }) : undefined) ??
     lnSwapKind ??
-    lnurlLabel(tx, t) ??
+    lnurlKind ??
     kind ??
     (swap
       ? swapStatus === 'pending'
@@ -145,10 +147,37 @@ const TransactionLine = ({
               ? t('transaction.sent')
               : t('transaction.received'))
   const alias = tx.type === 'sent' ? tx.satspathAlias : undefined
+  const fallbackAlias = destinationAlias(tx)
+  const secondaryAliasAddress = tx.lnurl?.address ?? fallbackAlias
+  const usesLnurlKind = !contactName && !lnSwapKind && Boolean(lnurlKind)
+  const secondaryAlias =
+    !alias && secondaryAliasAddress && !(usesLnurlKind && Boolean(tx.lnurl?.address))
+      ? contactName
+        ? secondaryAliasAddress
+        : t(tx.type === 'sent' ? 'transaction.lnurlSentTo' : 'transaction.lnurlReceivedAt', {
+            address: secondaryAliasAddress,
+          })
+      : undefined
   const Kind = () => <span className='activity-row__kind'>{kindLabel}</span>
 
   const swapRoute = swap ? swapRouteLabel(tx) : ''
-  const When = () => <span className='activity-row__meta'>{swapRoute ? `${swapRoute} · ${date}` : date}</span>
+  const railLabel = swap ? undefined : paymentRailDisplay(tx, t)
+  const kindNamesRail =
+    !contactName &&
+    ((Boolean(lnSwapKind) && (tx.lnSwap?.label === 'Lightning send' || tx.lnSwap?.label === 'Lightning receive')) ||
+      (usesLnurlKind && !tx.lnurl?.address && Boolean(normalizePaymentRail(tx.lnurl?.rail))))
+  const metaRail = railLabel && !kindNamesRail ? railLabel : undefined
+  const When = () =>
+    swapRoute ? (
+      <span className='activity-row__meta'>{`${swapRoute} · ${date}`}</span>
+    ) : metaRail ? (
+      <span className='activity-row__meta flex flex-col gap-0.5'>
+        <span>{metaRail}</span>
+        <span>{date}</span>
+      </span>
+    ) : (
+      <span className='activity-row__meta'>{date}</span>
+    )
 
   const RawAmounts = () => {
     const configured = amountDisplay?.configured
@@ -189,6 +218,9 @@ const TransactionLine = ({
       <div className='activity-row__copy'>
         <Kind />
         {alias ? <span className='text-xs font-medium wrap-anywhere text-foreground'>{alias}</span> : null}
+        {secondaryAlias ? (
+          <span className='text-xs font-medium wrap-anywhere text-foreground'>{secondaryAlias}</span>
+        ) : null}
         {currentAliases.length ? (
           <div className='flex min-w-0 flex-col gap-0.5 text-xs wrap-anywhere'>
             <span className='text-muted-foreground'>
@@ -380,11 +412,26 @@ export default function TransactionsList({
           ? t('transaction.exited')
           : t('transaction.received')
     const label = t('transaction.keyboardNavAria', { type: typeLabel, amount: String(tx.amount) })
-    if (tx.type === 'sent' && tx.satspathAlias) return `${label} · ${tx.satspathAlias}`
-    const names = currentAliases(tx)
-    return names.length
-      ? `${label} · ${t(names.length === 1 ? 'alias.currentAlias' : 'alias.currentAliases')} · ${names.join(', ')}`
-      : label
+    const parts = [label]
+    if (tx.type === 'sent' && tx.satspathAlias) {
+      parts.push(tx.satspathAlias)
+    } else if (tx.lnurl?.address) {
+      parts.push(
+        t(tx.type === 'sent' ? 'transaction.lnurlSentTo' : 'transaction.lnurlReceivedAt', {
+          address: tx.lnurl.address,
+        }),
+      )
+    } else if (destinationAlias(tx)) {
+      parts.push(t('transaction.lnurlSentTo', { address: destinationAlias(tx)! }))
+    } else {
+      const names = currentAliases(tx)
+      if (names.length) {
+        parts.push(t(names.length === 1 ? 'alias.currentAlias' : 'alias.currentAliases'), names.join(', '))
+      }
+    }
+    const railLabel = tx.type === 'swap' ? undefined : paymentRailDisplay(tx, t)
+    if (railLabel) parts.push(railLabel)
+    return parts.join(' · ')
   }
 
   const handleClick = (tx: Tx) => {

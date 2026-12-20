@@ -1,5 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { IWallet, PaymentOption, PaymentRail, PaymentRouter, RouteQuote } from '@arkade-os/sdk'
+import {
+  ArkAddress,
+  type IWallet,
+  type PaymentOption,
+  type PaymentRail,
+  type PaymentRouter,
+  type RouteQuote,
+} from '@arkade-os/sdk'
+import { hex } from '@scure/base'
+import { secp256k1 } from '@noble/curves/secp256k1.js'
+import { sha256 } from '@noble/hashes/sha2.js'
 import type { PrepareRequest } from '@satspath/wasm/wallet'
 
 const { discoverProfileMock, chooseLowestFeePreviewSpy, arkRailMock } = vi.hoisted(() => ({
@@ -32,6 +42,7 @@ vi.mock('@arkade-os/sdk', async (importOriginal) => {
 })
 
 import { selectSatspathRoute, type SatspathAutoInput } from '../../lib/satspathAuto'
+import { decodeInvoice } from '../../lib/bolt11'
 import { SATSPATH_MAX_SATS, type SatspathAdapterLike } from '../../lib/satspath'
 import {
   ASSET_RAIL,
@@ -41,6 +52,9 @@ import {
   WALLET_EXIT_RAIL,
 } from '../../lib/sendRouter'
 import lightning from '../fixtures/sdk-signed-lightning.json'
+import regtestLightning from '../fixtures/regtest-lightning.json'
+import { buildTestBolt11 } from '../fixtures/hostedInvoice'
+import { createHostedLightningRequester, hostedInvoiceSigningHash } from '../../lib/hostedLightning'
 import {
   arkDestination,
   arkHandoff,
@@ -1021,5 +1035,279 @@ describe('selectSatspathRoute', () => {
     }
     expect(mutinyLoader.prepare).toHaveBeenCalledTimes(1)
     expect(discoverProfileMock).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['LN only', false, 12, undefined, 'lightning', 12, ['lightning']],
+    ['onchain only', false, undefined, 200, 'onchain', 200, ['onchain']],
+    ['LN cheaper', false, 15, 200, 'lightning', 15, ['lightning', 'onchain']],
+    ['BTC cheaper', false, 350, 120, 'onchain', 120, ['onchain', 'lightning']],
+    ['LN/onchain tie without Ark', false, 120, 120, 'lightning', 120, ['lightning', 'onchain']],
+    ['all active, Ark and LN zero', true, 0, 120, 'ark', 0, ['ark', 'lightning', 'onchain']],
+  ] as const)('routes regtest alias (%s)', async (_name, ark, lnFee, onchainFee, winner, fee, compared) => {
+    const decoded = decodeInvoice(regtestLightning.invoice)
+    const now = decoded.timestamp + 5
+    const expiry = now + 300
+    vi.setSystemTime(now * 1000)
+
+    discoverProfileMock.mockResolvedValue({
+      identityPin: PIN_A,
+      receiverPin: regtestLightning.receiver,
+      expiresAt: expiry,
+    })
+    const { wallet, sendSpy } = makeWallet()
+    const lnQ =
+      lnFee === undefined
+        ? undefined
+        : makeQuote({
+            railId: LIGHTNING_RAIL,
+            fee: lnFee,
+            total: 2500 + lnFee,
+            meta: { paymentHash: decoded.paymentHash },
+          })
+    const onchainQ =
+      onchainFee === undefined
+        ? undefined
+        : makeQuote({ railId: ONCHAIN_SWAP_RAIL, fee: onchainFee, total: 2500 + onchainFee })
+    const router = makeRouter(async (req) => {
+      if (lnQ && req.raw === regtestLightning.invoice) return [optionFor(LIGHTNING_RAIL, async () => lnQ)]
+      if (onchainQ && req.raw === REGTEST_ADDR) return [optionFor(ONCHAIN_SWAP_RAIL, async () => onchainQ)]
+      return []
+    })
+    const { loadAdapter, prepare } = makeAdapterLoader(async (req) => {
+      if (req.rail === 'ark' && ark) return { ...signetArkHandoff(expiry), network: 'regtest' }
+      if (req.rail === 'lightning' && lnQ) {
+        const proof = { source: 'signed_profile', identity_pubkey: PIN_A, expires_at: expiry }
+        return { ...lnHandoff(expiry), network: 'regtest', payment_uri: regtestLightning.invoice, proof }
+      }
+      if (req.rail === 'onchain' && onchainQ) {
+        return {
+          ...signetOnchainHandoff(expiry),
+          network: 'regtest',
+          payment_uri: `bitcoin:${REGTEST_ADDR}?amount=0.00002500`,
+        }
+      }
+      throw new Error(`${req.rail} disabled`)
+    })
+
+    const ownArkAddress = new ArkAddress(hex.decode(operatorPin.slice(2)), hex.decode(PIN_A.slice(2)), 'tark').encode()
+    const res = await selectSatspathRoute(
+      baseInput({ walletNetwork: 'regtest', ownArkAddress, wallet, getRouter: async () => router, loadAdapter }),
+    )
+
+    const arkReq = { rail: 'ark', network: 'regtest', alias: LN_ALIAS, amountSats: 2500, operatorPin, aspOrigin }
+    expect(prepare).toHaveBeenCalledWith(expect.objectContaining(arkReq))
+    expect(res.ok).toBe(true)
+    if (!res.ok) return
+    expect(res.comparedRails).toEqual(compared)
+    expect(res.verification).toMatchObject({
+      rail: winner,
+      alias: LN_ALIAS,
+      network: 'regtest',
+      address: winner === 'ark' ? arkDestination : winner === 'lightning' ? regtestLightning.invoice : REGTEST_ADDR,
+      amountSats: 2500,
+      autoFeeSats: fee,
+      expiresAt: now + 60,
+    })
+    expect(res.verification.autoOnchainRailId).toBe(winner === 'onchain' ? ONCHAIN_SWAP_RAIL : undefined)
+    if (lnQ) expect(router.options).toHaveBeenCalledWith({ raw: regtestLightning.invoice })
+    expect(res.pendingLnSend).toBe(winner === 'lightning' ? lnQ : undefined)
+    if (winner === 'lightning') expect(res.pendingLnSend?.meta?.paymentHash).toBe(decoded.paymentHash)
+    expect(sendSpy).not.toHaveBeenCalled()
+    if (lnQ) expect(lnQ.send).not.toHaveBeenCalled()
+    if (onchainQ) expect(onchainQ.send).not.toHaveBeenCalled()
+  })
+
+  it('falls back to hosted bitcoin companion onchain record when Ark is disabled and no profile exists', async () => {
+    const alias = 'alice@daemon.satspath.com'
+    const companion = 'alice@btc.daemon.satspath.com'
+    discoverProfileMock.mockResolvedValue(undefined)
+    const { loadAdapter, prepare } = makeAdapterLoader(async (req) => {
+      if (req.rail === 'ark') throw new Error('ark disabled')
+      if (req.rail === 'onchain' && !req.identityPin && req.alias === companion && req.network === 'mainnet') {
+        const handoff = mainnetOnchainHandoff(NOW + 300)
+        const proof = { ...handoff.proof, dns_name: 'alice.user._bitcoin-payment.btc.daemon.satspath.com' }
+        return { ...handoff, alias: companion, proof }
+      }
+      throw new Error(`unexpected ${req.rail}`)
+    })
+    const onchainQuote = makeQuote({ railId: WALLET_EXIT_RAIL, amount: 21_000, fee: 600, total: 21_600 })
+    const router = makeRouter(async () => [optionFor(WALLET_EXIT_RAIL, async () => onchainQuote)])
+    const res = await selectSatspathRoute(
+      baseInput({
+        alias,
+        amountSatsText: '21000',
+        walletNetwork: 'bitcoin',
+        ownArkAddress: mainnetArkDestination,
+        offchainAllowed: true,
+        requestInvoice: true,
+        getRouter: async () => router,
+        loadAdapter,
+      }),
+    )
+    expect(res.ok).toBe(true)
+    if (!res.ok) return
+    expect(res.verification).toMatchObject({ rail: 'onchain', alias, network: 'bitcoin', address: MAINNET_ADDR })
+    expect(res.comparedRails).toEqual(['onchain'])
+    expect(prepare.mock.calls.some(([req]) => req.rail === 'lightning')).toBe(false)
+    expect(discoverProfileMock).toHaveBeenCalledWith(alias, 21_000, expect.any(Function))
+  })
+
+  describe('hosted Lightning auto-resolution', () => {
+    const HOSTED = 'alice@daemon.satspath.com'
+    const idSk = secp256k1.utils.randomSecretKey()
+    const idPk = hex.encode(secp256k1.getPublicKey(idSk, true))
+    const payeeSk = secp256k1.utils.randomSecretKey()
+    const [hA, hB] = ['a', 'b'].map((s) => sha256(new TextEncoder().encode(s)))
+    const opt = { hrp: 'lnbc210u', timestamp: NOW, expiry: 300, secretKey: payeeSk, includePayee: true }
+    const [invA, invB] = [buildTestBolt11({ ...opt, paymentHash: hA }), buildTestBolt11({ ...opt, paymentHash: hB })]
+    const withReq = (fn: unknown, exp = NOW + 300) =>
+      Object.defineProperty({ identityPin: idPk, expiresAt: exp }, 'requestHostedInvoice', { value: fn })
+    const inFor = (o: Partial<SatspathAutoInput> = {}) =>
+      baseInput({
+        alias: HOSTED,
+        amountSatsText: '21000',
+        walletNetwork: 'bitcoin',
+        ownArkAddress: mainnetArkDestination,
+        ...o,
+      })
+    const q = (railId: string, amount: number, fee: number, meta?: Record<string, unknown>) =>
+      makeQuote({ railId, amount, fee, total: amount + fee, ...(meta ? { meta } : {}) })
+    const off = () => makeAdapterLoader(async () => Promise.reject(new Error('disabled')))
+    const btc = () => {
+      const h = mainnetOnchainHandoff(NOW + 300)
+      return {
+        ...h,
+        alias: 'alice@btc.daemon.satspath.com',
+        proof: { ...h.proof, dns_name: 'alice.user._bitcoin-payment.btc.daemon.satspath.com' },
+      }
+    }
+    const run = async <T>(signed: string, returned: string, exp: number, fn: () => Promise<T>): Promise<T> => {
+      const req = createHostedLightningRequester({
+        alias: HOSTED,
+        profileHash: 'ab'.repeat(32),
+        identityPin: idPk,
+        expiresAt: exp,
+      })
+      discoverProfileMock.mockResolvedValueOnce(withReq(req, exp))
+      const spy = vi.spyOn(globalThis, 'fetch').mockImplementationOnce(async (_u, init) => {
+        const d = hostedInvoiceSigningHash({
+          ...JSON.parse(String(init?.body)),
+          invoice: signed,
+          receiverPin: invA.receiverPin,
+          expiresAt: NOW + 120,
+        })
+        const sig = hex.encode(secp256k1.sign(d, idSk, { prehash: false, format: 'compact', lowS: true }))
+        return new Response(
+          JSON.stringify({ invoice: returned, receiverPin: invA.receiverPin, expiresAt: NOW + 120, signature: sig }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        )
+      })
+      try {
+        return await fn()
+      } finally {
+        spy.mockRestore()
+      }
+    }
+
+    it.each([
+      [15, null, NOW + 90, 'lightning', ['lightning']],
+      [20, 400, NOW + 300, 'lightning', ['lightning', 'onchain']],
+      [500, 180, NOW + 300, 'onchain', ['onchain', 'lightning']],
+    ] as const)(
+      'prices hosted LN (%i) vs BTC (%s) with expiry %i -> %s',
+      async (lnFee, btcFee, exp, winner, compared) => {
+        const ln = q(LIGHTNING_RAIL, 21_000, lnFee, { paymentHash: hex.encode(hA) })
+        const router = makeRouter(async (r) =>
+          r.raw === invA.invoice
+            ? [optionFor(LIGHTNING_RAIL, async () => ln)]
+            : r.raw === MAINNET_ADDR && btcFee !== null
+              ? [optionFor(WALLET_EXIT_RAIL, async () => q(WALLET_EXIT_RAIL, 21_000, btcFee))]
+              : [],
+        )
+        const { loadAdapter, prepare } = makeAdapterLoader(async (r) =>
+          btcFee !== null && r.rail === 'onchain' && !r.identityPin ? btc() : Promise.reject(new Error('disabled')),
+        )
+        const res = await run(invA.invoice, invA.invoice, exp, () =>
+          selectSatspathRoute(inFor({ getRouter: async () => router, loadAdapter })),
+        )
+        expect(res).toMatchObject({
+          ok: true,
+          comparedRails: compared,
+          verification: { rail: winner, autoFeeSats: winner === 'lightning' ? lnFee : btcFee, expiresAt: NOW + 60 },
+        })
+        if (winner === 'lightning' && res.ok)
+          expect(res.verification).toMatchObject({
+            address: invA.invoice,
+            proofSource: 'signed_profile',
+            proofSubject: idPk,
+            receiverPin: invA.receiverPin,
+          })
+        if (res.ok) expect(res.pendingLnSend).toBe(winner === 'lightning' ? ln : undefined)
+        expect(prepare.mock.calls.some(([r]) => r.rail === 'lightning')).toBe(false)
+      },
+    )
+
+    it('rejects exact-invoice substitution before quoting', async () => {
+      const router = makeRouter(async () => [])
+      const res = await run(invA.invoice, invB.invoice, NOW + 300, () =>
+        selectSatspathRoute(
+          inFor({
+            onchainAllowed: false,
+            operatorSigner: undefined,
+            getRouter: async () => router,
+            loadAdapter: off().loadAdapter,
+          }),
+        ),
+      )
+      expect(res).toEqual({ ok: false, code: 'verification_failed' })
+      expect(router.options).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      { network: 'bitcoin', consent: false, amount: '21000' },
+      { network: 'signet', consent: true, amount: '2500' },
+    ])('skips hosted invoices on $network with consent=$consent', async ({ network, consent, amount }) => {
+      const requestInvoice = vi.fn()
+      discoverProfileMock.mockResolvedValueOnce(withReq(requestInvoice))
+      const router = makeRouter(async (r) => [
+        optionFor(WALLET_EXIT_RAIL, async () => q(WALLET_EXIT_RAIL, r.amount ?? 0, 300)),
+      ])
+      const sig = {
+        ...signetOnchainHandoff(NOW + 300),
+        alias: HOSTED,
+        proof: { source: 'dnssec', dns_name: 'alice.user._bitcoin-payment.daemon.satspath.com', expires_at: NOW + 300 },
+      }
+      const { loadAdapter } = makeAdapterLoader(async (r) =>
+        r.rail === 'onchain' ? (r.network === 'mainnet' ? btc() : sig) : Promise.reject(new Error('disabled')),
+      )
+      const result = await selectSatspathRoute(
+        inFor({
+          amountSatsText: amount,
+          walletNetwork: network,
+          requestInvoice: consent,
+          ownArkAddress: undefined,
+          getRouter: async () => router,
+          loadAdapter,
+        }),
+      )
+      expect(result).toMatchObject({ ok: true, verification: { rail: 'onchain' } })
+      if (consent) expect(discoverProfileMock).toHaveBeenCalledWith(HOSTED, Number(amount), expect.any(Function))
+      else expect(discoverProfileMock).not.toHaveBeenCalled()
+      expect(requestInvoice).not.toHaveBeenCalled()
+    })
+
+    it('aborts hosted invoice signal on pricing budget timeout', async () => {
+      let sig: AbortSignal | undefined
+      discoverProfileMock.mockResolvedValueOnce(
+        withReq(({ signal }: { signal?: AbortSignal }) => ((sig = signal), new Promise(() => {}))),
+      )
+      const pending = selectSatspathRoute(inFor({ loadAdapter: off().loadAdapter }))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(sig?.aborted).toBe(false)
+      await vi.advanceTimersByTimeAsync(PRICING_BUDGET_MS)
+      expect(sig?.aborted).toBe(true)
+      expect(await pending).toEqual({ ok: false, code: 'resolution_failed' })
+    })
   })
 })

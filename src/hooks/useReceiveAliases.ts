@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { hex } from '@scure/base'
 import { hostedAliasDomain, isExactTesterAuthOrigin, isPilotAddress } from '../lib/aliasClaim'
 import { retryHostedDnsViaRelay } from '../lib/aliasDnsTransport'
@@ -29,8 +29,8 @@ function failureCode(error: unknown) {
   }
 }
 
-type Match = { alias: string; address: string }
-type VerifiedAlias = Match & { expiresAtMs: number }
+type Match = { alias: string; address: string; arkDisabled: boolean }
+type VerifiedAlias = { alias: string; address: string; expiresAtMs: number }
 
 // Match the public directory on-device. Never send a wallet identifier or
 // receive address to discover an alias, and never trust a directory as proof.
@@ -67,9 +67,10 @@ async function candidates(addresses: string[], signal: AbortSignal): Promise<Mat
     for (const row of payload.routes) {
       if (!row || typeof row.alias !== 'string' || seen.has(row.alias)) return []
       if (!hostedAliasDomain(row.alias)) return []
+      if (row.arkDisabled !== undefined && typeof row.arkDisabled !== 'boolean') return []
       seen.add(row.alias)
       const address = byDigest.get(row.digest)
-      if (address) matches.push({ alias: row.alias, address })
+      if (address) matches.push({ alias: row.alias, address, arkDisabled: row.arkDisabled === true })
     }
     const cursor: unknown = 'after' in payload ? payload.after : undefined
     if (cursor === undefined) break
@@ -104,10 +105,12 @@ function useVerifiedAliases(addresses: (string | undefined)[], network: string |
     entries: VerifiedAlias[]
     issue?: string
     matched?: string[]
+    management?: string[]
     unlisted?: boolean
   }>()
 
   const [attempt, setAttempt] = useState(0)
+  const refresh = useCallback(() => setAttempt((n) => n + 1), [])
   useEffect(() => {
     setState(undefined)
     if (!key) return
@@ -136,23 +139,37 @@ function useVerifiedAliases(addresses: (string | undefined)[], network: string |
         setState((prev) =>
           prev?.key === key && prev.entries.length
             ? prev
-            : { key, entries: [], matched: prev?.key === key ? prev.matched : [], issue: 'Timeout' },
+            : {
+                key,
+                entries: [],
+                matched: prev?.key === key ? prev.matched : [],
+                management: prev?.key === key ? prev.management : [],
+                issue: 'Timeout',
+              },
         )
         controller.abort()
         retry = window.setTimeout(run, 30_000)
       }, 20_000)
       let delay = 30_000
       try {
-        const matches = await candidates(targets, controller.signal)
+        const allMatches = await candidates(targets, controller.signal)
         if (!isCurrent()) return
+        if (!allMatches.length) {
+          setState({ key, entries: [], management: [], unlisted: true })
+          return
+        }
+        const management = progressive ? [] : allMatches.map((m) => m.alias)
+        // Rows marked arkDisabled stay visible only to owner rail management; never verify or label them.
+        const matches = allMatches.filter((m) => !m.arkDisabled)
         if (!matches.length) {
-          setState({ key, entries: [], unlisted: true })
+          setState({ key, entries: [], matched: [], management, unlisted: true })
           return
         }
         const matched = progressive ? [] : matches.map((m) => m.alias)
         setState((prev) => ({
           key,
           matched,
+          management,
           issue: prev?.key === key ? prev.issue : undefined,
           entries:
             prev?.key === key
@@ -166,7 +183,7 @@ function useVerifiedAliases(addresses: (string | undefined)[], network: string |
           const entries = matches
             .flatMap(({ alias }) => results.get(alias) ?? [])
             .filter((entry) => entry.expiresAtMs > Date.now())
-          setState({ key, entries, matched })
+          setState({ key, entries, matched, management })
           return entries
         }
         const attempts = await Promise.allSettled(
@@ -181,7 +198,7 @@ function useVerifiedAliases(addresses: (string | undefined)[], network: string |
         const entries = publish()
         if (!entries.length) {
           const error = attempts.find((item) => item.status === 'rejected')
-          setState({ key, entries, matched, issue: error ? failureCode(error.reason) : 'DNS-Mismatch' })
+          setState({ key, entries, matched, management, issue: error ? failureCode(error.reason) : 'DNS-Mismatch' })
         }
         if (entries.length) {
           const remaining = Math.min(...entries.map((entry) => entry.expiresAtMs)) - Date.now()
@@ -215,6 +232,7 @@ function useVerifiedAliases(addresses: (string | undefined)[], network: string |
             ? {
                 key,
                 matched: prev.matched,
+                management: prev.management,
                 entries: prev.entries.filter((entry) => entry.expiresAtMs > Date.now()),
               }
             : prev,
@@ -239,6 +257,8 @@ function useVerifiedAliases(addresses: (string | undefined)[], network: string |
     pending: !!current && !current.unlisted && aliases.size === 0,
     checkingDirectory: !!key && !current,
     pendingNames: aliases.size === 0 ? (current?.matched ?? []) : [],
+    // Management candidates stay separate from verified aliases so rail toggles work even without an active Ark TXT.
+    ...(!progressive ? { managementCandidates: current?.management ?? [], refresh } : {}),
     ...(current?.issue ? { issue: current.issue } : {}),
     retry: () => {
       if (!progressive) retryHostedDnsViaRelay()

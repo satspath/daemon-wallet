@@ -48,14 +48,15 @@ describe('LNURL receive detail', () => {
     renderReceipt(receivedTx)
 
     expect(await screen.findByTestId('Received at')).toHaveTextContent('alice@lnurl.example')
-    expect(screen.getByTestId('Rail')).toHaveTextContent('lightning')
+    expect(screen.getByTestId('Rail')).toHaveTextContent('Lightning')
     expect(screen.queryByTestId('Paid by')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('From')).not.toBeInTheDocument()
   })
 
   it('shows only the rail for a nameless receive', async () => {
     renderReceipt({ ...receivedTx, lnurl: { rail: 'arkade' } })
 
-    expect(await screen.findByTestId('Rail')).toHaveTextContent('arkade')
+    expect(await screen.findByTestId('Rail')).toHaveTextContent('Arkade')
     expect(screen.queryByTestId('Received at')).not.toBeInTheDocument()
   })
 

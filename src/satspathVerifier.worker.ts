@@ -1,6 +1,6 @@
 import * as sdk from '@satspath/wasm/signed-profile'
 import { createWalletAdapter } from '@satspath/wasm/wallet'
-import { initSync, Bip353Resolver, verify_signed_profile } from '@satspath/wasm/signed-profile'
+import { initSync, Bip353Resolver, canonical_profile_json, verify_signed_profile } from '@satspath/wasm/signed-profile'
 import { hex, base64urlnopad } from '@scure/base'
 
 declare const __VERIFIER_SHA256__: string
@@ -68,7 +68,20 @@ scope.onmessage = async ({ data }) => {
       const value = await createWalletAdapter(sdk).prepare(JSON.parse(input))
       scope.postMessage({ type: 'result', value })
     } else if (operation === 'profile') scope.postMessage({ type: 'result', value: verify_signed_profile(input) })
-    else if (operation === 'alias' && /^[a-z0-9-]{1,63}@(daemon\.)?satspath\.com$/.test(input)) {
+    else if (operation === 'verifiedProfileBytes') {
+      if (verify_signed_profile(input) !== true) throw Error()
+      const parsed: unknown = JSON.parse(input)
+      if (
+        !parsed ||
+        typeof parsed !== 'object' ||
+        Array.isArray(parsed) ||
+        !Object.prototype.hasOwnProperty.call(parsed, 'profile')
+      )
+        throw Error()
+      const profileJson = JSON.stringify((parsed as { profile: unknown }).profile)
+      if (typeof profileJson !== 'string') throw Error()
+      scope.postMessage({ type: 'result', value: canonical_profile_json(profileJson) })
+    } else if (operation === 'alias' && /^[a-z0-9-]{1,63}@(daemon\.)?satspath\.com$/.test(input)) {
       const resolver = new Bip353Resolver()
       try {
         scope.postMessage({ type: 'result', value: await resolver.resolve_alias_async(input) })

@@ -5,6 +5,14 @@ import { hex } from '@scure/base'
 import type { PrepareRequest, WalletAdapterSdk } from '@satspath/wasm/wallet'
 import { canonicalizeSatspathAlias, SATSPATH_MAX_SATS, type SatspathAdapterLike } from './satspath'
 import { isIOS } from './browser'
+import {
+  createHostedLightningRequester,
+  isHostedLightningAlias,
+  isHostedLightningProfile,
+  readBoundedHostedBytes,
+  type HostedLightningFn,
+  type HostedLightningSignerParams,
+} from './hostedLightning'
 import { initSatsPathWasm, isolatedVerification } from './satspathWasm'
 
 export interface SatspathProfileDiscovery {
@@ -12,6 +20,7 @@ export interface SatspathProfileDiscovery {
   readonly receiverPin?: string
   readonly expiresAt: number
   readonly loadAdapter?: () => Promise<SatspathAdapterLike>
+  readonly requestHostedInvoice?: HostedLightningFn
 }
 
 type ProfileSdk = WalletAdapterSdk &
@@ -21,6 +30,9 @@ const MAX_DNSSEC_TTL_SECONDS = 86_400
 const MAX_CLOCK_SKEW_SECONDS = 60
 const MAX_DNS_RESOLUTION_BYTES = 64 * 1024
 const MAX_SIGNED_PROFILE_BYTES = 128 * 1024
+const MAX_HOSTED_PROFILE_BYTES = 8 * 1024
+const HOSTED_PROFILE_TIMEOUT_MS = 10_000
+const TRUSTED_HOSTED_ORIGIN = 'https://daemon.satspath.com'
 
 const ASCII_NO_WS_CTRL_RE = /^[\x21-\x7e]+$/
 const ALPHANUMERIC_RE = /^[a-zA-Z0-9]+$/
@@ -28,6 +40,7 @@ const URI_PARAM_KEY_RE = /^[a-zA-Z0-9._-]+$/
 const BTC_DECIMAL_RE = /^([0-9]+)(?:\.([0-9]{1,8}))?$/
 const HEX_32_RE = /^[0-9a-f]{64}$/i
 const HEX_64_RE = /^[0-9a-f]{128}$/i
+const HEX_64_LOWER_RE = /^[0-9a-f]{128}$/
 const COMPRESSED_PUBKEY_RE = /^(02|03)[0-9a-f]{64}$/i
 
 const BIP353_RESOLUTION_KEYS = new Set([
@@ -60,6 +73,7 @@ const PROFILE_KEYS = new Set([
 const LIGHTNING_METHOD_KEYS = new Set(['type', 'label', 'lightning_address', 'lnurl', 'bolt12', 'receiver_pubkey'])
 
 const utf8Encoder = new TextEncoder()
+const utf8Decoder = new TextDecoder('utf-8', { fatal: true })
 const ENVELOPE_PREFIX = utf8Encoder.encode('{"profile":')
 const ENVELOPE_MIDDLE = utf8Encoder.encode(',"signature":')
 const ENVELOPE_SUFFIX = utf8Encoder.encode('}')
@@ -320,15 +334,12 @@ const parseDnssecCommitment = (
   return { profileHash, dnsExpiresAt }
 }
 
-const matchesProfileCommitment = (
+const matchesEnvelopeCommitment = (
   canonicalProfileBytes: Uint8Array,
   signature: string,
   isTwoFieldEnvelope: boolean,
   expectedHash: string,
 ): boolean => {
-  const profileDigest = hex.encode(sha256(canonicalProfileBytes))
-  if (constantTimeHexEqual(profileDigest, expectedHash)) return true
-
   // Match core bip353.rs: only accept the canonical two-field envelope literal in sorted key order.
   if (!isTwoFieldEnvelope) return false
 
@@ -473,21 +484,99 @@ const createPinnedAdapterLoader = (
   }
 }
 
+const isTrustedHostedOrigin = (): boolean =>
+  typeof location !== 'undefined' && location.origin === TRUSTED_HOSTED_ORIGIN
+
+const shouldUseIsolatedFallbackDirectly = (): boolean => isIOS() && isTrustedHostedOrigin()
+
+const fetchHostedProfileJson = async (
+  user: string,
+  domain: string,
+  isCurrent: () => boolean,
+): Promise<string | null> => {
+  const url = `https://${domain}/.well-known/satspath/${user}`
+  const controller = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+
+  const aborted = new Promise<null>((resolve) => {
+    controller.signal.addEventListener('abort', () => resolve(null), { once: true })
+  })
+
+  const load = async (): Promise<string | null> => {
+    if (!isCurrent() || controller.signal.aborted) return null
+    const response = await fetch(url, {
+      method: 'GET',
+      credentials: 'omit',
+      cache: 'no-store',
+      referrerPolicy: 'no-referrer',
+      redirect: 'error',
+      headers: { Accept: 'application/json' },
+      signal: controller.signal,
+    })
+
+    if (!isCurrent() || controller.signal.aborted) return null
+    if (response.redirected) return null
+    if (response.url && response.url !== url) return null
+    if (!response.ok || response.status !== 200) return null
+
+    const contentType = response.headers?.get?.('content-type')
+    const mediaType = contentType?.split(';', 1)[0].trim().toLowerCase()
+    if (mediaType !== 'application/json') return null
+
+    const rawBytes = await readBoundedHostedBytes(response, MAX_HOSTED_PROFILE_BYTES, isCurrent, controller)
+    if (!rawBytes || !isCurrent() || controller.signal.aborted) return null
+
+    return utf8Decoder.decode(rawBytes)
+  }
+
+  timer = setTimeout(() => controller.abort(), HOSTED_PROFILE_TIMEOUT_MS)
+  const loadPromise = load().catch(() => null)
+  try {
+    return await Promise.race([loadPromise, aborted])
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+  }
+}
+
+const createBoundHostedLightningRequester = (
+  expectedAmountSats: number,
+  params: HostedLightningSignerParams,
+): HostedLightningFn => {
+  const requester = createHostedLightningRequester(params)
+  return async (request) => {
+    if (request.amountSats !== expectedAmountSats) {
+      return { ok: false, code: 'amount_mismatch' }
+    }
+    return requester(request)
+  }
+}
+
 const buildDiscoveryResult = (
   identityPin: string,
   expiresAt: number,
-  loadAdapter: () => Promise<SatspathAdapterLike>,
+  loadAdapter?: () => Promise<SatspathAdapterLike>,
   receiverPin?: string,
+  requestHostedInvoice?: HostedLightningFn,
 ): SatspathProfileDiscovery => {
   const result: SatspathProfileDiscovery =
     receiverPin !== undefined ? { identityPin, receiverPin, expiresAt } : { identityPin, expiresAt }
-  // Keep loadAdapter non-enumerable so JSON.stringify, structuredClone, and object spread never emit it as data.
-  Object.defineProperty(result, 'loadAdapter', {
-    value: loadAdapter,
-    enumerable: false,
-    writable: false,
-    configurable: false,
-  })
+  // Keep closures non-enumerable so JSON.stringify, structuredClone, and object spread never emit them as data.
+  if (loadAdapter) {
+    Object.defineProperty(result, 'loadAdapter', {
+      value: loadAdapter,
+      enumerable: false,
+      writable: false,
+      configurable: false,
+    })
+  }
+  if (requestHostedInvoice) {
+    Object.defineProperty(result, 'requestHostedInvoice', {
+      value: requestHostedInvoice,
+      enumerable: false,
+      writable: false,
+      configurable: false,
+    })
+  }
   return Object.freeze(result)
 }
 
@@ -518,16 +607,28 @@ export async function discoverSatspathProfile(
 
   try {
     if (!isCurrent()) return undefined
-    const sdk = await loadProfileSdk()
+    const isEligibleHostedAlias = isHostedLightningAlias(canonicalAlias)
+    const sdk =
+      isEligibleHostedAlias && shouldUseIsolatedFallbackDirectly()
+        ? null
+        : await loadProfileSdk().catch((error) => {
+            if (error instanceof WebAssembly.CompileError) return null
+            throw error
+          })
     if (!isCurrent()) return undefined
+    if (!sdk && (!isEligibleHostedAlias || !isTrustedHostedOrigin())) return undefined
 
     const beforeDnsSec = currentUnixSec()
     let rawDns: unknown
-    const bip353Resolver = new sdk.Bip353Resolver()
-    try {
-      rawDns = await bip353Resolver.resolve_alias_async(canonicalAlias)
-    } finally {
-      freeQuietly(bip353Resolver)
+    if (sdk) {
+      const bip353Resolver = new sdk.Bip353Resolver()
+      try {
+        rawDns = await bip353Resolver.resolve_alias_async(canonicalAlias)
+      } finally {
+        freeQuietly(bip353Resolver)
+      }
+    } else {
+      rawDns = await isolatedVerification('alias', canonicalAlias)
     }
     if (!isCurrent()) return undefined
     const afterDnsSec = currentUnixSec()
@@ -539,11 +640,15 @@ export async function discoverSatspathProfile(
     if (!commitment) return undefined
 
     let rawSigned: unknown
-    const chainResolver = new sdk.ChainResolver()
-    try {
-      rawSigned = await chainResolver.resolve_alias(canonicalAlias)
-    } finally {
-      freeQuietly(chainResolver)
+    if (sdk) {
+      const chainResolver = new sdk.ChainResolver()
+      try {
+        rawSigned = await chainResolver.resolve_alias(canonicalAlias)
+      } finally {
+        freeQuietly(chainResolver)
+      }
+    } else {
+      rawSigned = await fetchHostedProfileJson(user, domain, isCurrent)
     }
     if (!isCurrent()) return undefined
     const afterProfileSec = currentUnixSec()
@@ -554,7 +659,8 @@ export async function discoverSatspathProfile(
     if (typeof rawSigned !== 'string' || !rawSigned || rawSigned.length > MAX_SIGNED_PROFILE_BYTES) {
       return undefined
     }
-    if (sdk.verify_signed_profile(rawSigned) !== true) return undefined
+    if (!sdk && rawSigned.length > MAX_HOSTED_PROFILE_BYTES) return undefined
+    if (sdk && sdk.verify_signed_profile(rawSigned) !== true) return undefined
 
     const envelope: unknown = JSON.parse(rawSigned)
     if (
@@ -567,16 +673,37 @@ export async function discoverSatspathProfile(
     }
     if (typeof envelope.signature !== 'string' || !HEX_64_RE.test(envelope.signature)) return undefined
 
+    const isTwoFieldEnvelope = Object.keys(envelope).length === 2
     const validated = validateSignedProfileFields(envelope.profile, canonicalAlias, afterProfileSec)
     if (!validated) return undefined
 
-    const rawCanonical = sdk.canonical_profile_json(JSON.stringify(validated.profile))
+    if (
+      !sdk &&
+      (!isTwoFieldEnvelope ||
+        !HEX_64_LOWER_RE.test(envelope.signature) ||
+        !isHostedLightningProfile(validated.profile, canonicalAlias, afterProfileSec))
+    ) {
+      return undefined
+    }
+
+    const rawCanonical = sdk
+      ? sdk.canonical_profile_json(JSON.stringify(validated.profile))
+      : await isolatedVerification('verifiedProfileBytes', rawSigned)
+    if (!isCurrent()) return undefined
     if (!isUint8Array(rawCanonical) || rawCanonical.byteLength === 0) return undefined
     const canonicalProfileBytes = new Uint8Array(rawCanonical)
 
-    const isTwoFieldEnvelope = Object.keys(envelope).length === 2
+    const canonicalProfileDigest = hex.encode(sha256(canonicalProfileBytes))
+    const matchesCanonicalHash = constantTimeHexEqual(canonicalProfileDigest, commitment.profileHash)
     if (
-      !matchesProfileCommitment(canonicalProfileBytes, envelope.signature, isTwoFieldEnvelope, commitment.profileHash)
+      !matchesCanonicalHash &&
+      (!sdk ||
+        !matchesEnvelopeCommitment(
+          canonicalProfileBytes,
+          envelope.signature,
+          isTwoFieldEnvelope,
+          commitment.profileHash,
+        ))
     ) {
       return undefined
     }
@@ -590,9 +717,26 @@ export async function discoverSatspathProfile(
       return undefined
     }
 
-    const receiverPin = extractSingleReceiverPin(validated.profile.methods as readonly unknown[])
-    const loadAdapter = createPinnedAdapterLoader(sdk, rawSigned, expiresAt)
-    return buildDiscoveryResult(validated.identityPin, expiresAt, loadAdapter, receiverPin)
+    const isHosted =
+      isTwoFieldEnvelope &&
+      matchesCanonicalHash &&
+      HEX_64_LOWER_RE.test(envelope.signature) &&
+      isHostedLightningProfile(validated.profile, canonicalAlias, finalNowSec)
+
+    if (!sdk && !isHosted) return undefined
+
+    const receiverPin = sdk ? extractSingleReceiverPin(validated.profile.methods as readonly unknown[]) : undefined
+    const loadAdapter = sdk ? createPinnedAdapterLoader(sdk, rawSigned, expiresAt) : undefined
+    const requestHostedInvoice =
+      receiverPin === undefined && isHosted
+        ? createBoundHostedLightningRequester(amountSats, {
+            alias: canonicalAlias,
+            profileHash: canonicalProfileDigest,
+            identityPin: validated.identityPin,
+            expiresAt,
+          })
+        : undefined
+    return buildDiscoveryResult(validated.identityPin, expiresAt, loadAdapter, receiverPin, requestHostedInvoice)
   } catch {
     return undefined
   }

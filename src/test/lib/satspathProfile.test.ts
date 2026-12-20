@@ -44,6 +44,10 @@ vi.mock('../../lib/satspathWasm', () => ({
   isolatedVerification: vi.fn(),
 }))
 
+vi.mock('../../lib/hostedInvoice', () => ({
+  hostedInvoiceTerms: vi.fn(),
+}))
+
 vi.mock('@satspath/wasm/signed-profile', () => ({
   default: sdkDefaultMock,
   inspect_wallet_receivers: inspectWalletReceiversMock,
@@ -973,5 +977,587 @@ describe('discoverSatspathProfile', () => {
     expect(await discoverSatspathProfile(ALIAS, AMOUNT_SATS, () => active)).toBeUndefined()
     expect(chainFreeMock).toHaveBeenCalledTimes(1)
     expect(verifySignedProfileMock).not.toHaveBeenCalled()
+  })
+
+  it('attaches non-enumerable requestHostedInvoice only for exact canonical hosted lnProfile shapes', async () => {
+    const hostedNonce = '0123456789abcdef0123456789abcdef'
+    const lowerSig = VALID_SIG.toLowerCase()
+    const makeHostedProfile = (alias: string, overrides: Record<string, unknown> = {}) => ({
+      alias,
+      identity_pubkey: IDENTITY_PIN.toLowerCase(),
+      methods: [
+        {
+          bolt12: null,
+          label: 'Arkade LNURL v1',
+          lightning_address: alias,
+          lnurl: null,
+          receiver_pubkey: null,
+          type: 'Lightning',
+        },
+      ],
+      nonce: hostedNonce,
+      pqc_required: false,
+      revoked: false,
+      sequence: 1,
+      updated_at: NOW,
+      ...overrides,
+    })
+    const makeHostedDns = (alias: string, hash: string) => {
+      const [user, domain] = alias.split('@')
+      return JSON.stringify({
+        name: {
+          user,
+          domain,
+          dns_name: `${user}.user._bitcoin-payment.${domain}`,
+          display: `₿${alias}`,
+        },
+        bitcoin_uri: `bitcoin:?sp-profile-hash=${hash}`,
+        dnssec_validated: true,
+        ttl_seconds: 300,
+        resolved_at: NOW,
+        warnings: [],
+      })
+    }
+
+    for (const alias of ['alice@daemon.satspath.com', 'alice@satspath.com']) {
+      const profile = makeHostedProfile(alias)
+      const canonical = canonicalJson(profile)
+      const hash = sha256Hex(canonical)
+      bip353ResolveMock.mockResolvedValueOnce(makeHostedDns(alias, hash))
+      chainResolveMock.mockResolvedValueOnce(JSON.stringify({ profile, signature: lowerSig }))
+
+      const discovered = await discoverSatspathProfile(alias, AMOUNT_SATS)
+      expect(discovered).toEqual({ identityPin: IDENTITY_PIN.toLowerCase(), expiresAt: NOW + 300 })
+      expect(Object.keys(discovered ?? {})).toEqual(['identityPin', 'expiresAt'])
+      expect(JSON.parse(JSON.stringify(discovered))).toEqual({
+        identityPin: IDENTITY_PIN.toLowerCase(),
+        expiresAt: NOW + 300,
+      })
+      expect(structuredClone(discovered)).toEqual({
+        identityPin: IDENTITY_PIN.toLowerCase(),
+        expiresAt: NOW + 300,
+      })
+      expect(Object.getOwnPropertyDescriptor(discovered!, 'requestHostedInvoice')).toMatchObject({
+        enumerable: false,
+        writable: false,
+        configurable: false,
+      })
+      expect(typeof discovered?.requestHostedInvoice).toBe('function')
+    }
+
+    // Envelope hash (instead of canonical profile hash) must NOT attach requestHostedInvoice.
+    {
+      const alias = 'alice@daemon.satspath.com'
+      const profile = makeHostedProfile(alias)
+      const envHash = sha256Hex(makeEnvelopeJson(profile, lowerSig))
+      bip353ResolveMock.mockResolvedValueOnce(makeHostedDns(alias, envHash))
+      chainResolveMock.mockResolvedValueOnce(JSON.stringify({ profile, signature: lowerSig }))
+      const discovered = await discoverSatspathProfile(alias, AMOUNT_SATS)
+      expect(discovered).toEqual({ identityPin: IDENTITY_PIN.toLowerCase(), expiresAt: NOW + 300 })
+      expect(discovered?.requestHostedInvoice).toBeUndefined()
+    }
+
+    // 3-field envelope with hybrid_signature, uppercase signature, legacy names, and extra profile fields must NOT attach.
+    const rejectedCases: {
+      alias: string
+      profile?: Record<string, unknown>
+      envelopeExtra?: Record<string, unknown>
+      signature?: string
+    }[] = [
+      { alias: 'alice@daemon.satspath.com', envelopeExtra: { hybrid_signature: null } },
+      { alias: 'alice@daemon.satspath.com', signature: lowerSig.toUpperCase() },
+      { alias: 'chello@daemon.satspath.com' },
+      { alias: 'chello@satspath.com' },
+      { alias: 'mutinynet-ark@satspath.com' },
+      { alias: 'signet-onchain@satspath.com' },
+      { alias: 'alice@example.com' },
+      {
+        alias: 'alice@daemon.satspath.com',
+        profile: makeHostedProfile('alice@daemon.satspath.com', { expires_at: NOW + 600 }),
+      },
+      { alias: 'alice@daemon.satspath.com', profile: makeHostedProfile('alice@daemon.satspath.com', { sequence: 0 }) },
+    ]
+    for (const tc of rejectedCases) {
+      const profile = tc.profile ?? makeHostedProfile(tc.alias)
+      const hash = sha256Hex(canonicalJson(profile))
+      bip353ResolveMock.mockResolvedValueOnce(makeHostedDns(tc.alias, hash))
+      chainResolveMock.mockResolvedValueOnce(
+        JSON.stringify({ profile, signature: tc.signature ?? lowerSig, ...tc.envelopeExtra }),
+      )
+      const discovered = await discoverSatspathProfile(tc.alias, AMOUNT_SATS)
+      expect(discovered?.requestHostedInvoice, tc.alias).toBeUndefined()
+    }
+  })
+
+  it('captures the discovery amount in requestHostedInvoice and rejects changed amounts before fetching', async () => {
+    const alias = 'alice@daemon.satspath.com'
+    const lowerSig = VALID_SIG.toLowerCase()
+    const profile = {
+      alias,
+      identity_pubkey: IDENTITY_PIN.toLowerCase(),
+      methods: [
+        {
+          bolt12: null,
+          label: 'Arkade LNURL v1',
+          lightning_address: alias,
+          lnurl: null,
+          receiver_pubkey: null,
+          type: 'Lightning',
+        },
+      ],
+      nonce: '0123456789abcdef0123456789abcdef',
+      pqc_required: false,
+      revoked: false,
+      sequence: 1,
+      updated_at: NOW,
+    }
+    const hash = sha256Hex(canonicalJson(profile))
+    bip353ResolveMock.mockResolvedValueOnce(
+      JSON.stringify({
+        name: {
+          user: 'alice',
+          domain: 'daemon.satspath.com',
+          dns_name: 'alice.user._bitcoin-payment.daemon.satspath.com',
+          display: `₿${alias}`,
+        },
+        bitcoin_uri: `bitcoin:?sp-profile-hash=${hash}`,
+        dnssec_validated: true,
+        ttl_seconds: 300,
+        resolved_at: NOW,
+        warnings: [],
+      }),
+    )
+    chainResolveMock.mockResolvedValueOnce(JSON.stringify({ profile, signature: lowerSig }))
+
+    const discovered = await discoverSatspathProfile(alias, AMOUNT_SATS)
+    expect(discovered?.requestHostedInvoice).toBeTypeOf('function')
+
+    for (const badAmount of [AMOUNT_SATS + 1, AMOUNT_SATS - 1, 0, -1, 1.5, Number.NaN]) {
+      expect(
+        await discovered!.requestHostedInvoice!({
+          amountSats: badAmount,
+          walletNetwork: 'bitcoin',
+          operatorUrl: 'https://arkade.computer',
+          requestInvoice: true,
+        }),
+      ).toEqual({ ok: false, code: 'amount_mismatch' })
+    }
+    expect(fetchSpy).not.toHaveBeenCalled()
+
+    fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify({}), { status: 500 }))
+    const matching = await discovered!.requestHostedInvoice!({
+      amountSats: AMOUNT_SATS,
+      walletNetwork: 'bitcoin',
+      operatorUrl: 'https://arkade.computer',
+      requestInvoice: true,
+    })
+    expect(matching).toEqual({ ok: false, code: 'resolution_failed' })
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+    expect(fetchSpy).toHaveBeenCalledWith(
+      'https://daemon.satspath.com/api/aliases/invoice',
+      expect.objectContaining({
+        method: 'POST',
+        mode: 'same-origin',
+        credentials: 'omit',
+        redirect: 'error',
+        referrerPolicy: 'origin',
+        cache: 'no-store',
+      }),
+    )
+  })
+
+  it('uses isolated hosted discovery on CompileError at the trusted origin without loadAdapter', async () => {
+    vi.resetModules()
+    const fresh = await import('../../lib/satspathProfile')
+    const { isolatedVerification } = await import('../../lib/satspathWasm')
+    vi.stubGlobal('location', { origin: 'https://daemon.satspath.com' })
+
+    const makeHostedProfile = (alias: string) => ({
+      alias,
+      identity_pubkey: IDENTITY_PIN.toLowerCase(),
+      methods: [
+        {
+          bolt12: null,
+          label: 'Arkade LNURL v1',
+          lightning_address: alias,
+          lnurl: null,
+          receiver_pubkey: null,
+          type: 'Lightning',
+        },
+      ],
+      nonce: '0123456789abcdef0123456789abcdef',
+      pqc_required: false,
+      revoked: false,
+      sequence: 1,
+      updated_at: NOW,
+    })
+    const makeHostedDns = (alias: string, hash: string) => {
+      const [user, domain] = alias.split('@')
+      return JSON.stringify({
+        name: {
+          user,
+          domain,
+          dns_name: `${user}.user._bitcoin-payment.${domain}`,
+          display: `₿${alias}`,
+        },
+        bitcoin_uri: `bitcoin:?sp-profile-hash=${hash}`,
+        dnssec_validated: true,
+        ttl_seconds: 300,
+        resolved_at: NOW,
+        warnings: [],
+      })
+    }
+
+    try {
+      for (const alias of ['alice@daemon.satspath.com', 'alice@satspath.com']) {
+        const [user, domain] = alias.split('@')
+        const profile = makeHostedProfile(alias)
+        const canonicalBytes = encoder.encode(canonicalJson(profile))
+        const hash = sha256Hex(canonicalBytes)
+        const rawSigned = JSON.stringify({ profile, signature: VALID_SIG.toLowerCase() })
+        const profileUrl = `https://${domain}/.well-known/satspath/${user}`
+
+        initWasmMock.mockRejectedValueOnce(new WebAssembly.CompileError('CSP'))
+        vi.mocked(isolatedVerification).mockReset()
+        vi.mocked(isolatedVerification)
+          .mockResolvedValueOnce(makeHostedDns(alias, hash))
+          .mockResolvedValueOnce(canonicalBytes)
+        fetchSpy.mockResolvedValueOnce(
+          new Response(rawSigned, {
+            status: 200,
+            headers: { 'content-type': 'application/json; charset=utf-8' },
+          }),
+        )
+
+        const discovered = await fresh.discoverSatspathProfile(alias, AMOUNT_SATS)
+        expect(discovered).toEqual({ identityPin: IDENTITY_PIN.toLowerCase(), expiresAt: NOW + 300 })
+        expect(Object.isFrozen(discovered)).toBe(true)
+        expect(Object.keys(discovered ?? {})).toEqual(['identityPin', 'expiresAt'])
+        expect(discovered?.loadAdapter).toBeUndefined()
+        expect('loadAdapter' in discovered!).toBe(false)
+        expect('receiverPin' in discovered!).toBe(false)
+        expect(Object.getOwnPropertyDescriptor(discovered!, 'requestHostedInvoice')).toMatchObject({
+          enumerable: false,
+          writable: false,
+          configurable: false,
+        })
+        expect(isolatedVerification).toHaveBeenNthCalledWith(1, 'alias', alias)
+        expect(isolatedVerification).toHaveBeenNthCalledWith(2, 'verifiedProfileBytes', rawSigned)
+        expect(fetchSpy).toHaveBeenLastCalledWith(
+          profileUrl,
+          expect.objectContaining({
+            method: 'GET',
+            credentials: 'omit',
+            cache: 'no-store',
+            referrerPolicy: 'no-referrer',
+            redirect: 'error',
+            headers: { Accept: 'application/json' },
+          }),
+        )
+
+        const callsBefore = fetchSpy.mock.calls.length
+        expect(
+          await discovered!.requestHostedInvoice!({
+            amountSats: AMOUNT_SATS + 1,
+            walletNetwork: 'bitcoin',
+            operatorUrl: 'https://arkade.computer',
+            requestInvoice: true,
+          }),
+        ).toEqual({ ok: false, code: 'amount_mismatch' })
+        expect(fetchSpy).toHaveBeenCalledTimes(callsBefore)
+      }
+      expect(bip353ResolveMock).not.toHaveBeenCalled()
+      expect(chainResolveMock).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('skips document WASM on iOS at daemon.satspath.com only for eligible hosted aliases', async () => {
+    vi.resetModules()
+    const fresh = await import('../../lib/satspathProfile')
+    const { isolatedVerification } = await import('../../lib/satspathWasm')
+    vi.stubGlobal('location', { origin: 'https://daemon.satspath.com' })
+    const ua = vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue('iPhone')
+
+    const alias = 'alice@daemon.satspath.com'
+    const profile = {
+      alias,
+      identity_pubkey: IDENTITY_PIN.toLowerCase(),
+      methods: [
+        {
+          bolt12: null,
+          label: 'Arkade LNURL v1',
+          lightning_address: alias,
+          lnurl: null,
+          receiver_pubkey: null,
+          type: 'Lightning',
+        },
+      ],
+      nonce: '0123456789abcdef0123456789abcdef',
+      pqc_required: false,
+      revoked: false,
+      sequence: 1,
+      updated_at: NOW,
+    }
+    const canonicalBytes = encoder.encode(canonicalJson(profile))
+    const hash = sha256Hex(canonicalBytes)
+    const rawSigned = JSON.stringify({ profile, signature: VALID_SIG.toLowerCase() })
+
+    try {
+      vi.mocked(isolatedVerification).mockReset()
+      vi.mocked(isolatedVerification)
+        .mockResolvedValueOnce(
+          JSON.stringify({
+            name: {
+              user: 'alice',
+              domain: 'daemon.satspath.com',
+              dns_name: 'alice.user._bitcoin-payment.daemon.satspath.com',
+              display: `₿${alias}`,
+            },
+            bitcoin_uri: `bitcoin:?sp-profile-hash=${hash}`,
+            dnssec_validated: true,
+            ttl_seconds: 300,
+            resolved_at: NOW,
+            warnings: [],
+          }),
+        )
+        .mockResolvedValueOnce(canonicalBytes)
+      fetchSpy.mockResolvedValueOnce(
+        new Response(rawSigned, { status: 200, headers: { 'content-type': 'application/json' } }),
+      )
+
+      const discovered = await fresh.discoverSatspathProfile(alias, AMOUNT_SATS)
+      expect(discovered).toEqual({ identityPin: IDENTITY_PIN.toLowerCase(), expiresAt: NOW + 300 })
+      expect(discovered?.loadAdapter).toBeUndefined()
+      expect(discovered?.requestHostedInvoice).toBeTypeOf('function')
+      expect(initWasmMock).not.toHaveBeenCalled()
+      expect(isolatedVerification).toHaveBeenNthCalledWith(1, 'alias', alias)
+      expect(isolatedVerification).toHaveBeenNthCalledWith(2, 'verifiedProfileBytes', rawSigned)
+
+      // Non-hosted alias must not take the isolated fallback even on iOS CompileError.
+      vi.mocked(isolatedVerification).mockReset()
+      initWasmMock.mockRejectedValueOnce(new WebAssembly.CompileError('CSP'))
+      expect(await fresh.discoverSatspathProfile(ALIAS, AMOUNT_SATS)).toBeUndefined()
+      expect(initWasmMock).toHaveBeenCalledTimes(1)
+      expect(isolatedVerification).not.toHaveBeenCalled()
+    } finally {
+      ua.mockRestore()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('rejects untrusted origins, legacy aliases, malformed DNS, oversized/timed-out fetches, and bad signatures in isolated fallback', async () => {
+    vi.resetModules()
+    const fresh = await import('../../lib/satspathProfile')
+    const { isolatedVerification } = await import('../../lib/satspathWasm')
+
+    const alias = 'alice@daemon.satspath.com'
+    const lowerSig = VALID_SIG.toLowerCase()
+    const makeHostedProfile = (targetAlias: string, overrides: Record<string, unknown> = {}) => ({
+      alias: targetAlias,
+      identity_pubkey: IDENTITY_PIN.toLowerCase(),
+      methods: [
+        {
+          bolt12: null,
+          label: 'Arkade LNURL v1',
+          lightning_address: targetAlias,
+          lnurl: null,
+          receiver_pubkey: null,
+          type: 'Lightning',
+        },
+      ],
+      nonce: '0123456789abcdef0123456789abcdef',
+      pqc_required: false,
+      revoked: false,
+      sequence: 1,
+      updated_at: NOW,
+      ...overrides,
+    })
+    const makeHostedDns = (targetAlias: string, hash: string, overrides: Record<string, unknown> = {}) => {
+      const [user, domain] = targetAlias.split('@')
+      return JSON.stringify({
+        name: {
+          user,
+          domain,
+          dns_name: `${user}.user._bitcoin-payment.${domain}`,
+          display: `₿${targetAlias}`,
+        },
+        bitcoin_uri: `bitcoin:?sp-profile-hash=${hash}`,
+        dnssec_validated: true,
+        ttl_seconds: 300,
+        resolved_at: NOW,
+        warnings: [],
+        ...overrides,
+      })
+    }
+
+    // Untrusted document origin must not use isolated fallback.
+    vi.stubGlobal('location', { origin: 'https://evil.example' })
+    try {
+      vi.mocked(isolatedVerification).mockReset()
+      initWasmMock.mockRejectedValueOnce(new WebAssembly.CompileError('CSP'))
+      expect(await fresh.discoverSatspathProfile(alias, AMOUNT_SATS)).toBeUndefined()
+      expect(isolatedVerification).not.toHaveBeenCalled()
+      expect(fetchSpy).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+
+    vi.stubGlobal('location', { origin: 'https://daemon.satspath.com' })
+    try {
+      // Non-CompileError never enters fallback.
+      vi.mocked(isolatedVerification).mockReset()
+      initWasmMock.mockRejectedValueOnce(new Error('network'))
+      expect(await fresh.discoverSatspathProfile(alias, AMOUNT_SATS)).toBeUndefined()
+      expect(isolatedVerification).not.toHaveBeenCalled()
+
+      // Legacy special names and non-managed domains never enter fallback.
+      for (const disallowed of [
+        'chello@daemon.satspath.com',
+        'chello@satspath.com',
+        'mutinynet-ark@satspath.com',
+        'signet-onchain@satspath.com',
+        'alice@example.com',
+      ]) {
+        vi.mocked(isolatedVerification).mockReset()
+        initWasmMock.mockRejectedValueOnce(new WebAssembly.CompileError('CSP'))
+        expect(await fresh.discoverSatspathProfile(disallowed, AMOUNT_SATS), disallowed).toBeUndefined()
+        expect(isolatedVerification).not.toHaveBeenCalled()
+        expect(fetchSpy).not.toHaveBeenCalled()
+      }
+
+      const profile = makeHostedProfile(alias)
+      const canonicalBytes = encoder.encode(canonicalJson(profile))
+      const hash = sha256Hex(canonicalBytes)
+      const rawSigned = JSON.stringify({ profile, signature: lowerSig })
+
+      // Malformed / unsigned / stale DNS rejects before fetching profile or calling verifiedProfileBytes.
+      for (const badDns of [
+        'not-json',
+        makeHostedDns(alias, hash, { dnssec_validated: false }),
+        makeHostedDns(alias, hash, { ttl_seconds: 0 }),
+        makeHostedDns(alias, hash, { warnings: ['bad'] }),
+        makeHostedDns(alias, hash, { bitcoin_uri: 'bitcoin:?ark=ark1foo' }),
+        makeHostedDns(alias, hash, { bitcoin_uri: `bitcoin:?amount=0.00002501&sp-profile-hash=${hash}` }),
+      ]) {
+        vi.mocked(isolatedVerification).mockReset()
+        fetchSpy.mockClear()
+        initWasmMock.mockRejectedValueOnce(new WebAssembly.CompileError('CSP'))
+        vi.mocked(isolatedVerification).mockResolvedValueOnce(badDns)
+        expect(await fresh.discoverSatspathProfile(alias, AMOUNT_SATS), badDns).toBeUndefined()
+        expect(fetchSpy).not.toHaveBeenCalled()
+        expect(isolatedVerification).toHaveBeenCalledTimes(1)
+      }
+
+      // Bad HTTP responses (non-200, wrong content-type, redirected, oversized content-length, oversized stream, invalid UTF-8).
+      const oversizedStream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new Uint8Array(4096).fill(0x20))
+          controller.enqueue(new Uint8Array(4097).fill(0x20))
+          controller.close()
+        },
+      })
+      const badResponses: Response[] = [
+        new Response(rawSigned, { status: 404, headers: { 'content-type': 'application/json' } }),
+        new Response(rawSigned, { status: 200, headers: { 'content-type': 'text/plain' } }),
+        new Response(rawSigned, {
+          status: 200,
+          headers: { 'content-type': 'application/json', 'content-length': '8193' },
+        }),
+        new Response(oversizedStream, { status: 200, headers: { 'content-type': 'application/json' } }),
+        new Response(new Uint8Array([0xff, 0xfe]), { status: 200, headers: { 'content-type': 'application/json' } }),
+        new Response('', { status: 200, headers: { 'content-type': 'application/json' } }),
+      ]
+      for (const badResponse of badResponses) {
+        vi.mocked(isolatedVerification).mockReset()
+        initWasmMock.mockRejectedValueOnce(new WebAssembly.CompileError('CSP'))
+        vi.mocked(isolatedVerification).mockResolvedValueOnce(makeHostedDns(alias, hash))
+        fetchSpy.mockResolvedValueOnce(badResponse)
+        expect(await fresh.discoverSatspathProfile(alias, AMOUNT_SATS)).toBeUndefined()
+        expect(isolatedVerification).toHaveBeenCalledTimes(1)
+      }
+
+      // Redirected response is rejected.
+      vi.mocked(isolatedVerification).mockReset()
+      initWasmMock.mockRejectedValueOnce(new WebAssembly.CompileError('CSP'))
+      vi.mocked(isolatedVerification).mockResolvedValueOnce(makeHostedDns(alias, hash))
+      const redirectedResp = new Response(rawSigned, { status: 200, headers: { 'content-type': 'application/json' } })
+      Object.defineProperty(redirectedResp, 'redirected', { value: true })
+      fetchSpy.mockResolvedValueOnce(redirectedResp)
+      expect(await fresh.discoverSatspathProfile(alias, AMOUNT_SATS)).toBeUndefined()
+      expect(isolatedVerification).toHaveBeenCalledTimes(1)
+
+      // Hung fetch times out at the 10s deadline.
+      vi.mocked(isolatedVerification).mockReset()
+      initWasmMock.mockRejectedValueOnce(new WebAssembly.CompileError('CSP'))
+      vi.mocked(isolatedVerification).mockResolvedValueOnce(makeHostedDns(alias, hash))
+      fetchSpy.mockImplementationOnce(() => new Promise(() => {}))
+      const timeoutPromise = fresh.discoverSatspathProfile(alias, AMOUNT_SATS)
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(await timeoutPromise).toBeUndefined()
+      expect(isolatedVerification).toHaveBeenCalledTimes(1)
+
+      // Non-hosted shapes, 3-field envelope, uppercase signature, revoked profile reject before verifiedProfileBytes.
+      const rejectedPayloads = [
+        JSON.stringify({ profile, signature: lowerSig, hybrid_signature: null }),
+        JSON.stringify({ profile, signature: lowerSig.toUpperCase() }),
+        JSON.stringify({ profile: makeHostedProfile(alias, { expires_at: NOW + 600 }), signature: lowerSig }),
+        JSON.stringify({ profile: makeHostedProfile(alias, { revoked: true }), signature: lowerSig }),
+        JSON.stringify({
+          profile: makeHostedProfile(alias, {
+            methods: [{ type: 'Lightning', label: 'Std', lightning_address: alias, receiver_pubkey: RECEIVER_PIN }],
+          }),
+          signature: lowerSig,
+        }),
+      ]
+      for (const payload of rejectedPayloads) {
+        vi.mocked(isolatedVerification).mockReset()
+        initWasmMock.mockRejectedValueOnce(new WebAssembly.CompileError('CSP'))
+        vi.mocked(isolatedVerification).mockResolvedValueOnce(makeHostedDns(alias, hash))
+        fetchSpy.mockResolvedValueOnce(
+          new Response(payload, { status: 200, headers: { 'content-type': 'application/json' } }),
+        )
+        expect(await fresh.discoverSatspathProfile(alias, AMOUNT_SATS), payload).toBeUndefined()
+        expect(isolatedVerification).toHaveBeenCalledTimes(1)
+      }
+
+      // Worker signature failure, non-Uint8Array reply, empty reply, wrong hash, and envelope-only hash all fail closed.
+      const envHash = sha256Hex(makeEnvelopeJson(profile, lowerSig))
+      const workerFailures: { dnsHash: string; setup: () => void }[] = [
+        {
+          dnsHash: hash,
+          setup: () => vi.mocked(isolatedVerification).mockRejectedValueOnce(new Error('bad sig')),
+        },
+        {
+          dnsHash: hash,
+          setup: () => vi.mocked(isolatedVerification).mockResolvedValueOnce(false),
+        },
+        {
+          dnsHash: hash,
+          setup: () => vi.mocked(isolatedVerification).mockResolvedValueOnce(new Uint8Array()),
+        },
+        {
+          dnsHash: '0'.repeat(64),
+          setup: () => vi.mocked(isolatedVerification).mockResolvedValueOnce(canonicalBytes),
+        },
+        {
+          dnsHash: envHash,
+          setup: () => vi.mocked(isolatedVerification).mockResolvedValueOnce(canonicalBytes),
+        },
+      ]
+      for (const tc of workerFailures) {
+        vi.mocked(isolatedVerification).mockReset()
+        initWasmMock.mockRejectedValueOnce(new WebAssembly.CompileError('CSP'))
+        vi.mocked(isolatedVerification).mockResolvedValueOnce(makeHostedDns(alias, tc.dnsHash))
+        tc.setup()
+        fetchSpy.mockResolvedValueOnce(
+          new Response(rawSigned, { status: 200, headers: { 'content-type': 'application/json' } }),
+        )
+        expect(await fresh.discoverSatspathProfile(alias, AMOUNT_SATS)).toBeUndefined()
+      }
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

@@ -8,7 +8,7 @@ import type { TransactionActivityMetadata } from './storage'
 import { buildAssetSwapActivityTx } from './swapDisplay'
 import type { ExitRecord } from './exitHistory'
 import type { WalletAssetSwap } from './swapRepository'
-import { arkTransactionToTx, sortLocalTxs, txidOfArkTransaction } from './transactionHistory'
+import { arkTransactionToTx, normalizePaymentRail, sortLocalTxs, txidOfArkTransaction } from './transactionHistory'
 import type { Tx } from './types'
 
 export interface ActivityHistoryOptions {
@@ -64,6 +64,12 @@ const graftMetadata = (tx: Tx, metadata?: TransactionActivityMetadata): Tx =>
         assetAction: metadata.assetAction ?? tx.assetAction,
         destination: metadata.destination ?? tx.destination,
         satspathAlias: tx.type === 'sent' && metadata.destination ? historyAlias(metadata.satspathAlias) : undefined,
+        paymentRail:
+          tx.type === 'swap'
+            ? undefined
+            : tx.type === 'sent'
+              ? (normalizePaymentRail(metadata.paymentRail) ?? tx.paymentRail)
+              : tx.paymentRail,
         lnSend: metadata.lnSend ?? tx.lnSend,
         networkFee: metadata.networkFee ?? tx.networkFee,
       }
@@ -113,12 +119,21 @@ const corridorSendTx = (
   activity: Activity,
   metadata: Record<string, TransactionActivityMetadata>,
   lnSends: LnSendView[],
+  absorbedLnurlByTxid: Map<string, NonNullable<Tx['lnurl']>>,
 ): Tx | undefined => {
   const leg = activity.txs.find((tx) => tx.type === 'SENT')
   if (!leg) return undefined
   const record = lnSends.find((view) => view.rfqId === rfqIdOf(activity))
   const fundingTxid = record?.fundingTxid ?? txidOfArkTransaction(leg)
   const base = arkTransactionToTx(leg, metadata[fundingTxid])
+  const candidateLnurl =
+    rfqSwapKindOf(activity) === 'lightning_send' && activity.amount <= 0
+      ? absorbedLnurlByTxid.get(fundingTxid)
+      : undefined
+  const lnurl =
+    candidateLnurl && (!candidateLnurl.rail || normalizePaymentRail(candidateLnurl.rail) === 'lightning')
+      ? candidateLnurl
+      : undefined
   return {
     ...base,
     amount: Math.abs(activity.amount),
@@ -127,6 +142,8 @@ const corridorSendTx = (
     // direction off the number is what keeps the row honest if it ever were.
     type: activity.amount > 0 ? 'received' : 'sent',
     satspathAlias: activity.amount > 0 ? undefined : base.satspathAlias,
+    paymentRail: activity.amount > 0 ? undefined : base.paymentRail,
+    ...(lnurl ? { lnurl } : {}),
     lnSwap: {
       label: activity.intent?.label,
       outcome: activity.intent?.outcome,
@@ -286,6 +303,38 @@ export const activitiesToTxs = (activities: Activity[], options: ActivityHistory
     const txid = txidOfArkTransaction(tx)
     groupsOf.set(txid, (groupsOf.get(txid) ?? 0) + 1)
   }
+  const absorbedLnurlByTxid = new Map<string, NonNullable<Tx['lnurl']>>()
+  const ambiguousLnurlTxids = new Set<string>()
+  const lightningFundingTxids = new Set<string>()
+  for (const activity of activities) {
+    if (rfqSwapKindOf(activity) !== 'lightning_send') continue
+    const record = lnSends.find((view) => view.rfqId === rfqIdOf(activity))
+    const leg = activity.txs.find((tx) => tx.type === 'SENT')
+    const fundingTxid = record?.fundingTxid ?? (leg ? txidOfArkTransaction(leg) : undefined)
+    if (fundingTxid) lightningFundingTxids.add(fundingTxid)
+  }
+  for (const activity of activities) {
+    const lnurl = lnurlIntentOf(activity)
+    if (
+      lnurlActivity(activity)?.direction !== 'sent' ||
+      !lnurl ||
+      (!lnurl.address && !lnurl.rail) ||
+      (lnurl.rail && normalizePaymentRail(lnurl.rail) !== 'lightning') ||
+      activity.txs.length !== 1 ||
+      (groupsOf.get(txidOfArkTransaction(activity.txs[0])) ?? 0) <= 1
+    ) {
+      continue
+    }
+    const txid = txidOfArkTransaction(activity.txs[0])
+    if (!lightningFundingTxids.has(txid) || ambiguousLnurlTxids.has(txid)) continue
+    const prev = absorbedLnurlByTxid.get(txid)
+    if (prev && (prev.address !== lnurl.address || prev.rail !== lnurl.rail)) {
+      absorbedLnurlByTxid.delete(txid)
+      ambiguousLnurlTxids.add(txid)
+    } else {
+      absorbedLnurlByTxid.set(txid, lnurl)
+    }
+  }
   for (const activity of activities) {
     if (activity.intent?.kind === 'arkade-cash') {
       const cashId = activity.intent.metadata?.cashId
@@ -313,7 +362,7 @@ export const activitiesToTxs = (activities: Activity[], options: ActivityHistory
     }
     const swapKind = rfqSwapKindOf(activity)
     if (swapKind === 'lightning_send' || swapKind === 'onchain_send') {
-      const row = corridorSendTx(activity, metadata, lnSends)
+      const row = corridorSendTx(activity, metadata, lnSends, absorbedLnurlByTxid)
       if (row) {
         rows.push(row)
         continue
@@ -348,6 +397,8 @@ export const activitiesToTxs = (activities: Activity[], options: ActivityHistory
     // keeps the row key unique; members can also share a txid (two receives in
     // one transaction), so repeats get an occurrence suffix
     const lnurl = lnurlIntentOf(activity)
+    const fallbackTag =
+      activity.intent?.kind === 'exit' ? 'exit' : activity.intent?.kind === 'boarding' ? 'boarding' : undefined
     const seenKeys = new Map<string, number>()
     for (const tx of activity.txs) {
       const txid = txidOfArkTransaction(tx)
@@ -356,6 +407,7 @@ export const activitiesToTxs = (activities: Activity[], options: ActivityHistory
       seenKeys.set(base, n + 1)
       rows.push({
         ...arkTransactionToTx(tx, metadata[txid]),
+        ...(tx.tag ? {} : fallbackTag ? { txTag: fallbackTag } : {}),
         ...(lnurl ? { lnurl } : {}),
         historyKey: n === 0 ? base : `${base}:${n}`,
       })

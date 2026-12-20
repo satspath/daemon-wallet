@@ -8,7 +8,8 @@ import { NavigationContext, Pages } from '../../providers/navigation'
 import { WalletContext } from '../../providers/wallet'
 import { OperatorContext } from '../../providers/operator'
 import { AssetsContext } from '../../providers/assets'
-import { Currencies, Tx, Unit } from '../../lib/types'
+import { Currencies, Language, Tx, Unit } from '../../lib/types'
+import { LanguageContext, translate } from '../../providers/language'
 import { MUTINYNET_DEPIX_ASSET_ID, MUTINYNET_USDT_ASSET_ID } from '../../lib/accountAssets'
 import {
   mockOperatorContextValue,
@@ -185,7 +186,7 @@ describe('TransactionsList', () => {
       </NavigationContext.Provider>,
     )
 
-    expect(screen.getByText('Received via arkade')).toBeInTheDocument()
+    expect(screen.getByText('Received via Arkade')).toBeInTheDocument()
   })
 
   it('still reads a plain, unlabelled transfer as Sent or Received', () => {
@@ -228,6 +229,184 @@ describe('TransactionsList', () => {
 
     expect(screen.getByText('Received')).toBeInTheDocument()
     expect(screen.getByText('Sent')).toBeInTheDocument()
+  })
+
+  const renderHistoryList = (txs: Tx[], language: Language = Language.English) =>
+    render(
+      <LanguageContext.Provider value={{ language, t: (key, params) => translate(language, key, params) }}>
+        <NavigationContext.Provider value={mockNavigationContextValue}>
+          <ConfigContext.Provider
+            value={{ ...mockConfigContextValue, config: { ...mockConfigContextValue.config, language } }}
+          >
+            <FiatContext.Provider value={mockFiatContextValue}>
+              <FlowContext.Provider value={mockFlowContextValue}>
+                <WalletContext.Provider value={{ ...mockWalletContextValue, txs }}>
+                  <TransactionsList mode='static' />
+                </WalletContext.Provider>
+              </FlowContext.Provider>
+            </FiatContext.Provider>
+          </ConfigContext.Provider>
+        </NavigationContext.Provider>
+      </LanguageContext.Provider>,
+    )
+
+  it('shows protocol without duplicating when the row label already names it, and hides rails on asset swaps', () => {
+    const txs: Tx[] = [
+      {
+        amount: 1_000,
+        boardingTxid: '',
+        createdAt: 1_700_000_000,
+        explorable: undefined,
+        preconfirmed: false,
+        redeemTxid: 'ark-receive',
+        roundTxid: '',
+        settled: true,
+        txTag: 'offchain',
+        type: 'received',
+      },
+      {
+        amount: 2_000,
+        boardingTxid: 'boarding-1',
+        createdAt: 1_700_000_100,
+        explorable: 'boarding-1',
+        preconfirmed: false,
+        redeemTxid: '',
+        roundTxid: '',
+        settled: true,
+        type: 'received',
+      },
+      {
+        amount: 500,
+        boardingTxid: '',
+        createdAt: 1_700_000_200,
+        explorable: undefined,
+        preconfirmed: false,
+        redeemTxid: 'ln-send',
+        roundTxid: '',
+        settled: true,
+        type: 'sent',
+        lnSwap: { label: 'Lightning send', outcome: 'settled', fundingTxid: 'ln-send' },
+        lnurl: { address: 'carol@pay.example', rail: 'lnurl-lightning' },
+      },
+      {
+        amount: 0,
+        boardingTxid: '',
+        createdAt: 1_700_000_300,
+        explorable: undefined,
+        preconfirmed: false,
+        redeemTxid: '',
+        roundTxid: 'swap-1',
+        settled: true,
+        txTag: 'offchain',
+        type: 'swap',
+        assetSwap: {
+          fromAssetId: 'btc',
+          fromTicker: 'BTC',
+          toAssetId: 'asset-a',
+          toTicker: 'ALP',
+          status: 'completed',
+        },
+      },
+    ]
+
+    renderHistoryList(txs)
+
+    expect(screen.getByText('Arkade')).toBeInTheDocument()
+    expect(screen.getByText('Bitcoin on-chain')).toBeInTheDocument()
+    expect(screen.getByText('Sent to carol@pay.example')).toBeInTheDocument()
+    expect(screen.queryByText('Lightning')).not.toBeInTheDocument()
+    expect(screen.getByText(/^BTC to ALP · /)).toBeInTheDocument()
+  })
+
+  it('keeps rail visible when the alias contains the rail word, and shows full alias alongside a contact or pending swap', () => {
+    const contactAlias = 'lightning@very-long-store-domain.example'
+    saveContact(contactAlias, 'Store')
+    const txs: Tx[] = [
+      {
+        amount: 1_500,
+        boardingTxid: '',
+        createdAt: 1_700_000_000,
+        explorable: undefined,
+        preconfirmed: false,
+        redeemTxid: 'ln-word-alias',
+        roundTxid: '',
+        settled: true,
+        type: 'sent',
+        lnurl: { address: 'lightning@pay.example', rail: 'lnurl-lightning' },
+      },
+      {
+        amount: 2_500,
+        boardingTxid: '',
+        createdAt: 1_700_000_100,
+        explorable: undefined,
+        preconfirmed: false,
+        redeemTxid: 'contact-alias-send',
+        roundTxid: '',
+        settled: true,
+        type: 'sent',
+        destination: contactAlias,
+        lnSwap: { label: 'Lightning send', outcome: 'pending', fundingTxid: 'contact-alias-send' },
+      },
+    ]
+
+    renderHistoryList(txs)
+
+    expect(screen.getByText('Sent to lightning@pay.example')).toBeInTheDocument()
+    expect(screen.getByText('Sent to Store')).toBeInTheDocument()
+    expect(screen.getByText(contactAlias)).toBeInTheDocument()
+    expect(screen.getAllByText('Lightning')).toHaveLength(2)
+  })
+
+  it('shows Spanish and Portuguese rail labels and alias interpolation without inventing a sender', () => {
+    const txs: Tx[] = [
+      {
+        amount: 2_000,
+        boardingTxid: '',
+        createdAt: 1_700_000_000,
+        explorable: undefined,
+        preconfirmed: false,
+        redeemTxid: 'ln-receive',
+        roundTxid: '',
+        settled: true,
+        type: 'received',
+        lnurl: { address: 'alice@lnurl.example', rail: 'lightning' },
+      },
+      {
+        amount: 3_000,
+        boardingTxid: 'boarding-l1',
+        createdAt: 1_700_000_100,
+        explorable: 'boarding-l1',
+        preconfirmed: false,
+        redeemTxid: '',
+        roundTxid: '',
+        settled: true,
+        type: 'received',
+      },
+      {
+        amount: 4_000,
+        boardingTxid: '',
+        createdAt: 1_700_000_200,
+        explorable: undefined,
+        preconfirmed: false,
+        redeemTxid: 'ln-nameless',
+        roundTxid: '',
+        settled: true,
+        type: 'received',
+        lnurl: { rail: 'arkade' },
+      },
+    ]
+
+    const view = renderHistoryList(txs, Language.Spanish)
+    expect(screen.getByText('Recibido en alice@lnurl.example')).toBeInTheDocument()
+    expect(screen.getByText('Lightning')).toBeInTheDocument()
+    expect(screen.getByText('Bitcoin en cadena')).toBeInTheDocument()
+    expect(screen.queryByText(/^De\s/)).not.toBeInTheDocument()
+
+    view.unmount()
+    renderHistoryList(txs, Language.Portuguese)
+    expect(screen.getByText('Recebido em alice@lnurl.example')).toBeInTheDocument()
+    expect(screen.getByText('Recebido via Arkade')).toBeInTheDocument()
+    expect(screen.getByText('Bitcoin na rede')).toBeInTheDocument()
   })
 
   it('formats designated account activity with the underlying asset decimals', () => {

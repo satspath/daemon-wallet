@@ -301,7 +301,7 @@ describe('lnurlLabel', () => {
   })
 
   it('names the rail for a nameless receive', () => {
-    expect(lnurlLabel(receive({ rail: 'arkade' }), t)).toBe('Received via arkade')
+    expect(lnurlLabel(receive({ rail: 'arkade' }), t)).toBe('Received via Arkade')
   })
 
   it('names who a send paid', () => {
@@ -318,7 +318,7 @@ describe('lnurlLabel', () => {
   it('reads in the wallet language', () => {
     const es = (key: string, params?: Record<string, string | number>) => translate(Language.Spanish, key, params)
     expect(lnurlLabel(receive({ address: 'alice@lnurl.example' }), es)).toBe('Recibido en alice@lnurl.example')
-    expect(lnurlLabel(sent({ rail: 'arkade' }), es)).toBe('Enviado vía arkade')
+    expect(lnurlLabel(sent({ rail: 'arkade' }), es)).toBe('Enviado vía Arkade')
   })
 })
 

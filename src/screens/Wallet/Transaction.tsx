@@ -7,6 +7,7 @@ import Padded from '../../components/Padded'
 import { WalletContext } from '../../providers/wallet'
 import { FlowContext } from '../../providers/flow'
 import { isBurn, isIssuance, prettyDate } from '../../lib/format'
+import { paymentRailDisplay } from '../../lib/transactionHistory'
 import { defaultFee } from '../../lib/constants'
 import ErrorMessage from '../../components/Error'
 import { extractError } from '../../lib/error'
@@ -316,6 +317,19 @@ export default function Transaction() {
       : undefined,
   ].filter((entry): entry is { assetId: string; label: string } => Boolean(entry))
   const swapReceived = swapTx ? formatSwapAssetAmount(tx, 'to') : undefined
+  const rail = swapTx ? undefined : paymentRailDisplay(tx, t)
+  const sentDestination =
+    tx.type === 'sent' && !boardingTx && !issuanceTx && !burnTx ? (tx.destination ?? tx.lnurl?.address) : undefined
+  const sentRecipient =
+    tx.type === 'sent' &&
+    !boardingTx &&
+    !issuanceTx &&
+    !burnTx &&
+    tx.lnurl?.address &&
+    tx.lnurl.address !== sentDestination &&
+    tx.lnurl.address !== tx.satspathAlias
+      ? tx.lnurl.address
+      : undefined
 
   const details: DetailsProps = swapTx
     ? {
@@ -340,9 +354,10 @@ export default function Transaction() {
         assetIds,
         assetTotals,
         date,
-        destination: tx.type === 'sent' && !boardingTx && !issuanceTx && !burnTx ? tx.destination : undefined,
+        destination: sentDestination,
         currentAliases,
         satspathAlias: tx.type === 'sent' && !boardingTx && !issuanceTx && !burnTx ? tx.satspathAlias : undefined,
+        recipient: sentRecipient,
         contactBadge,
         saveContactAction: canSaveContact
           ? {
@@ -358,7 +373,7 @@ export default function Transaction() {
         // Sends already carry their target as `destination`, saved at send time;
         // the resolver's address/rail is the only source for a receive.
         receivedAt: tx.type !== 'sent' ? tx.lnurl?.address : undefined,
-        rail: tx.type !== 'sent' ? tx.lnurl?.rail : undefined,
+        rail,
         // An exit is the one row whose txid is genuinely onchain, so it links
         // to the block explorer rather than to Arkade's. Without the guard its
         // `redeemTxid` alone would class it offchain and send the link to the
@@ -371,7 +386,7 @@ export default function Transaction() {
         total: assetTransfer ? undefined : tx.amount,
         // An ordinary payment PLUS swap facts, so it spreads here rather than
         // getting a third branch that would restate ten rows to add six.
-        ...corridorReceipt,
+        ...(corridorReceipt ? { ...corridorReceipt, corridor: rail ? undefined : corridorReceipt.corridor } : {}),
         refundDeadline:
           corridorReceipt?.refundLocktime === undefined ? undefined : prettyDate(corridorReceipt.refundLocktime),
         txid: corridorReceipt ? undefined : txid,

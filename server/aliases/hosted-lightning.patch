@@ -1,0 +1,1200 @@
+--- a/index.mjs
++++ b/index.mjs
+@@ -1,3 +1,10 @@
++import {
++  shouldScheduleLnProfileMigration,
++  prepareTransferLnProfile,
++  migrateDisabledLnProfile,
++  readHostedSignedProfile,
++  signHostedInvoice,
++} from './hosted-lightning.mjs'
+ import {beginTransfer,finishTransfer} from './transfer.mjs'
+ import {replaceDns} from './replace.mjs'
+ import * as dns from './publish.mjs'
+@@ -27,10 +34,24 @@
+     return beginTransfer(this.ctx.storage,next,revision,expires)
+   }
+   async railsSnapshot() {
+-    return this.ctx.storage.transaction(async (tx) => ({
+-      row: await tx.get('routes'),
+-      pending: Boolean(await tx.get('transfer')),
+-    }))
++    return this.ctx.storage.transaction(async (tx) => {
++      const row = await tx.get('routes')
++      const pending = Boolean(await tx.get('transfer'))
++      const upgrade = Boolean(await tx.get('upgrade'))
++      if (!pending && !upgrade && shouldScheduleLnProfileMigration(row)) {
++        const alarm = typeof tx.getAlarm === 'function' ? await tx.getAlarm() : null
++        if (!alarm || alarm > Date.now() + 5000) await tx.setAlarm(Date.now() + 1000)
++      }
++      return { row, pending: pending || upgrade }
++    })
++  }
++  signedProfile(name, domain) {
++    initSync({ module })
++    return readHostedSignedProfile(this.ctx.storage, name, domain)
++  }
++  hostedInvoice(req) {
++    initSync({ module })
++    return signHostedInvoice(this.ctx.storage, req)
+   }
+   async replaceDigest(alias,oldDigest,digest,arkDisabled=false){
+     return this.ctx.storage.transaction(async tx=>{
+@@ -61,15 +82,17 @@
+     if (!active?.live || !(active.btcPinned || active.arkOnly)) return;
+     // Keep a fallback alarm even when the runtime's own retries are exhausted.
+     await this.ctx.storage.setAlarm(Date.now() + 300000);
++    initSync({ module });
+     if(await this.ctx.storage.get("transfer")){
++      await prepareTransferLnProfile(this.ctx.storage);
+       await finishTransfer(this.ctx.storage,(old,next)=>replaceDns(this.env,old,next,dns),async(old,next)=>{
+         const dir=slot(this.env,next.domain==='satspath.com'?'#founders-directory':'#daemon-directory')
+         await dir.replaceDigest(next.name+'@'+next.domain,await digestAddress(old.arkAddress),await digestAddress(next.arkAddress),next.rails?.ark===false)
+       })
+       return
+     }
++    if (await migrateDisabledLnProfile(this.ctx.storage)) return;
+     await reconcileFounder(this.env, active);
+-    initSync({ module });
+     await publishDue(this.ctx.storage);
+   }
+ }
+--- a/routes.mjs
++++ b/routes.mjs
+@@ -54,9 +54,17 @@
+   return url;
+ }
+
+-async function providerRequest(url, part, fetchImpl) {
++export async function providerRequest(url, part, fetchImpl, signal) {
+   const abort = new AbortController();
+-  const timer = setTimeout(() => abort.abort(), 8000);
++  const onAbort = () => abort.abort();
++  const timer = setTimeout(onAbort, 8000);
++  if (signal) {
++    if (signal.aborted) {
++      clearTimeout(timer);
++      throw Error("provider_" + part + "_timeout");
++    }
++    signal.addEventListener("abort", onAbort, { once: true });
++  }
+   try {
+     const r = await fetchImpl(url, {
+       redirect: "manual",
+@@ -93,7 +101,7 @@
+       "provider_" +
+         part +
+         "_" +
+-        (abort.signal.aborted
++        (abort.signal.aborted || signal?.aborted
+           ? "timeout"
+           : e?.name === "SyntaxError"
+             ? "json"
+@@ -101,12 +109,13 @@
+     );
+   } finally {
+     clearTimeout(timer);
+-  }
+-}
+-
+-export async function providerMetadata(lnurl, fetchImpl = fetch) {
++    if (signal) signal.removeEventListener("abort", onAbort);
++  }
++}
++
++export async function providerMetadata(lnurl, fetchImpl = fetch, signal) {
+   const url = providerUrl(lnurl);
+-  const p = await providerRequest(url, "metadata", fetchImpl);
++  const p = await providerRequest(url, "metadata", fetchImpl, signal);
+   if (
+     p.tag !== "payRequest" ||
+     p.callback !== url + "/callback" ||
+@@ -142,6 +151,33 @@
+   env.PAYMENT_ROUTES.get(
+     env.PAYMENT_ROUTES.idFromName(host === domain ? name : name + "@" + host),
+   );
++
++const hasDisabledRail = (row) =>
++  Boolean(row?.rails && (!row.rails.ark || !row.rails.lightning || !row.rails.onchain));
++
++const hasProtectedFields = (row) =>
++  row?.rails !== undefined ||
++  row?.lnProfile !== undefined ||
++  row?.baseRevision !== undefined ||
++  row?.revision !== undefined;
++
++const sameUpgradeBase = (prev, next) =>
++  prev.lightningAddress === next.lightningAddress &&
++  prev.bolt12 === next.bolt12 &&
++  prev.arkAddress === next.arkAddress &&
++  (prev.arkOnly || prev.onchainAddress === next.onchainAddress) &&
++  prev.name === next.name &&
++  (prev.domain ?? domain) === (next.domain ?? domain) &&
++  (!(prev.lnurl || prev.domain === "satspath.com") || prev.lnurl === next.lnurl);
++
++const matchesRoute = (row, next) =>
++  row.name === next.name &&
++  (row.domain ?? domain) === (next.domain ?? domain) &&
++  row.arkAddress === next.arkAddress &&
++  row.onchainAddress === next.onchainAddress &&
++  row.lightningAddress === next.lightningAddress &&
++  row.bolt12 === next.bolt12 &&
++  row.lnurl === next.lnurl;
+
+ // Internal per-alias pin. Validate the three routes and domain policy before reserving.
+ export class PaymentRoutes {
+@@ -175,50 +211,63 @@
+   }
+   async reserve(next) {
+     return this.ctx.storage.transaction(async (tx) => {
++      if (await tx.get("transfer")) return "conflict";
++      if (!next || typeof next !== "object" || hasProtectedFields(next))
++        return "conflict";
+       const active = await tx.get("routes");
+       const pending = await tx.get("upgrade");
+       const prev = pending ?? active;
++      if (hasDisabledRail(active) || active?.lnProfile !== undefined)
++        return "conflict";
+       if (
+-        active?.rails &&
+-        (!active.rails.ark || !active.rails.lightning || !active.rails.onchain)
++        pending &&
++        (pending.lnurl !== next.lnurl ||
++          (active && (active.revision ?? 0) !== (pending.baseRevision ?? 0)))
+       )
+         return "conflict";
+-      if (pending && pending.lnurl !== next.lnurl) return "conflict";
+-      if (
+-        prev &&
+-        (prev.lightningAddress !== next.lightningAddress || prev.bolt12 !== next.bolt12 || prev.arkAddress !== next.arkAddress ||
+-          (!prev.arkOnly && prev.onchainAddress !== next.onchainAddress) ||
+-          prev.name !== next.name ||
+-          (prev.domain ?? domain) !== (next.domain ?? domain) ||
+-          ((prev.lnurl || prev.domain === "satspath.com") &&
+-            prev.lnurl !== next.lnurl))
+-      )
+-        return "conflict";
++      if (prev && !sameUpgradeBase(prev, next)) return "conflict";
+       if (!prev || prev.arkOnly || (!prev.lnurl && next.lnurl))
+         await tx.put(active?.live ? "upgrade" : "routes", {
+           ...next,
+           live: false,
+           btcPinned: prev?.btcPinned === true,
++          ...(active?.live ? { baseRevision: active.revision ?? 0 } : {}),
+         });
+       return prev?.btcPinned ? "pinned" : "new";
+     });
+   }
+   async confirm(next) {
+     return this.ctx.storage.transaction(async (tx) => {
++      if (await tx.get("transfer")) return false;
++      if (!next || typeof next !== "object" || hasProtectedFields(next))
++        return false;
+       const upgrade = await tx.get("upgrade");
+-      const row = upgrade ?? (await tx.get("routes"));
+-      if (
+-        !row ||
+-        row.name !== next.name ||
+-        (row.domain ?? domain) !== (next.domain ?? domain) ||
+-        row.arkAddress !== next.arkAddress ||
+-        row.onchainAddress !== next.onchainAddress ||
+-        row.lightningAddress !== next.lightningAddress || row.bolt12 !== next.bolt12 || row.lnurl !== next.lnurl
+-      )
+-        return false;
+-      await tx.put("routes", { ...row, live: true, btcPinned: true });
+-      if (upgrade) await tx.delete("upgrade");
+-      if (!row.live || !(await tx.get("publication")))
++      const active = await tx.get("routes");
++      const row = upgrade ?? active;
++      if (!row || !matchesRoute(row, next)) return false;
++      if (upgrade) {
++        if (
++          !active?.live ||
++          hasDisabledRail(active) ||
++          active.lnProfile !== undefined ||
++          (active.revision ?? 0) !== (upgrade.baseRevision ?? 0) ||
++          !sameUpgradeBase(active, upgrade)
++        )
++          return false;
++        const { baseRevision: _ignored, ...clean } = upgrade;
++        await tx.put("routes", {
++          ...clean,
++          live: true,
++          btcPinned: true,
++          ...(active.revision !== undefined ? { revision: active.revision } : {}),
++        });
++        await tx.delete("upgrade");
++        await tx.setAlarm(Date.now() + 1000);
++        return true;
++      }
++      if (hasDisabledRail(active) || active.lnProfile !== undefined) return false;
++      await tx.put("routes", { ...active, live: true, btcPinned: true });
++      if (!active.live || !(await tx.get("publication")))
+         await tx.setAlarm(Date.now() + 1000);
+       return true;
+     });
+@@ -302,8 +351,8 @@
+
+ // The permanent boarding destination is a cross-check for the public LNURL.
+ // Only the onchain option is used here. The separate arkade option returns a one-time address.
+-export async function checkProviderBinding(extra, fetchImpl = fetch) {
+-  const payment = await providerMetadata(extra.lnurl, fetchImpl);
++export async function checkProviderBinding(extra, fetchImpl = fetch, signal) {
++  const payment = await providerMetadata(extra.lnurl, fetchImpl, signal);
+   const { callback, paymentOptions } = payment;
+   const chain = paymentOptions.find(
+     (o) => o.type === "onchain" && o.caip19Id === "bitcoin:bitcoin/slip44:0",
+@@ -319,6 +368,7 @@
+     callback + "?amount=10000000&paymentOption=onchain",
+     "binding",
+     fetchImpl,
++    signal,
+   );
+   if (
+     answer.status === "ERROR" ||
+--- a/worker.mjs
++++ b/worker.mjs
+@@ -1,3 +1,8 @@
++import {
++  isProtectedName,
++  handleSignedProfile,
++  handleHostedInvoice,
++} from "./hosted-lightning.mjs";
+ import {transfer, handleRails} from './transfer.mjs'
+ import {arkKey} from './nostr.mjs'
+ import {relayDns} from "./dns.mjs";
+@@ -344,7 +349,19 @@
+           ),
+         );
+       }
++      const signedProfile =
++        /^\/\.well-known\/satspath\/([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)$/.exec(
++          path,
++        );
++      if (signedProfile && !isProtectedName(signedProfile[1]))
++        return handleSignedProfile(
++          request,
++          env,
++          signedProfile[1],
++          root ? FOUNDERS : DAEMON,
++        );
+       if (root) return jsonErr(404, "Not found");
++      if (path === "/api/aliases/invoice") return handleHostedInvoice(request, env);
+       if(path==='/api/aliases/transfer')return transfer(request,env,{slot,readRoutes,arkKey,checkProviderBinding})
+       if (path === "/api/aliases/rails")
+         return handleRails(request, env, {
+--- /dev/null
++++ b/hosted-lightning.test.mjs
+@@ -0,0 +1,912 @@
++import { test } from 'node:test'
++import assert from 'node:assert/strict'
++import { createHash, randomBytes } from 'node:crypto'
++import { readFileSync } from 'node:fs'
++import { bech32, bech32m } from '../bridge/deps/index.js'
++import { createWorker } from './worker.mjs'
++import { publishDue } from './nostr.mjs'
++import { finishTransfer, beginTransfer } from './transfer.mjs'
++import {
++  PaymentRoutes,
++  providerRequest,
++} from './routes.mjs'
++import {
++  isHostedLightningEligible,
++  parseHostedAlias,
++  shouldScheduleLnProfileMigration,
++  prepareTransferLnProfile,
++  migrateDisabledLnProfile,
++  readHostedSignedProfile,
++  signHostedInvoice,
++} from './hosted-lightning.mjs'
++import {
++  initSync,
++  generateSecretKey,
++  getPublicKey,
++  secp256k1,
++  verify_signed_profile,
++} from './vendor/signer.mjs'
++
++initSync({
++  module: readFileSync(new URL('./vendor/profile.wasm', import.meta.url)),
++})
++
++const DAEMON = 'daemon.satspath.com'
++const FOUNDERS = 'satspath.com'
++const ORIGIN = 'https://' + DAEMON
++const arkAddress =
++  'ark1qzpq904am6clw3pgqwyh4p02708fy4xs0hcpwt7rwfdttuxsjameetl3ujgrw8089sl27rtp79aqcl0xspkahwnm4teg5lmhe47pxulw9m6rn8'
++const btc = (i) =>
++  bech32m.encode('bc', [1, ...bech32m.toWords(new Uint8Array(32).fill(i))])
++const session = 'https://arkade.money/lnurl/' + 'd'.repeat(32)
++const lnurl = bech32
++  .encode('lnurl', bech32.toWords(new TextEncoder().encode(session)), 200)
++  .toUpperCase()
++const hex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('')
++const hexToBytes = (v) =>
++  Uint8Array.from(v.match(/../g), (p) => Number.parseInt(p, 16))
++const sha256Hex = (s) => createHash('sha256').update(s).digest('hex')
++
++const baseProvider = {
++  tag: 'payRequest',
++  callback: session + '/callback',
++  metadata: '[["text/plain","Receive"]]',
++  minSendable: 100000,
++  maxSendable: 50000000,
++  paymentOptions: [
++    {
++      id: 'onchain',
++      type: 'onchain',
++      caip19Id: 'bitcoin:bitcoin/slip44:0',
++      minSendable: 10000000,
++      maxSendable: 100000000000,
++    },
++    {
++      id: 'lightning',
++      type: 'lightning',
++      caip19Id: 'bolt11:bitcoin/slip44:0',
++      minSendable: 200000,
++      maxSendable: 20000000,
++    },
++  ],
++}
++
++const payeeKey = generateSecretKey()
++const fakeReceiverPin = hex(secp256k1.getPublicKey(payeeKey))
++const to5 = (num, len) => {
++  const out = []
++  for (let i = len - 1; i >= 0; i--) out.push(Number((BigInt(num) >> BigInt(5 * i)) & 31n))
++  return out
++}
++const encodeTag = (code, words) => [code, (words.length >> 5) & 31, words.length & 31, ...words]
++function makeBolt11(timestamp, expirySec = 600, hrp = 'lnbc10u', key = payeeKey) {
++  const dataWords = [
++    ...to5(timestamp, 7),
++    ...encodeTag(1, bech32.toWords(new Uint8Array(32).fill(7))),
++    ...encodeTag(13, bech32.toWords(new TextEncoder().encode('Receive'))),
++    ...encodeTag(6, to5(expirySec, 2)),
++  ]
++  let bits = 0, val = 0
++  const bytes = []
++  for (const w of dataWords) {
++    val = (val << 5) | w
++    bits += 5
++    while (bits >= 8) { bits -= 8; bytes.push((val >> bits) & 255) }
++  }
++  if (bits > 0) bytes.push((val << (8 - bits)) & 255)
++  const hrpBytes = new Uint8Array([...hrp].map((c) => c.charCodeAt(0)))
++  const msg = new Uint8Array(hrpBytes.length + bytes.length)
++  msg.set(hrpBytes, 0)
++  msg.set(bytes, hrpBytes.length)
++  const digest = new Uint8Array(createHash('sha256').update(msg).digest())
++  const rec = secp256k1.sign(digest, key, { prehash: false, format: 'recovered' })
++  const sigWords = bech32.toWords(new Uint8Array([...rec.subarray(1), rec[0]]))
++  return bech32.encode(hrp, [...dataWords, ...sigWords], 2048)
++}
++
++function makeStore() {
++  const m = new Map()
++  const storage = {
++    get: async (k) => structuredClone(m.get(k)),
++    put: async (k, v) => {
++      m.set(k, structuredClone(v))
++    },
++    delete: async (k) => {
++      m.delete(k)
++    },
++    setAlarm: async (v) => {
++      m.set('alarm', v)
++    },
++    getAlarm: async () => m.get('alarm') ?? null,
++    transaction: (f) => f(storage),
++    _raw: m,
++  }
++  return storage
++}
++
++function makeRow(overrides = {}) {
++  return {
++    name: 'alice',
++    domain: DAEMON,
++    publicRegistration: true,
++    arkAddress,
++    onchainAddress: btc(11),
++    lnurl,
++    live: true,
++    btcPinned: true,
++    revision: 0,
++    rails: { ark: false, lightning: true, onchain: true },
++    ...overrides,
++  }
++}
++
++test('eligibility enforces managed domains, pilot rules, exclusions, rails, and no external LN/BOLT12', () => {
++  assert.equal(isHostedLightningEligible(makeRow()), true)
++  assert.equal(
++    isHostedLightningEligible(
++      makeRow({ rails: { ark: false, lightning: true, onchain: false } }),
++    ),
++    true,
++  )
++  assert.equal(
++    isHostedLightningEligible(
++      makeRow({ domain: FOUNDERS, publicRegistration: undefined }),
++    ),
++    true,
++  )
++  for (const delta of [
++    { publicRegistration: false },
++    { publicRegistration: undefined },
++    { domain: 'other.example' },
++    { name: 'Alice' },
++    { name: 'chello' },
++    { name: 'mutinynet-ark' },
++    { name: 'signet-onchain' },
++    { live: false },
++    { btcPinned: false },
++    { lnurl: undefined },
++    { rails: undefined },
++    { rails: { ark: true, lightning: true, onchain: true } },
++    { rails: { ark: false, lightning: false, onchain: true } },
++    { lightningAddress: 'bob@example.com' },
++    { bolt12: 'lno1anything' },
++  ]) {
++    assert.equal(isHostedLightningEligible(makeRow(delta)), false)
++  }
++  assert.equal(parseHostedAlias('alice@daemon.satspath.com')?.name, 'alice')
++  assert.equal(parseHostedAlias('alice@satspath.com')?.host, FOUNDERS)
++  for (const bad of [
++    'chello@daemon.satspath.com',
++    'mutinynet-ark@satspath.com',
++    'signet-onchain@daemon.satspath.com',
++    'Alice@daemon.satspath.com',
++    'alice@other.example',
++    'alice',
++  ]) {
++    assert.equal(parseHostedAlias(bad), null)
++  }
++})
++
++test('prepareTransferLnProfile builds canonical profile, reuses across retries, regenerates on new revision, discards when ineligible', async () => {
++  const storage = makeStore()
++  const key = generateSecretKey()
++  await storage.put('nostr-key', key.slice())
++  const row0 = makeRow({
++    revision: 0,
++    rails: { ark: true, lightning: true, onchain: true },
++  })
++  await storage.put('routes', row0)
++  await publishDue(storage, async () => 'confirmed', 1700000000)
++
++  const disabled = { ...row0, rails: { ark: false, lightning: true, onchain: true } }
++  assert.equal(await beginTransfer(storage, disabled, 0, Date.now() + 60000), true)
++
++  const first = await prepareTransferLnProfile(storage, 1700000100)
++  assert.match(first.hash, /^[0-9a-f]{64}$/)
++  assert.equal(verify_signed_profile(first.signed), true)
++  const parsed = JSON.parse(first.signed)
++  assert.deepEqual(Object.keys(parsed), ['profile', 'signature'])
++  assert.deepEqual(Object.keys(parsed.profile), [
++    'alias',
++    'identity_pubkey',
++    'methods',
++    'nonce',
++    'pqc_required',
++    'revoked',
++    'sequence',
++    'updated_at',
++  ])
++  assert.deepEqual(Object.keys(parsed.profile.methods[0]), [
++    'bolt12',
++    'label',
++    'lightning_address',
++    'lnurl',
++    'receiver_pubkey',
++    'type',
++  ])
++  assert.equal(parsed.profile.alias, 'alice@daemon.satspath.com')
++  assert.equal(parsed.profile.identity_pubkey, hex(secp256k1.getPublicKey(key)))
++  assert.equal(parsed.profile.methods[0].label, 'Arkade LNURL v1')
++  assert.equal(parsed.profile.methods[0].lightning_address, 'alice@daemon.satspath.com')
++  assert.equal(parsed.profile.methods[0].bolt12, null)
++  assert.equal(parsed.profile.methods[0].lnurl, null)
++  assert.equal(parsed.profile.methods[0].receiver_pubkey, null)
++  assert.equal(parsed.profile.methods[0].type, 'Lightning')
++  assert.match(parsed.profile.nonce, /^[0-9a-f]{32}$/)
++  assert.equal(parsed.profile.pqc_required, false)
++  assert.equal(parsed.profile.revoked, false)
++  assert.equal(parsed.profile.sequence, 1)
++  assert.equal(parsed.profile.updated_at, 1700000100)
++  assert.equal(first.hash, sha256Hex(JSON.stringify(parsed.profile)))
++  // Stored key must not have been zeroized.
++  assert.deepEqual(await storage.get('nostr-key'), key)
++
++  // Retry on the same revision reuses exact lnProfile idempotently.
++  const retry = await prepareTransferLnProfile(storage, 1700000200)
++  assert.deepEqual(retry, first)
++
++  // Commit transfer.
++  await finishTransfer(
++    storage,
++    async () => {},
++    async () => {},
++  )
++  assert.deepEqual((await storage.get('routes')).lnProfile, first)
++
++  // New revision (same disabled routes) regenerates lnProfile with sequence 2.
++  const committed1 = await storage.get('routes')
++  assert.equal(
++    await beginTransfer(storage, committed1, 1, Date.now() + 60000),
++    true,
++  )
++  const second = await prepareTransferLnProfile(storage, 1700000300)
++  assert.notEqual(second.hash, first.hash)
++  assert.equal(JSON.parse(second.signed).profile.sequence, 2)
++  assert.equal(verify_signed_profile(second.signed), true)
++  await finishTransfer(
++    storage,
++    async () => {},
++    async () => {},
++  )
++
++  // Re-enabling Ark discards inherited lnProfile.
++  const committed2 = await storage.get('routes')
++  assert.equal(
++    await beginTransfer(
++      storage,
++      { ...committed2, rails: { ark: true, lightning: true, onchain: true } },
++      2,
++      Date.now() + 60000,
++    ),
++    true,
++  )
++  assert.equal(await prepareTransferLnProfile(storage, 1700000400), null)
++  assert.equal((await storage.get('transfer')).lnProfile, undefined)
++})
++
++test('prepareTransferLnProfile generates key only when no prior identity exists and fails if prior identity lost key', async () => {
++  const fresh = makeStore()
++  const row0 = makeRow({ revision: 0, rails: { ark: true, lightning: true, onchain: true } })
++  await fresh.put('routes', row0)
++  await beginTransfer(
++    fresh,
++    { ...row0, rails: { ark: false, lightning: true, onchain: true } },
++    0,
++    Date.now() + 60000,
++  )
++  const created = await prepareTransferLnProfile(fresh, 1700000500)
++  assert.ok(created)
++  assert.ok(await fresh.get('nostr-key'))
++  assert.equal(verify_signed_profile(created.signed), true)
++
++  const lostKey = makeStore()
++  await lostKey.put('routes', row0)
++  await lostKey.put('publication', { author: getPublicKey(generateSecretKey()) })
++  await beginTransfer(
++    lostKey,
++    { ...row0, rails: { ark: false, lightning: true, onchain: true } },
++    0,
++    Date.now() + 60000,
++  )
++  await assert.rejects(prepareTransferLnProfile(lostKey, 1700000500), /identity/)
++})
++
++test('migrateDisabledLnProfile queues revision+1 only when eligible and missing valid lnProfile', async () => {
++  const storage = makeStore()
++  const row = makeRow({ revision: 1 })
++  await storage.put('routes', row)
++  assert.equal(shouldScheduleLnProfileMigration(row), true)
++  assert.equal(await migrateDisabledLnProfile(storage, Date.now() + 60000), true)
++  const staged = await storage.get('transfer')
++  assert.equal(staged.revision, 2)
++  assert.deepEqual(staged.rails, row.rails)
++  assert.equal(staged.lnurl, row.lnurl)
++  // Second call while transfer is pending does nothing.
++  assert.equal(await migrateDisabledLnProfile(storage, Date.now() + 60000), false)
++
++  await prepareTransferLnProfile(storage, 1700000600)
++  await finishTransfer(storage, async () => {}, async () => {})
++  const migrated = await storage.get('routes')
++  assert.equal(shouldScheduleLnProfileMigration(migrated), false)
++  assert.equal(await migrateDisabledLnProfile(storage, Date.now() + 60000), false)
++
++  // Missing key with prior publication must not queue an unrecoverable migration loop.
++  const broken = makeStore()
++  await broken.put('routes', makeRow({ revision: 0 }))
++  await broken.put('publication', { author: getPublicKey(generateSecretKey()) })
++  assert.equal(await migrateDisabledLnProfile(broken, Date.now() + 60000), false)
++})
++
++test('worker serves exact signed profile on both domains with no-store & CORS without intercepting chello', async () => {
++  const stores = new Map()
++  const makeHandle = (id) => {
++    if (!stores.has(id)) stores.set(id, makeStore())
++    const storage = stores.get(id)
++    return {
++      storage,
++      signedProfile: (name, domain) => readHostedSignedProfile(storage, name, domain),
++      get: () => storage.get('routes'),
++    }
++  }
++  const env = {
++    PAYMENT_ROUTES: { idFromName: (n) => n, get: (id) => makeHandle(id) },
++  }
++  let chelloCalls = 0
++  const worker = createWorker({
++    fetch: () => {
++      chelloCalls++
++      return new Response('chello-static')
++    },
++  })
++
++  for (const [name, host, id] of [
++    ['alice', DAEMON, 'alice'],
++    ['founder-a', FOUNDERS, 'founder-a@satspath.com'],
++  ]) {
++    const h = makeHandle(id)
++    const key = generateSecretKey()
++    await h.storage.put('nostr-key', key.slice())
++    const row0 = makeRow({
++      name,
++      domain: host,
++      publicRegistration: host === DAEMON,
++      revision: 0,
++      rails: { ark: true, lightning: true, onchain: true },
++    })
++    await h.storage.put('routes', row0)
++    await beginTransfer(
++      h.storage,
++      { ...row0, rails: { ark: false, lightning: true, onchain: true } },
++      0,
++      Date.now() + 60000,
++    )
++    const prepared = await prepareTransferLnProfile(h.storage, 1700000700)
++    // Pending transfer must not serve profile.
++    assert.equal(
++      (await worker.fetch(new Request(`https://${host}/.well-known/satspath/${name}`), env))
++        .status,
++      404,
++    )
++    await finishTransfer(h.storage, async () => {}, async () => {})
++
++    const res = await worker.fetch(
++      new Request(`https://${host}/.well-known/satspath/${name}`),
++      env,
++    )
++    assert.equal(res.status, 200)
++    assert.equal(res.headers.get('cache-control'), 'no-store')
++    assert.equal(res.headers.get('access-control-allow-origin'), '*')
++    assert.equal(res.headers.get('x-content-type-options'), 'nosniff')
++    assert.equal(await res.text(), prepared.signed)
++
++    // Non-GET and query strings rejected.
++    assert.equal(
++      (
++        await worker.fetch(
++          new Request(`https://${host}/.well-known/satspath/${name}`, {
++            method: 'HEAD',
++          }),
++          env,
++        )
++      ).status,
++      405,
++    )
++    assert.equal(
++      (
++        await worker.fetch(
++          new Request(`https://${host}/.well-known/satspath/${name}?x=1`),
++          env,
++        )
++      ).status,
++      400,
++    )
++
++    // Wrong key stored prevents serving old profile.
++    await h.storage.put('nostr-key', generateSecretKey())
++    assert.equal(
++      (await worker.fetch(new Request(`https://${host}/.well-known/satspath/${name}`), env))
++        .status,
++      404,
++    )
++  }
++
++  // Legacy special names are never intercepted.
++  const chelloRes = await worker.fetch(
++    new Request(`https://${DAEMON}/.well-known/satspath/chello`),
++    env,
++  )
++  assert.equal(await chelloRes.text(), 'chello-static')
++  assert.equal(chelloCalls, 1)
++  for (const name of ['mutinynet-ark', 'signet-onchain']) {
++    assert.equal(
++      (await worker.fetch(new Request(`https://${DAEMON}/.well-known/satspath/${name}`), env))
++        .status,
++      404,
++    )
++  }
++})
++
++test('signHostedInvoice verifies binding, enforces limits/TTL, rechecks after I/O, and signs exact compact payload', async () => {
++  const storage = makeStore()
++  const key = generateSecretKey()
++  await storage.put('nostr-key', key.slice())
++  const row0 = makeRow({ revision: 0, rails: { ark: true, lightning: true, onchain: true } })
++  await storage.put('routes', row0)
++  await publishDue(storage, async () => 'confirmed', 1700000000)
++  await beginTransfer(
++    storage,
++    { ...row0, rails: { ark: false, lightning: true, onchain: true } },
++    0,
++    Date.now() + 60000,
++  )
++  const lnProfile = await prepareTransferLnProfile(storage, 1700000100)
++  await finishTransfer(storage, async () => {}, async () => {})
++
++  const challenge = randomBytes(32).toString('hex')
++  const amountSats = 1000
++  const now = 1700001000
++  let invoice = makeBolt11(now, 600)
++  const baseReq = {
++    alias: 'alice@daemon.satspath.com',
++    name: 'alice',
++    domain: DAEMON,
++    profileHash: lnProfile.hash,
++    amountSats,
++    challenge,
++  }
++
++  const seenUrls = []
++  const mockFetch = async (url, init) => {
++    seenUrls.push(url)
++    assert.equal(init.redirect, 'manual')
++    assert.equal(init.credentials, 'omit')
++    if (url === session) return Response.json(baseProvider)
++    if (url === session + '/callback?amount=10000000&paymentOption=onchain')
++      return Response.json({ paymentOption: 'onchain', paymentDestination: row0.onchainAddress })
++    assert.equal(url, session + '/callback?amount=1000000&paymentOption=lightning')
++    return Response.json({ pr: invoice, paymentOption: 'lightning', routes: [] })
++  }
++
++  // Fails closed if invoiceTerms helper is unavailable.
++  const noHelper = await signHostedInvoice(storage, baseReq, {
++    fetchImpl: mockFetch,
++    invoiceTerms: null,
++    nowSec: () => now,
++  })
++  assert.equal(noHelper.ok, false)
++  assert.equal(noHelper.status, 503)
++
++  // Happy path using REAL bolt12.mjs hostedInvoiceTerms; invoice expiry (now+600) clamped to now+100.
++  const ok = await signHostedInvoice(storage, baseReq, {
++    fetchImpl: mockFetch,
++    nowSec: () => now,
++  })
++  assert.equal(ok.ok, true)
++  assert.deepEqual(Object.keys(ok.body), [
++    'invoice',
++    'receiverPin',
++    'expiresAt',
++    'signature',
++  ])
++  assert.equal(ok.body.invoice, invoice)
++  assert.equal(ok.body.receiverPin, fakeReceiverPin)
++  assert.equal(ok.body.expiresAt, now + 100)
++  const expectedMsg = JSON.stringify([
++    'SatsPath/daemon.satspath.com/mainnet/hosted-invoice/v1',
++    baseReq.alias,
++    baseReq.profileHash,
++    baseReq.amountSats,
++    baseReq.challenge,
++    ok.body.invoice,
++    ok.body.receiverPin,
++    ok.body.expiresAt,
++  ])
++  const msgHash = new Uint8Array(createHash('sha256').update(expectedMsg).digest())
++  const identityPubkey = JSON.parse(lnProfile.signed).profile.identity_pubkey
++  assert.equal(
++    secp256k1.verify(
++      hexToBytes(ok.body.signature),
++      msgHash,
++      hexToBytes(identityPubkey),
++      { prehash: false, format: 'compact', lowS: true },
++    ),
++    true,
++  )
++  assert.deepEqual(seenUrls, [
++    session,
++    session + '/callback?amount=10000000&paymentOption=onchain',
++    session + '/callback?amount=1000000&paymentOption=lightning',
++  ])
++
++  // Invoice expiry between 60s and 100s is preserved as-is.
++  invoice = makeBolt11(now, 90)
++  const shortOk = await signHostedInvoice(storage, baseReq, {
++    fetchImpl: mockFetch,
++    nowSec: () => now,
++  })
++  assert.equal(shortOk.ok, true)
++  assert.equal(shortOk.body.expiresAt, now + 90)
++
++  // Expiring invoice (<60s TTL) fails closed without leaking invoice.
++  invoice = makeBolt11(now, 59)
++  const expiring = await signHostedInvoice(storage, baseReq, {
++    fetchImpl: mockFetch,
++    nowSec: () => now,
++  })
++  assert.equal(expiring.ok, false)
++  assert.equal(expiring.status, 502)
++  assert.ok(!JSON.stringify(expiring).includes(invoice))
++
++  // Mismatched BOLT11 amount fails closed.
++  invoice = makeBolt11(now, 600, 'lnbc20u')
++  const wrongAmt = await signHostedInvoice(storage, baseReq, {
++    fetchImpl: mockFetch,
++    nowSec: () => now,
++  })
++  assert.equal(wrongAmt.ok, false)
++  assert.equal(wrongAmt.status, 502)
++  invoice = makeBolt11(now, 600)
++
++  // Stale profileHash rejected before any provider call.
++  let calls = 0
++  const stale = await signHostedInvoice(
++    storage,
++    { ...baseReq, profileHash: '0'.repeat(64) },
++    {
++      fetchImpl: async () => {
++        calls++
++        throw Error('should not fetch')
++      },
++      nowSec: () => now,
++    },
++  )
++  assert.equal(stale.ok, false)
++  assert.equal(stale.status, 409)
++  assert.equal(calls, 0)
++
++  // Amount outside Lightning option min/max fails closed.
++  const tooSmall = await signHostedInvoice(
++    storage,
++    { ...baseReq, amountSats: 150 },
++    {
++      fetchImpl: mockFetch,
++      nowSec: () => now,
++    },
++  )
++  assert.equal(tooSmall.ok, false)
++  assert.equal(tooSmall.status, 400)
++
++  // Disabled or unavailable Lightning option fails closed.
++  for (const flag of [{ enabled: false }, { available: false }]) {
++    const blockedOption = await signHostedInvoice(storage, baseReq, {
++      checkBinding: async () => ({
++        ...baseProvider,
++        paymentOptions: [
++          {
++            id: 'lightning',
++            type: 'lightning',
++            caip19Id: 'bolt11:bitcoin/slip44:0',
++            ...flag,
++          },
++        ],
++      }),
++      nowSec: () => now,
++    })
++    assert.equal(blockedOption.ok, false)
++    assert.equal(blockedOption.status, 409)
++  }
++
++  // Ambiguous multiple Lightning options fail closed.
++  for (const extraOpt of [
++    { id: 'lightning', type: 'lightning', caip19Id: 'bolt11:bitcoin/slip44:0' },
++    { id: 'lightning-alt', type: 'lightning', caip19Id: 'bolt11:bitcoin/slip44:0' },
++    { id: 'bolt11-other', type: 'other', caip19Id: 'bolt11:bitcoin/slip44:0' },
++  ]) {
++    const ambiguous = await signHostedInvoice(storage, baseReq, {
++      checkBinding: async () => ({
++        ...baseProvider,
++        paymentOptions: [...baseProvider.paymentOptions, extraOpt],
++      }),
++      nowSec: () => now,
++    })
++    assert.equal(ambiguous.ok, false)
++    assert.equal(ambiguous.status, 409)
++    assert.equal(ambiguous.error, 'lightning_unavailable')
++  }
++
++  // Mutated callback URL fails closed.
++  const badCallback = await signHostedInvoice(storage, baseReq, {
++    checkBinding: async () => ({
++      ...baseProvider,
++      callback: 'https://evil.example/callback',
++    }),
++    nowSec: () => now,
++  })
++  assert.equal(badCallback.ok, false)
++  assert.equal(badCallback.status, 502)
++
++  // Row changed mid-flight (during provider I/O) fails closed before signing.
++  const raced = await signHostedInvoice(storage, baseReq, {
++    fetchImpl: async (url, init) => {
++      if (url.includes('paymentOption=lightning')) {
++        await storage.put('transfer', { revision: 2 })
++      }
++      return mockFetch(url, init)
++    },
++    nowSec: () => now,
++  })
++  assert.equal(raced.ok, false)
++  assert.equal(raced.status, 409)
++  assert.ok(!JSON.stringify(raced).includes(invoice))
++})
++
++test('POST /api/aliases/invoice enforces origin, daemon host, method, query, size, keys, and namespaced rate limits', async () => {
++  const seenKeys = []
++  const seenDoCalls = []
++  const env = {
++    RECEIVER_LIMIT: {
++      limit: async ({ key }) => {
++        seenKeys.push(key)
++        return { success: true }
++      },
++    },
++    PAYMENT_ROUTES: {
++      idFromName: (n) => n,
++      get: (id) => ({
++        hostedInvoice: async (req) => {
++          seenDoCalls.push({ id, req })
++          return {
++            ok: true,
++            body: {
++              invoice: 'lnbc10u1p0test',
++              receiverPin: fakeReceiverPin,
++              expiresAt: 1700001120,
++              signature: 'a'.repeat(128),
++            },
++          }
++        },
++      }),
++    },
++  }
++  const worker = createWorker({})
++  const validBody = {
++    alias: 'alice@daemon.satspath.com',
++    profileHash: '1'.repeat(64),
++    amountSats: 1000,
++    challenge: '2'.repeat(64),
++  }
++  const post = (body, { origin = ORIGIN, host = DAEMON, path = '/api/aliases/invoice', method = 'POST', ct = 'application/json', ip = '198.51.100.7' } = {}) =>
++    worker.fetch(
++      new Request(`https://${host}${path}`, {
++        method,
++        headers: {
++          ...(origin ? { origin } : {}),
++          'content-type': ct,
++          'cf-connecting-ip': ip,
++        },
++        body: method === 'GET' ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
++      }),
++      env,
++    )
++
++  assert.equal((await post(validBody, { host: FOUNDERS })).status, 404)
++  assert.equal((await post(validBody, { method: 'GET' })).status, 405)
++  assert.equal((await post(validBody, { path: '/api/aliases/invoice?a=1' })).status, 400)
++  assert.equal((await post(validBody, { origin: 'https://evil.example' })).status, 403)
++  assert.equal((await post(validBody, { ct: 'text/plain' })).status, 415)
++  assert.equal((await post('x'.repeat(1025))).status, 413)
++  assert.equal((await post({ ...validBody, extra: true })).status, 400)
++  assert.equal((await post({ ...validBody, amountSats: 0 })).status, 400)
++  assert.equal((await post({ ...validBody, amountSats: 1.5 })).status, 400)
++  assert.equal((await post({ ...validBody, challenge: 'BAD' })).status, 400)
++  assert.equal((await post({ ...validBody, alias: 'chello@daemon.satspath.com' })).status, 400)
++  assert.equal(seenDoCalls.length, 0)
++
++  const res = await post(validBody)
++  assert.equal(res.status, 200)
++  assert.equal(res.headers.get('cache-control'), 'no-store')
++  assert.equal(res.headers.get('access-control-allow-origin'), null)
++  assert.deepEqual(Object.keys(await res.json()), [
++    'invoice',
++    'receiverPin',
++    'expiresAt',
++    'signature',
++  ])
++  assert.equal(seenDoCalls.length, 1)
++  assert.equal(seenDoCalls[0].id, 'alice')
++  assert.ok(seenKeys.every((k) => k === 'invoice:198.51.100.7'))
++
++  // Founders alias routes to name@satspath.com DO via daemon origin endpoint.
++  const founderRes = await post({ ...validBody, alias: 'bob@satspath.com' })
++  assert.equal(founderRes.status, 200)
++  assert.equal(seenDoCalls[1].id, 'bob@satspath.com')
++
++  // Rate limit rejection returns 429 no-store.
++  const limited = await worker.fetch(
++    new Request(ORIGIN + '/api/aliases/invoice', {
++      method: 'POST',
++      headers: { origin: ORIGIN, 'content-type': 'application/json' },
++      body: JSON.stringify(validBody),
++    }),
++    {
++      ...env,
++      RECEIVER_LIMIT: { limit: async () => ({ success: false }) },
++    },
++  )
++  assert.equal(limited.status, 429)
++  assert.equal(limited.headers.get('cache-control'), 'no-store')
++})
++
++test('aggregate upstream deadline aborts before 8s and providerRequest honors AbortSignal', async (t) => {
++  // providerRequest pre-aborted skips fetch completely.
++  const pre = new AbortController()
++  pre.abort()
++  let preCalls = 0
++  await assert.rejects(
++    providerRequest(session, 'invoice', async () => { preCalls++; return Response.json({}) }, pre.signal),
++    /^Error: provider_invoice_timeout$/,
++  )
++  assert.equal(preCalls, 0)
++
++  // providerRequest mid-flight abort cancels fetch and rejects with timeout.
++  const mid = new AbortController()
++  let midAborted = false
++  const pendingReq = providerRequest(
++    session,
++    'binding',
++    (_url, init) => new Promise((_resolve, reject) => {
++      init.signal.addEventListener('abort', () => {
++        midAborted = true
++        reject(new DOMException('aborted', 'AbortError'))
++      }, { once: true })
++    }),
++    mid.signal,
++  )
++  mid.abort()
++  await assert.rejects(pendingReq, /^Error: provider_binding_timeout$/)
++  assert.equal(midAborted, true)
++
++  // Aggregate 6500ms timeout in signHostedInvoice cancels in-flight request across both steps.
++  const storage = makeStore()
++  const key = generateSecretKey()
++  await storage.put('nostr-key', key.slice())
++  const row0 = makeRow({ revision: 0, rails: { ark: true, lightning: true, onchain: true } })
++  await storage.put('routes', row0)
++  await publishDue(storage, async () => 'confirmed', 1700000000)
++  await beginTransfer(
++    storage,
++    { ...row0, rails: { ark: false, lightning: true, onchain: true } },
++    0,
++    Date.now() + 60000,
++  )
++  const lnProfile = await prepareTransferLnProfile(storage, 1700000100)
++  await finishTransfer(storage, async () => {}, async () => {})
++
++  let invoiceAborted = false
++  const started = Promise.withResolvers()
++  const req = {
++    alias: 'alice@daemon.satspath.com',
++    name: 'alice',
++    domain: DAEMON,
++    profileHash: lnProfile.hash,
++    amountSats: 1000,
++    challenge: randomBytes(32).toString('hex'),
++  }
++  t.mock.timers.enable({ apis: ['setTimeout'] })
++  const promise = signHostedInvoice(storage, req, {
++    fetchImpl: async (url, init) => {
++      if (url === session) return Response.json(baseProvider)
++      if (url.includes('paymentOption=onchain'))
++        return Response.json({ paymentOption: 'onchain', paymentDestination: row0.onchainAddress })
++      return new Promise((_resolve, reject) => {
++        started.resolve()
++        init.signal.addEventListener('abort', () => {
++          invoiceAborted = true
++          reject(new DOMException('aborted', 'AbortError'))
++        }, { once: true })
++      })
++    },
++    nowSec: () => 1700001000,
++  })
++  // Allow binding fetches + transactions to reach the invoice step, then advance 6500ms (< 8000ms).
++  await Promise.race([started.promise, promise.then(() => assert.fail('invoice fetch did not start'))])
++  t.mock.timers.tick(6500)
++  const res = await promise
++  t.mock.timers.reset()
++  assert.equal(res.ok, false)
++  assert.equal(res.status, 504)
++  assert.equal(res.error, 'provider_timeout')
++  assert.equal(invoiceAborted, true)
++})
++
++test('migrateDisabledLnProfile avoids looping on corrupted previous lnProfile or author mismatch', async () => {
++  for (const badProfile of [
++    null,
++    'corrupt',
++    { hash: 'NOTHEX', signed: '{}' },
++    { hash: '0'.repeat(64), signed: 'not-json' },
++    { hash: '0'.repeat(64) },
++  ]) {
++    const s = makeStore()
++    await s.put('nostr-key', generateSecretKey())
++    await s.put('routes', makeRow({ revision: 1, lnProfile: badProfile }))
++    assert.equal(shouldScheduleLnProfileMigration(await s.get('routes')), false)
++    assert.equal(await migrateDisabledLnProfile(s, Date.now() + 60000), false)
++    assert.equal(await s.get('transfer'), undefined)
++  }
++
++  const mismatch = makeStore()
++  await mismatch.put('nostr-key', generateSecretKey())
++  await mismatch.put('publication', { author: getPublicKey(generateSecretKey()) })
++  await mismatch.put('routes', makeRow({ revision: 1 }))
++  assert.equal(await migrateDisabledLnProfile(mismatch, Date.now() + 60000), false)
++  assert.equal(await mismatch.get('transfer'), undefined)
++})
++
++test('PaymentRoutes.reserve and confirm refuse pending transfers, stale upgrade revisions, and protected fields', async () => {
++  const storage = makeStore()
++  const routes = new PaymentRoutes({ storage })
++  const base = {
++    name: 'alice',
++    domain: DAEMON,
++    arkAddress,
++    onchainAddress: btc(12),
++    lnurl,
++  }
++
++  // Protected fields rejected in reserve and confirm.
++  for (const extra of [
++    { rails: { ark: true, lightning: true, onchain: true } },
++    { lnProfile: { hash: '0'.repeat(64), signed: '{}' } },
++    { revision: 5 },
++    { baseRevision: 0 },
++  ]) {
++    assert.equal(await routes.reserve({ ...base, ...extra }), 'conflict')
++    assert.equal(await routes.confirm({ ...base, ...extra }), false)
++  }
++
++  // Pending transfer blocks both reserve and confirm.
++  assert.equal(await routes.reserve(base), 'new')
++  assert.equal(await routes.confirm(base), true)
++  await storage.put('transfer', { ...base, revision: 1 })
++  assert.equal(await routes.reserve(base), 'conflict')
++  assert.equal(await routes.confirm(base), false)
++  await storage.delete('transfer')
++
++  // Upgrade preserves baseRevision and refuses to clobber a newer committed revision.
++  const arkOnlyStore = makeStore()
++  const arkOnlyRoutes = new PaymentRoutes({ storage: arkOnlyStore })
++  assert.equal(await arkOnlyRoutes.confirmArk('alice', arkAddress), true)
++  assert.equal(await arkOnlyRoutes.reserve(base), 'new')
++  const upgrade = await arkOnlyStore.get('upgrade')
++  assert.equal(upgrade.baseRevision, 0)
++  // Simulate a concurrent committed revision moving active forward.
++  await arkOnlyStore.put('routes', {
++    ...(await arkOnlyStore.get('routes')),
++    revision: 1,
++  })
++  assert.equal(await arkOnlyRoutes.confirm(base), false)
++  assert.equal((await arkOnlyStore.get('routes')).revision, 1)
++  assert.equal((await arkOnlyStore.get('routes')).arkOnly, true)
++  assert.equal(await arkOnlyRoutes.reserve(base), 'conflict')
++})

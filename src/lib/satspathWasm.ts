@@ -377,7 +377,7 @@ async function isolatedBytes(url: string, origin: string) {
 // Display proofs never authorize payment. Only prepare invokes the wallet
 // adapter, whose handoff must still pass the normal caller-side checks.
 export async function isolatedVerification(
-  operation: 'alias' | 'profile' | 'prepare',
+  operation: 'alias' | 'profile' | 'verifiedProfileBytes' | 'prepare',
   input: string,
 ): Promise<unknown> {
   const { url, origin } = resolveTrustedWasmUrl(wasmUrl)
@@ -423,6 +423,7 @@ export async function isolatedVerification(
         if (
           data?.type !== 'packet' ||
           operation === 'profile' ||
+          operation === 'verifiedProfileBytes' ||
           !(data.packet instanceof Uint8Array) ||
           data.packet.length > 256 ||
           typeof data.google !== 'boolean'
