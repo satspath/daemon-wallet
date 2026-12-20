@@ -133,3 +133,11 @@ The private deployment uses the changes in `server/aliases/worker.patch` against
 ### WebKit verification
 
 When WebKit refuses to instantiate the compiled SDK in the page, the production build can run hosted alias discovery and Nostr signature verification in a second mode of the isolated compiler worker. This mode checks a build-time SHA-256 digest of the SDK bytes, has no network access and accepts discovery, verification and separate wallet adapter jobs. iPhones on the hosted wallet use this mode directly for display checks. DNS packets go through the same two-provider transport and local DNSSEC checks. A manual retry prefers the hosted relay for 30 seconds. The UI reports a short error code instead of exposing resolver details or wallet data. The separate prepare operation supports hosted mainnet DNSSEC names for Ark and on-chain payments. The page only forwards DNS and fixed Arkade operator metadata. The normal handoff checks still run before signing. Display results never authorize payments.
+
+### BOLT 12 offers
+
+On mainnet, choose Lightning address or BOLT 12 in Public keys and in the claim review flow. Saved choices belong to the local wallet. A claim adds the external offer to the signed Nostr Lightning method. The verified Arkade LNURL remains necessary for the Lightning address and ownership checks. A public offer does not prove control of the node. Review the full value before claiming. Use Link wallet with your current alias and the same destinations to sign a replacement or remove the offer. Changing local preferences alone does not edit a published alias.
+
+Receive shows an external QR for reusable mainnet offers with no amount, quantity limit or expiry. Offers over 2200 characters are copy-only. Send opens a compatible wallet via a lightning URI after user action. That wallet confirms and pays. Daemon never converts an offer to a BOLT 11 invoice, debits its balance or records a successful payment for this handoff.
+
+For the managed edge worker apply server/aliases/bolt12.patch after worker.patch, copy server/aliases/transfer.mjs and run `node scripts/build-offer-validator.mjs PATH_TO_EDGE` from the repository root. Run `node --test *.test.mjs` in the staged edge directory before deployment. Both environments use the same offer validator.

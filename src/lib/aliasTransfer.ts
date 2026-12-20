@@ -1,12 +1,20 @@
+import { mainnetOffer } from './bolt12'
 import { ArkAddress, timelockToSequence, type ServiceWorkerWallet } from '@arkade-os/sdk'
 import { hex, bech32m } from '@scure/base'
 import { hostedAliasDomain, isPilotAddress, isPilotBitcoinAddress, isPilotLnurl, MAINNET_OPERATOR } from './aliasClaim'
 
-export type Routes = { alias: string; arkAddress: string; onchainAddress: string; lnurl: string; expires: number }
+export type Routes = {
+  alias: string
+  arkAddress: string
+  onchainAddress: string
+  lnurl: string
+  bolt12?: string
+  expires: number
+}
 export type Proof = { type: string; params: Record<string, string>; signature: string }
 export type Offer = Routes & { receiver: Proof; boarding: Proof }
 export function parseOffer(text: string): Offer {
-  if (text.length > 5000) throw Error()
+  if (text.length > 8192) throw Error()
   const o = JSON.parse(text)
   if (
     typeof o?.alias !== 'string' ||
@@ -14,6 +22,7 @@ export function parseOffer(text: string): Offer {
     !isPilotAddress(o.arkAddress) ||
     !isPilotBitcoinAddress(o.onchainAddress) ||
     !isPilotLnurl(o.lnurl) ||
+    (o.bolt12 !== undefined && mainnetOffer(o.bolt12, true) !== o.bolt12) ||
     !o.receiver ||
     !o.boarding ||
     !Number.isSafeInteger(o.expires) ||
@@ -34,6 +43,7 @@ export async function transferMessage(o: Routes, previous?: string, revision?: n
     o.expires,
     previous ?? '',
     revision ?? 0,
+    ...(o.bolt12 === undefined ? [] : ['bolt12', o.bolt12]),
   ])
   return new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(data)))
 }

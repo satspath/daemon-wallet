@@ -65,6 +65,16 @@ test('dual approval, immutable routes, expiry, stale revision and retryable publ
       )
     ).status
   }
+  const bolt12 = 'lno1zcssy7d7vel0nh9m4326qc54e6rskpczn07dktww9rv4nu5ptvt0s9uc'
+  assert.equal(await post({ ...o, bolt12 }, owner), 403)
+  Object.assign(current, { onchainAddress: a.onchainAddress, lnurl: o.lnurl })
+  const update = { ...o, arkAddress: a.arkAddress, onchainAddress: a.onchainAddress, bolt12 }
+  update.receiver = update.boarding = a.sign(await transferMessage(update))
+  assert.equal(await post(update, owner), 403)
+  assert.equal(await post(update, a.sign(await transferMessage(update, a.arkAddress, 0))), 202)
+  assert.equal(db.get('transfer').bolt12, bolt12)
+  db.delete('transfer')
+  current.bolt12 = bolt12
   assert.equal(await post(o), 200)
   assert.equal(await post({ ...o, expires: 1 }, owner), 400)
   assert.equal(await post({ ...o, lnurl: 'changed' }, owner), 403)
@@ -72,6 +82,7 @@ test('dual approval, immutable routes, expiry, stale revision and retryable publ
   assert.equal(await post(o, o.receiver), 403)
   assert.equal(await post(o, owner, 1), 403)
   assert.equal(await post(o, owner), 202)
+  assert.equal(db.get('transfer').bolt12, undefined)
   assert.equal(await post(o, owner), 409)
   await assert.rejects(
     finishTransfer(

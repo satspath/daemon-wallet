@@ -1,3 +1,5 @@
+import Bolt12Panel from '../../../components/Bolt12Panel'
+import { readLocalPublicKeys } from '../../../lib/aliasClaim'
 import { useContext, useEffect, useRef, useState } from 'react'
 import EnableLightning from '../../../components/EnableLightning'
 import Button from '../../../components/Button'
@@ -190,6 +192,7 @@ export default function ReceiveQRCode() {
     const timer = setTimeout(() => setCopied(''), 1500)
     return () => clearTimeout(timer)
   }, [copied])
+  const [offerOwner, setOfferOwner] = useState<string>()
   const [formatsOpen, setFormatsOpen] = useState(false)
   const [assetsOpen, setAssetsOpen] = useState(false)
   // Zero-balance account assets are not in the wallet prefetch. Ask once so they can join the picker.
@@ -797,6 +800,20 @@ export default function ReceiveQRCode() {
           ? lightningMark('size-full')
           : undefined
 
+  const allowOffer = !isAssetReceive && !satoshis && operatorInfo.network === 'bitcoin' && !!wallet.pubkey
+  if (allowOffer && offerOwner === wallet.pubkey) {
+    const saved = readLocalPublicKeys({ walletId: wallet.pubkey, network: 'bitcoin' })
+    return (
+      <Content>
+        <Bolt12Panel
+          key={saved.ok ? saved.keys.bolt12 : undefined}
+          receive
+          initial={saved.ok ? saved.keys.bolt12 : undefined}
+          onClose={() => setOfferOwner(undefined)}
+        />
+      </Content>
+    )
+  }
   return (
     <>
       <div className='sp-receive-topbar'>
@@ -1046,6 +1063,15 @@ export default function ReceiveQRCode() {
             ) : null}
             {showingQr && !isLightningAlias ? <LnurlRailPanel rail={lnurlRail} /> : null}
             {/* In the flow, not a fixed footer: pinned, it covered the buttons on short phones. */}
+            {allowOffer ? (
+              <button
+                type='button'
+                className='min-h-11 w-full rounded-xl border border-border text-sm'
+                onClick={() => setOfferOwner(wallet.pubkey)}
+              >
+                Lightning · BOLT 12
+              </button>
+            ) : null}
             {showingQr && !isAssetReceive ? <FormatsCard onClick={() => setFormatsOpen(true)} /> : null}
           </FlexCol>
           <ReceiveFormats

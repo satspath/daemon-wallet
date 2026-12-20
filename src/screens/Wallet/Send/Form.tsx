@@ -1,3 +1,4 @@
+import Bolt12Panel from '../../../components/Bolt12Panel'
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, ChevronUp, ShieldCheck } from 'lucide-react'
 import { BrantaEnvironment, BrantaService, VerifyStatus, type Payment, type VerifyResult } from '@branta-ops/branta'
@@ -266,6 +267,7 @@ export default function SendForm() {
   const [contactName, setContactName] = useState('')
   const [valueSats, setValueSats] = useState(sendInfo.satspath ? sendInfo.satoshis : undefined)
   const [sendAll, setSendAll] = useState(false)
+  const [offerInput, setOfferInput] = useState<string>()
   const [showSatspath, setShowSatspath] = useState(false)
   const [satspathNowSec, setSatspathNowSec] = useState(() => Math.floor(Date.now() / 1000))
   const [recipientPending, setRecipientPending] = useState(false)
@@ -1618,6 +1620,13 @@ export default function SendForm() {
     )
   }
 
+  const canOpenOffer = isNormalBtcSend && operatorInfo.network === 'bitcoin' && !processing && !sendInfo.satspath
+  if (canOpenOffer && offerInput !== undefined)
+    return (
+      <Content>
+        <Bolt12Panel key={offerInput} initial={offerInput} onClose={() => setOfferInput(undefined)} />
+      </Content>
+    )
   if (scan) {
     // an element, never a component defined here: a fresh component type on
     // every render remounts the scanner, and each remount asks for the camera
@@ -1627,7 +1636,8 @@ export default function SendForm() {
         label={t('send.recipientAddress')}
         onData={(data) => {
           setScan(false)
-          handleSelectRecipient(data, true)
+          if (canOpenOffer && /^(lightning:)?lno1/i.test(data.trim())) setOfferInput(data)
+          else handleSelectRecipient(data, true)
         }}
         onError={smartSetError}
       />
@@ -1664,6 +1674,18 @@ export default function SendForm() {
             <FlexCol gap='1.25rem' className='send-form-stack'>
               <ErrorMessage error={Boolean(error || carrierError)} text={error || carrierError} />
               <OpenInApp />
+              {canOpenOffer ? (
+                <button
+                  type='button'
+                  className='min-h-11 rounded-xl border border-border text-sm'
+                  onClick={() => {
+                    setKeys(false)
+                    setOfferInput(/^(lightning:)?lno1/i.test(recipient.trim()) ? recipient : '')
+                  }}
+                >
+                  Lightning · BOLT 12 ↗
+                </button>
+              ) : null}
               <InputAddress
                 disabled={processing}
                 error={recipientError}

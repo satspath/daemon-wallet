@@ -1,0 +1,104 @@
+--- a/routes.mjs
++++ b/routes.mjs
+@@ -1 +1,2 @@
++import { mainnetOffer } from "./bolt12.mjs";
+ import { bech32, bech32m } from "../bridge/deps/index.js";
+@@ -14,3 +15,3 @@
+       (k) =>
+-        !["name", "domain", "arkAddress", "onchainAddress", "lnurl"].includes(
++        !["name", "domain", "arkAddress", "onchainAddress", "lnurl", "bolt12"].includes(
+           k,
+@@ -36,3 +37,5 @@
+   if (lnurl !== undefined) providerUrl(lnurl);
+-  return { name, arkAddress, onchainAddress, lnurl, domain: host };
++  const { bolt12 } = body;
++  if (bolt12 !== undefined && (!lnurl || mainnetOffer(bolt12, true) !== bolt12)) throw Error("bad_request");
++  return { name, arkAddress, onchainAddress, lnurl, domain: host, ...(bolt12 ? {bolt12} : {}) };
+ }
+@@ -166,3 +169,3 @@
+         prev &&
+-        (prev.arkAddress !== next.arkAddress ||
++        (prev.bolt12 !== next.bolt12 || prev.arkAddress !== next.arkAddress ||
+           (!prev.arkOnly && prev.onchainAddress !== next.onchainAddress) ||
+@@ -193,3 +196,3 @@
+         row.onchainAddress !== next.onchainAddress ||
+-        row.lnurl !== next.lnurl
++        row.bolt12 !== next.bolt12 || row.lnurl !== next.lnurl
+       )
+--- a/founders.mjs
++++ b/founders.mjs
+@@ -99,3 +99,3 @@
+         current.onchainAddress !== onchainAddress ||
+-        current.lnurl !== lnurl)
++        current.bolt12 !== row.bolt12 || current.lnurl !== lnurl)
+     )
+@@ -127,2 +127,3 @@
+         lnurl,
++        bolt12: row.bolt12,
+       },
+--- a/nostr.mjs
++++ b/nostr.mjs
+@@ -79,3 +79,3 @@
+       receiver_pubkey: null,
+-      bolt12: null,
++      bolt12: row.bolt12 ?? null,
+     });
+@@ -151,3 +151,3 @@
+     (ln &&
+-      (!row.lnurl || ln.lightning_address !== alias || meta.lud16 !== alias)) ||
++      ((ln.bolt12 ?? undefined) !== row.bolt12 || !row.lnurl || ln.lightning_address !== alias || meta.lud16 !== alias)) ||
+     event.tags[0]?.[1] !== "satspath-profile:" + alias ||
+@@ -209,3 +209,3 @@
+       !current?.live ||
+-      current.arkAddress !== row.arkAddress || current.lnurl !== row.lnurl ||
++      current.bolt12 !== row.bolt12 || current.arkAddress !== row.arkAddress || current.lnurl !== row.lnurl ||
+       current.onchainAddress !== row.onchainAddress
+--- a/worker.mjs
++++ b/worker.mjs
+@@ -37,2 +37,3 @@
+ async function readClaimJson(request, host = DAEMON) {
++  const limit = ["/api/aliases/register","/api/aliases/founders"].includes(new URL(request.url).pathname) ? 5120 : MAX_CLAIM_BYTES;
+   const ct = request.headers.get("content-type") || "";
+@@ -43,3 +44,3 @@
+     return { err: jsonErr(400, "Invalid content-length") };
+-  if (cl !== undefined && +cl > MAX_CLAIM_BYTES)
++  if (cl !== undefined && +cl > limit)
+     return { err: jsonErr(413, "Payload too large") };
+@@ -47,3 +48,3 @@
+   const reader = request.body.getReader();
+-  const buffer = new Uint8Array(MAX_CLAIM_BYTES);
++  const buffer = new Uint8Array(limit);
+   let total = 0;
+@@ -52,3 +53,3 @@
+     if (done) break;
+-    if (total + value.byteLength > MAX_CLAIM_BYTES) {
++    if (total + value.byteLength > limit) {
+       await reader.cancel();
+@@ -279,2 +280,3 @@
+                 lnurl: extra.lnurl,
++                bolt12: extra.bolt12,
+               },
+--- a/identity.test.mjs
++++ b/identity.test.mjs
+@@ -380 +380,21 @@
+ });
++test("signed BOLT12 with LN fallback",async()=>{
++const storage=store(),h=new PaymentRoutes({storage})
++const row={...claim,bolt12:"lno1zcssy7d7vel0nh9m4326qc54e6rskpczn07dktww9rv4nu5ptvt0s9uc"}
++await h.reserve(row);await h.confirm(row)
++await publishDue(storage,async()=>"confirmed",Math.floor(Date.now()/1000))
++const event=storage.get("publication").events[1]
++assert.ok(verify_signed_profile(event.content))
++assert.equal(JSON.parse(event.content).profile.methods.find(r=>r.type==="Lightning").bolt12,row.bolt12)
++})
++test('offer is validated before reservation and cannot be replaced by reclaiming',async()=>{
++ const {readRoutes}=await import('./routes.mjs')
++ const offer="lno1zcssy7d7vel0nh9m4326qc54e6rskpczn07dktww9rv4nu5ptvt0s9uc"
++ for(const bolt12 of ["lno1bad",{},null,"",offer.toUpperCase()]) assert.throws(()=>readRoutes({...claim,bolt12},domain))
++ const row=readRoutes({...claim,bolt12:offer},domain)
++ const h=new PaymentRoutes({storage:store()})
++ assert.equal(await h.reserve(row),'new')
++ assert.equal(await h.confirm(claim),false)
++ assert.equal(await h.confirm(row),true)
++ assert.equal(await h.reserve(claim),'conflict')
++})

@@ -1,3 +1,5 @@
+import LightningChoice from './LightningChoice'
+import { mainnetOffer } from '../lib/bolt12'
 import { useContext, useState } from 'react'
 import { type ServiceWorkerWallet } from '@arkade-os/sdk'
 import { useTranslation } from '../providers/language'
@@ -37,10 +39,12 @@ export default function LinkWallet({ wallet, ark, bitcoin, aliases, lnurl, open,
   const [destination, setDestination] = useState(false)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
+  const [external, setExternal] = useState<string>()
   const [status, setStatus] = useState('')
   const [review, setReview] = useState<{ offer: Offer; revision: number }>()
   const [confirmed, setConfirmed] = useState(false)
   const reset = () => {
+    setExternal(undefined)
     setReview(undefined)
     setText('')
     setConfirmed(false)
@@ -53,16 +57,26 @@ export default function LinkWallet({ wallet, ark, bitcoin, aliases, lnurl, open,
     try {
       if (!valid() || (await wallet.getAddress()) !== ark || (await wallet.getBoardingAddress()) !== bitcoin)
         throw Error()
-      if (destination) {
+      if (destination && !review) {
         const alias = text.trim().toLowerCase()
         if (!hostedAliasDomain(alias) || !isPilotLnurl(lnurl) || !isPilotBitcoinAddress(bitcoin)) throw Error()
-        const routes = { alias, arkAddress: ark, onchainAddress: bitcoin, lnurl, expires: Date.now() + 15 * 60000 }
+        const bolt12 = mainnetOffer(external, true)
+        if (external !== undefined && !bolt12) throw Error()
+        const routes = {
+          bolt12,
+          alias,
+          arkAddress: ark,
+          onchainAddress: bitcoin,
+          lnurl,
+          expires: Date.now() + 15 * 60000,
+        }
         const message = await transferMessage(routes)
         const receiver = await prove(wallet, ark, operatorInfo.unilateralExitDelay, message)
         const boarding = await prove(wallet, bitcoin, operatorInfo.boardingExitDelay, message)
         const offer = { ...routes, receiver, boarding }
         const data = await submit({ offer })
         if (!Number.isSafeInteger(data.revision) || !valid()) throw Error()
+        if (data.previous === ark && !aliases.includes(alias)) throw Error()
         setReview({ offer, revision: data.revision })
       } else if (!review) {
         const offer = parseOffer(text)
@@ -147,6 +161,7 @@ export default function LinkWallet({ wallet, ark, bitcoin, aliases, lnurl, open,
                         value={text}
                         onChange={(e) => setText(e.target.value)}
                       />
+                      <LightningChoice value={external} onChange={setExternal} disabled={busy} />
                       {!isPilotLnurl(lnurl) && <p>{t('linkWallet.enable')}</p>}
                     </>
                   ) : (
@@ -159,7 +174,7 @@ export default function LinkWallet({ wallet, ark, bitcoin, aliases, lnurl, open,
                       spellCheck={false}
                       autoComplete='off'
                       value={text}
-                      maxLength={5000}
+                      maxLength={8192}
                       onChange={(e) => setText(e.target.value)}
                     />
                   )}
@@ -191,7 +206,8 @@ export default function LinkWallet({ wallet, ark, bitcoin, aliases, lnurl, open,
                   <p>
                     {t('linkWallet.expires')} {new Date(review.offer.expires).toLocaleTimeString()}
                   </p>
-                  {destination ? (
+                  <p className='break-all text-xs'>BOLT 12 · {review.offer.bolt12 ?? t('settings.lightningAddress')}</p>
+                  {destination && !aliases.includes(review.offer.alias) ? (
                     <button
                       type='button'
                       className={button}

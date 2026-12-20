@@ -1,3 +1,5 @@
+import LightningChoice from './LightningChoice'
+import { mainnetOffer } from '../lib/bolt12'
 import LinkWallet from './LinkWallet'
 import { useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Crown, AtSign, Check, Copy, KeyRound, ShieldAlert, X } from 'lucide-react'
@@ -57,7 +59,8 @@ const draftFromSaved = (saved: LocalPublicKeys): KeyDraft => ({
   arkadeOperatorPubkey: saved.arkadeOperatorPubkey ?? '',
 })
 
-const hasAnySavedKey = (saved: LocalPublicKeys): boolean => KEY_FIELDS.some((field) => Boolean(saved[field]))
+const hasAnySavedKey = (saved: LocalPublicKeys): boolean =>
+  !!saved.bolt12 || KEY_FIELDS.some((field) => Boolean(saved[field]))
 
 const shortPublicScopeId = (walletId: string): string =>
   walletId.length > 12 ? `${walletId.slice(0, 6)}…${walletId.slice(-4)}` : walletId
@@ -89,7 +92,12 @@ export default function AliasPanel() {
   const [claiming, setClaiming] = useState(false)
   const [claimError, setClaimError] = useState('')
   const [registeredAlias, setRegisteredAlias] = useState<string | null>(null)
-  const [reviewed, setReviewed] = useState<{ arkAddress: string; onchainAddress: string; lnurl: string }>()
+  const [reviewed, setReviewed] = useState<{
+    arkAddress: string
+    onchainAddress: string
+    lnurl: string
+    bolt12?: string
+  }>()
 
   const claimInFlightRef = useRef(false)
   const claimRequestIdRef = useRef(0)
@@ -115,6 +123,9 @@ export default function AliasPanel() {
   const scopeKey = `${walletId}:${network}:${hasNetworkMismatch ? 'mismatch' : 'ok'}`
   const currentStorageKey = useMemo(() => (hasScope ? getLocalPublicKeysStorageKey(scope) : null), [hasScope, scope])
 
+  const [offer, setOffer] = useState<string>()
+  const bolt12 = mainnetOffer(offer, true)
+  const invalidOffer = offer !== undefined && !bolt12
   const [savedKeys, setSavedKeys] = useState<LocalPublicKeys>({})
   const [draftKeys, setDraftKeys] = useState<KeyDraft>(EMPTY_DRAFT)
   const [keyErrors, setKeyErrors] = useState<KeyErrors>({})
@@ -215,6 +226,7 @@ export default function AliasPanel() {
   }
 
   const clearCachedKeyState = () => {
+    setOffer(undefined)
     setSavedKeys({})
     setDraftKeys(EMPTY_DRAFT)
     setKeyErrors({})
@@ -235,6 +247,7 @@ export default function AliasPanel() {
 
   const loadScopedKeys = () => {
     if (!hasScope) {
+      setOffer(undefined)
       setSavedKeys({})
       setDraftKeys(EMPTY_DRAFT)
       setKeysReadError(false)
@@ -242,6 +255,7 @@ export default function AliasPanel() {
     }
     const loaded = readLocalPublicKeys(scope)
     if (!loaded.ok) {
+      setOffer(undefined)
       setSavedKeys({})
       setDraftKeys(EMPTY_DRAFT)
       setKeysReadError(loaded.code === 'storage_failed')
@@ -251,10 +265,12 @@ export default function AliasPanel() {
     if (!isActiveWalletScopeValid()) {
       walletResetRef.current = true
       setWalletResetDetected(true)
+      setOffer(undefined)
       setSavedKeys({})
       setDraftKeys(EMPTY_DRAFT)
       return
     }
+    setOffer(loaded.keys.bolt12)
     setSavedKeys(loaded.keys)
     setDraftKeys(draftFromSaved(loaded.keys))
   }
@@ -419,14 +435,14 @@ export default function AliasPanel() {
         current?.bitcoin !== onchainAddress
       )
         return
-      return { arkAddress, onchainAddress, lnurl: stableLnurl }
+      return { arkAddress, onchainAddress, lnurl: stableLnurl, bolt12 }
     } catch {
       return
     }
   }
 
   const handleReviewClaim = async () => {
-    if (isPreviewHost || claiming) return
+    if (isPreviewHost || claiming || invalidOffer) return
     if (!isCanonicalAliasName(claimName)) {
       setClaimError(t('alias.errorInvalidName'))
       return
@@ -485,6 +501,7 @@ export default function AliasPanel() {
         !reviewed ||
         address.arkAddress !== reviewed.arkAddress ||
         address.onchainAddress !== reviewed.onchainAddress ||
+        address.bolt12 !== reviewed.bolt12 ||
         address.lnurl !== reviewed.lnurl
       ) {
         resetClaimFlow()
@@ -542,7 +559,7 @@ export default function AliasPanel() {
     setKeysStorageError(false)
     setKeysFeedback('')
 
-    if (!canPersistKeys) return
+    if (!canPersistKeys || invalidOffer) return
     if (!isActiveWalletScopeValid()) {
       markWalletResetStale()
       return
@@ -564,8 +581,9 @@ export default function AliasPanel() {
     }
 
     setKeyErrors({})
-    const result = saveLocalPublicKeys(scope, draftKeys)
+    const result = saveLocalPublicKeys(scope, { ...draftKeys, bolt12 })
     if (!result.ok) {
+      if (result.code === 'invalid_offer') return setKeysFeedback(t('alias.offerInvalid'))
       if (result.code === 'invalid_key') {
         setKeyErrors({ [result.field]: translateLocalPublicKeyError(result.field, t) })
         return
@@ -574,6 +592,7 @@ export default function AliasPanel() {
       return
     }
 
+    setOffer(result.keys.bolt12)
     setSavedKeys(result.keys)
     setDraftKeys(draftFromSaved(result.keys))
     setKeysFeedback(hasAnySavedKey(result.keys) ? t('alias.keysSavedFeedback') : t('alias.keysClearedFeedback'))
@@ -593,6 +612,7 @@ export default function AliasPanel() {
       setKeysStorageError(true)
       return
     }
+    setOffer(undefined)
     setSavedKeys({})
     setDraftKeys(EMPTY_DRAFT)
     setKeyErrors({})
@@ -616,9 +636,9 @@ export default function AliasPanel() {
     return t('alias.keysOperatorLabel')
   }
 
-  const isDirty = KEY_FIELDS.some(
-    (field) => draftKeys[field].trim().toLowerCase() !== (savedKeys[field] ?? '').toLowerCase(),
-  )
+  const isDirty =
+    offer !== savedKeys.bolt12 ||
+    KEY_FIELDS.some((field) => draftKeys[field].trim().toLowerCase() !== (savedKeys[field] ?? '').toLowerCase())
   const savedKeyEntries = KEY_FIELDS.flatMap((field) => {
     const value = savedKeys[field]
     return value ? [{ field, value }] : []
@@ -930,6 +950,13 @@ export default function AliasPanel() {
                           <p className='font-mono text-xs break-all select-all' data-testid='alias-reviewed-btc'>
                             {reviewed?.onchainAddress}
                           </p>
+                          {reviewed?.bolt12 ? (
+                            <div className='break-all text-xs' data-testid='alias-reviewed-bolt12'>
+                              <strong>BOLT 12</strong>
+                              <p>{reviewed.bolt12}</p>
+                              {t('alias.offerHint')}
+                            </div>
+                          ) : null}
                           {reviewed?.lnurl ? (
                             <>
                               <span className='text-xs text-muted-foreground'>Lightning · {previewFullAlias}</span>
@@ -984,6 +1011,9 @@ export default function AliasPanel() {
                     </div>
                   ) : null}
 
+                  {isTesterAuthHost && claimStep === 'input' ? (
+                    <LightningChoice value={offer} onChange={setOffer} disabled={claiming} />
+                  ) : null}
                   {isTesterAuthHost && receiverUnavailable ? (
                     <div
                       className='flex min-w-0 flex-col gap-2 text-xs leading-relaxed text-muted-foreground'
@@ -1051,7 +1081,7 @@ export default function AliasPanel() {
                   ) : (
                     <Button
                       label={t('alias.claimPreviewAction')}
-                      disabled={!isNameValid || claiming || (isTesterAuthHost && receiverUnavailable)}
+                      disabled={invalidOffer || !isNameValid || claiming || (isTesterAuthHost && receiverUnavailable)}
                       testId='alias-review-claim'
                       onClick={handleReviewClaim}
                     />
@@ -1124,6 +1154,9 @@ export default function AliasPanel() {
               ) : null}
 
               <div className='flex flex-col gap-2.5'>
+                {network === 'bitcoin' && (
+                  <LightningChoice value={offer} onChange={setOffer} disabled={!canPersistKeys} />
+                )}
                 {KEY_FIELDS.map((field) => {
                   const label = keyFieldLabel(field)
                   const errorText = keyErrors[field]
@@ -1224,11 +1257,11 @@ export default function AliasPanel() {
               <div className='flex flex-col gap-1.5'>
                 <Button
                   label={t('alias.keysSaveAction')}
-                  disabled={!canPersistKeys}
+                  disabled={!canPersistKeys || invalidOffer}
                   testId='alias-save-keys'
                   onClick={handleSaveKeys}
                 />
-                {savedKeyEntries.length > 0 ? (
+                {hasAnySavedKey(savedKeys) ? (
                   <Button
                     label={t('alias.keysClearAllAction')}
                     secondary

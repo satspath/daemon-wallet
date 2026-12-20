@@ -1,0 +1,43 @@
+import { fireEvent, render, screen } from '@testing-library/react'
+import { expect, it, vi } from 'vitest'
+import { bech32 } from '@scure/base'
+import Bolt12Panel from '../../components/Bolt12Panel'
+import { mainnetOffer } from '../../lib/bolt12'
+import { readLocalPublicKeys, saveLocalPublicKeys } from '../../lib/aliasClaim'
+
+const offer = 'lno1zcssy7d7vel0nh9m4326qc54e6rskpczn07dktww9rv4nu5ptvt0s9uc'
+const withFields = (prefix: number[]) => {
+  const pubkey = Array.from(Buffer.from('0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798', 'hex'))
+  return bech32.encode('lno', bech32.toWords(Uint8Array.from([...prefix, 22, 33, ...pubkey])), 1000).slice(0, -6)
+}
+it('rejects invalid, expired, non-mainnet and fixed-amount receiving offers', () => {
+  expect(mainnetOffer(offer, true)).toBe(offer)
+  expect(mainnetOffer('lightning:' + offer.toUpperCase())).toBe(offer)
+  for (const invalid of [
+    'lno1qqqq',
+    offer.slice(0, -1),
+    'Lno' + offer.slice(3),
+    withFields([14, 1, 1]),
+    withFields([2, 32, ...Array(32).fill(1)]),
+  ])
+    expect(mainnetOffer(invalid)).toBeUndefined()
+  const fixed = withFields([8, 1, 10, 10, 1, 65])
+  expect(mainnetOffer(fixed)).toBe(fixed)
+  expect(mainnetOffer(fixed, true)).toBeUndefined()
+})
+it('saves the choice per wallet and clears it on selection of Lightning address', () => {
+  const scope = { walletId: 'wallet-test', network: 'bitcoin' }
+  expect(saveLocalPublicKeys(scope, { bolt12: offer }).ok).toBe(true)
+  expect(readLocalPublicKeys(scope)).toMatchObject({ keys: { bolt12: offer } })
+  expect(readLocalPublicKeys({ ...scope, walletId: 'other' })).toMatchObject({ keys: {} })
+  expect(saveLocalPublicKeys(scope, {}).ok).toBe(true)
+  expect(readLocalPublicKeys(scope)).toMatchObject({ keys: {} })
+})
+it('only offers an external handoff after successful validation', () => {
+  render(<Bolt12Panel onClose={vi.fn()} />)
+  const input = screen.getByRole('textbox')
+  fireEvent.change(input, { target: { value: 'lno1bad' } })
+  expect(screen.queryByRole('link')).toBeNull()
+  fireEvent.change(input, { target: { value: offer } })
+  expect(screen.getByRole('link')).toHaveAttribute('href', 'lightning:' + offer)
+})

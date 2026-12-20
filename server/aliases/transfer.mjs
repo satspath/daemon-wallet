@@ -13,6 +13,7 @@ export async function transferMessage(o, previous, revision) {
     o.expires,
     previous ?? '',
     revision ?? 0,
+    ...(o.bolt12 === undefined ? [] : ['bolt12', o.bolt12]),
   ])
   return new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(data)))
 }
@@ -40,7 +41,17 @@ export async function transfer(req, env, { slot, readRoutes, arkKey, checkProvid
     )
       return response(400)
     const { arkAddress, onchainAddress, lnurl } = o
-    const row = readRoutes({ name, domain: host, arkAddress, onchainAddress, lnurl }, host)
+    const row = readRoutes(
+      {
+        name,
+        domain: host,
+        arkAddress,
+        onchainAddress,
+        lnurl,
+        ...(o.bolt12 !== undefined ? { bolt12: o.bolt12 } : {}),
+      },
+      host,
+    )
     if (!row) return response(400)
     arkKey(arkAddress)
     const handle = slot(env, name, host)
@@ -51,7 +62,8 @@ export async function transfer(req, env, { slot, readRoutes, arkKey, checkProvid
       !(prior.publicRegistration || prior.domain === 'satspath.com') ||
       prior.domain !== host ||
       prior.name !== name ||
-      prior.arkAddress === arkAddress
+      (prior.arkAddress === arkAddress &&
+        (prior.onchainAddress !== onchainAddress || prior.lnurl !== lnurl || prior.bolt12 === row.bolt12))
     )
       return response(409)
     const message = await transferMessage(o)
@@ -86,7 +98,9 @@ export async function beginTransfer(storage, next, revision, expires) {
       Date.now() >= expires
     )
       return false
-    await tx.put('transfer', { ...old, ...next, revision: revision + 1 })
+    const updated = { ...old, ...next, revision: revision + 1 }
+    if (!next.bolt12) delete updated.bolt12
+    await tx.put('transfer', updated)
     await tx.setAlarm(Date.now() + 1000)
     return true
   })
