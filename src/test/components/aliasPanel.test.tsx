@@ -296,25 +296,20 @@ describe('AliasPanel', () => {
     expect(screen.getByTestId('alias-claim-domain')).toHaveTextContent('daemon.satspath.com')
   })
 
-  it('requires explicit confirmation to use a tester credential and never includes it in the alias body', async () => {
+  it('registers a public daemon alias with all reviewed routes and no access code', async () => {
     const domain = 'daemon.satspath.com'
     setLocation('https:', domain)
     saveWalletToStorage({ pubkey: IDENTITY_PUBKEY, network: 'bitcoin', nextRollover: 0 })
-    const challenge = () => new Response('{}', { status: 401, headers: { 'x-satspath-auth': 'tester' } })
-    const fetchMock = vi
-      .fn<typeof fetch>()
-      .mockResolvedValueOnce(challenge())
-      .mockResolvedValueOnce(challenge())
-      .mockResolvedValueOnce(
-        jsonResponse({
-          status: 'registered',
-          alias: 'alice@' + domain,
-          onchainAddress: PILOT_BTC,
-          lnurl: pilotLnurl,
-          arkAddress: PILOT_ARK,
-          published: true,
-        }),
-      )
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      jsonResponse({
+        status: 'registered',
+        alias: 'alice@' + domain,
+        onchainAddress: PILOT_BTC,
+        lnurl: pilotLnurl,
+        arkAddress: PILOT_ARK,
+        published: true,
+      }),
+    )
     vi.stubGlobal('fetch', fetchMock)
     renderPanel()
     fireEvent.click(screen.getByTestId('alias-open-claim'))
@@ -331,28 +326,13 @@ describe('AliasPanel', () => {
     expect(screen.getByTestId('alias-reviewed-ln')).toHaveTextContent(pilotLnurl)
     expect(screen.getByTestId('alias-reviewed-btc')).toHaveTextContent(PILOT_BTC)
     fireEvent.click(submit)
-    const password = await screen.findByLabelText('Tester access code')
-    expect(password).toHaveAttribute('type', 'password')
-    expect(new Headers(fetchMock.mock.calls[0][1]?.headers).has('authorization')).toBe(false)
-    const access = Array.from(crypto.getRandomValues(new Uint8Array(24)), (v) => v.toString(16).padStart(2, '0')).join(
-      '',
-    )
-    fireEvent.change(password, { target: { value: access } })
-    fireEvent.click(submit)
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
-    await waitFor(() => expect(submit).not.toBeDisabled())
-    expect(screen.getByLabelText('Tester access code')).toHaveValue('')
-    const file = new File([access + '\n'], 'daemon-wallet-tester')
-    Object.defineProperty(file, 'text', { value: async () => access + '\n' })
-    const picker = screen.getByLabelText('Or select daemon-wallet-tester')
-    fireEvent.change(picker, { target: { files: [file] } })
-    expect(fetchMock).toHaveBeenCalledTimes(2)
-    fireEvent.click(submit)
+    expect(screen.queryByLabelText('Tester access code')).toBeNull()
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
     expect(await screen.findByTestId('alias-claim-registered')).toHaveTextContent('alice@' + domain)
-    for (const [url, init] of fetchMock.mock.calls.slice(1)) {
-      expect(url).toBe('/api/aliases/claim')
+    for (const [url, init] of fetchMock.mock.calls) {
+      expect(url).toBe('/api/aliases/register')
       expect(init?.redirect).toBe('error')
-      expect(new Headers(init?.headers).get('authorization') === 'Basic ' + btoa('tester:' + access)).toBe(true)
+      expect(new Headers(init?.headers).has('authorization')).toBe(false)
       expect(JSON.parse(String(init?.body))).toEqual({
         name: 'alice',
         domain,
@@ -361,7 +341,6 @@ describe('AliasPanel', () => {
         arkAddress: PILOT_ARK,
       })
     }
-    expect(JSON.stringify(localStorage).includes(access)).toBe(false)
   })
 
   it('does not collect a tester credential on other sites even if a server sends a tester challenge', async () => {

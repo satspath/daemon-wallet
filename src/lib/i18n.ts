@@ -93,11 +93,6 @@ export const translations = {
       copyReceiveAlias: 'Copy SatsPath alias',
       receiveAliasPending:
         'Verifying your SatsPath alias. DNS updates can take a while. This screen retries automatically.',
-      testerCode: 'Tester access code',
-      testerFile: 'Or select daemon-wallet-tester',
-      testerHint:
-        'The pilot requires a tester code to register {alias}. Never enter your wallet password or recovery phrase.',
-      testerInvalid: 'Enter your tester code or select the original access file.',
       claimDomainLabel: 'Provider site',
       claimEditAction: 'Edit name',
       claimNameHint: '1–63 lowercase letters, numbers, or internal hyphens.',
@@ -1331,11 +1326,6 @@ export const translations = {
       copyReceiveAlias: 'Copiar alias de SatsPath',
       receiveAliasPending:
         'Verificando tu alias de SatsPath. El DNS puede tardar en actualizarse. Esta pantalla reintenta automáticamente.',
-      testerCode: 'Código de acceso del piloto',
-      testerFile: 'O elegí el archivo daemon-wallet-tester',
-      testerHint:
-        'Para registrar {alias} necesitás el código del piloto. Nunca ingreses tu contraseña de la wallet ni la frase de recuperación.',
-      testerInvalid: 'Ingresá el código del piloto o seleccioná el archivo de acceso original.',
       claimDomainLabel: 'Sitio del proveedor',
       claimEditAction: 'Editar nombre',
       claimNameHint: '1–63 letras minúsculas, números o guiones internos.',
@@ -2584,11 +2574,6 @@ export const translations = {
       copyReceiveAlias: 'Copiar alias SatsPath',
       receiveAliasPending:
         'Verificando seu alias SatsPath. O DNS pode demorar para atualizar. Esta tela tenta novamente automaticamente.',
-      testerCode: 'Código de acesso do piloto',
-      testerFile: 'Ou escolha o arquivo daemon-wallet-tester',
-      testerHint:
-        'Para registrar {alias}, use o código do piloto. Nunca informe a senha da carteira ou a frase de recuperação.',
-      testerInvalid: 'Digite seu código do piloto ou selecione o arquivo de acesso original.',
       claimDomainLabel: 'Site do provedor',
       claimEditAction: 'Editar nome',
       claimNameHint: '1–63 letras minúsculas, números ou hífens internos.',

@@ -230,7 +230,7 @@ const runAliasClaim = async (
   ) {
     return { ok: false, code: 'unauthorized' }
   }
-  if (arkAddress !== undefined && (!isTesterHost || !isPilotAddress(arkAddress) || (!testerCode && !founder))) {
+  if (arkAddress !== undefined && (!isTesterHost || !isPilotAddress(arkAddress))) {
     return { ok: false, code: 'bad_request' }
   }
   if (onchainAddress !== undefined && (!arkAddress || !isPilotBitcoinAddress(onchainAddress)))
@@ -239,7 +239,8 @@ const runAliasClaim = async (
   if (testerCode !== undefined && (!isTesterHost || !isValidTesterCode(testerCode))) {
     return { ok: false, code: 'unauthorized' }
   }
-  if (isTesterHost && (testerCode || founder) && (!arkAddress || !onchainAddress || !lnurl))
+  const publicClaim = isTesterHost && !founder && !testerCode && arkAddress !== undefined
+  if (isTesterHost && (testerCode || founder || publicClaim) && (!arkAddress || !onchainAddress || !lnurl))
     return { ok: false, code: 'bad_request' }
   if (signal?.aborted) return { ok: false, code: 'aborted' }
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return { ok: false, code: 'offline' }
@@ -292,7 +293,7 @@ const runAliasClaim = async (
       headers.Authorization = `Basic ${btoa(`tester:${testerCode}`)}`
     }
     const requestPromise = Promise.resolve(
-      requestFn(founder ? '/api/aliases/founders' : ALIAS_CLAIM_ENDPOINT, {
+      requestFn(founder ? '/api/aliases/founders' : publicClaim ? '/api/aliases/register' : ALIAS_CLAIM_ENDPOINT, {
         method: 'POST',
         mode: 'same-origin',
         credentials: 'same-origin',

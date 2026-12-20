@@ -15,14 +15,10 @@ import {
   isPilotAddress,
   isPilotBitcoinAddress,
   isPilotLnurl,
-  isValidTesterCode,
   readLocalPublicKeys,
-  readTesterCodeFile,
   resolveClaimHost,
   saveLocalPublicKeys,
   submitAliasClaim,
-  TESTER_FILE_MAX_BYTES,
-  TESTER_FILE_NAME,
   translateAliasClaimError,
   translateLocalPublicKeyError,
   validateCompressedPubkey,
@@ -93,7 +89,6 @@ export default function AliasPanel() {
   const [claimError, setClaimError] = useState('')
   const [registeredAlias, setRegisteredAlias] = useState<string | null>(null)
   const [reviewed, setReviewed] = useState<{ arkAddress: string; onchainAddress: string; lnurl: string }>()
-  const [testerAuthRequired, setTesterAuthRequired] = useState(false)
 
   const claimInFlightRef = useRef(false)
   const claimRequestIdRef = useRef(0)
@@ -103,8 +98,7 @@ export default function AliasPanel() {
   const keysTabRef = useRef<HTMLButtonElement | null>(null)
   const claimNameInputRef = useRef<HTMLInputElement | null>(null)
   const claimConfirmRef = useRef<HTMLDivElement | null>(null)
-  const testerCodeInputRef = useRef<HTMLInputElement | null>(null)
-  const testerFileInputRef = useRef<HTMLInputElement | null>(null)
+  const founderCodeInputRef = useRef<HTMLInputElement | null>(null)
   const pendingInputFocusRef = useRef(false)
   const prevClaimStepRef = useRef<ClaimStep>('input')
   const walletResetRef = useRef(false)
@@ -197,9 +191,8 @@ export default function AliasPanel() {
   const currentLnurl = useRef(stableLnurl)
   currentLnurl.current = stableLnurl
 
-  const clearTesterInputs = () => {
-    if (testerCodeInputRef.current) testerCodeInputRef.current.value = ''
-    if (testerFileInputRef.current) testerFileInputRef.current.value = ''
+  const clearFounderCode = () => {
+    if (founderCodeInputRef.current) founderCodeInputRef.current.value = ''
   }
 
   const cancelInFlightClaim = () => {
@@ -213,8 +206,7 @@ export default function AliasPanel() {
   const resetClaimFlow = () => {
     setReviewed(undefined)
     cancelInFlightClaim()
-    clearTesterInputs()
-    setTesterAuthRequired(false)
+    clearFounderCode()
     setClaimStep('input')
     setClaimError('')
     setRegisteredAlias(null)
@@ -352,11 +344,10 @@ export default function AliasPanel() {
     }
   }, [claimStep, isOpen, activeTab, registeredAlias])
 
-  // Focus tester code input when an exact daemon host requests tester auth.
   useEffect(() => {
-    if (!isOpen || activeTab !== 'claim' || claimStep !== 'confirm' || !isTesterAuthHost || !testerAuthRequired) return
-    testerCodeInputRef.current?.focus({ preventScroll: true })
-  }, [isOpen, activeTab, claimStep, isTesterAuthHost, testerAuthRequired])
+    if (!isOpen || activeTab !== 'claim' || claimStep !== 'confirm' || !isTesterAuthHost || !founder) return
+    founderCodeInputRef.current?.focus({ preventScroll: true })
+  }, [isOpen, activeTab, claimStep, isTesterAuthHost, founder])
 
   // Cleanup active timers and claim abort controller on unmount.
   useEffect(() => {
@@ -365,7 +356,7 @@ export default function AliasPanel() {
       claimInFlightRef.current = false
       claimAbortRef.current?.abort()
       claimAbortRef.current = null
-      clearTesterInputs()
+      clearFounderCode()
       if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current)
     }
   }, [])
@@ -380,8 +371,7 @@ export default function AliasPanel() {
 
   const handleClose = () => {
     cancelInFlightClaim()
-    clearTesterInputs()
-    setTesterAuthRequired(false)
+    clearFounderCode()
     setIsOpen(false)
   }
 
@@ -405,24 +395,11 @@ export default function AliasPanel() {
 
   const handleClaimNameChange = (value: string) => {
     if (claiming) return
-    clearTesterInputs()
-    setTesterAuthRequired(false)
+    clearFounderCode()
     setClaimName(value)
     setClaimStep('input')
     setClaimError('')
     setRegisteredAlias(null)
-  }
-
-  const handleTesterFileChange = () => {
-    if (testerCodeInputRef.current) testerCodeInputRef.current.value = ''
-    const file = testerFileInputRef.current?.files?.[0]
-    if (!file) return
-    if (file.name !== TESTER_FILE_NAME || file.size === 0 || file.size > TESTER_FILE_MAX_BYTES) {
-      if (testerFileInputRef.current) testerFileInputRef.current.value = ''
-      setClaimError(t('alias.testerInvalid'))
-      return
-    }
-    setClaimError('')
   }
 
   const receiveAddress = async () => {
@@ -464,7 +441,6 @@ export default function AliasPanel() {
         return setClaimError(t(receiverUnavailable ? 'alias.lightningUnavailable' : 'alias.addressUnavailable'))
       setReviewed(address)
     }
-    if (founder) setTesterAuthRequired(true)
     setClaimStep('confirm')
   }
 
@@ -489,30 +465,16 @@ export default function AliasPanel() {
     setClaimError('')
     setRegisteredAlias(null)
 
-    let testerCode: string | undefined
     let founderCode: string | undefined
     if (founder) {
-      founderCode = testerCodeInputRef.current?.value
-      clearTesterInputs()
+      founderCode = founderCodeInputRef.current?.value
+      clearFounderCode()
       if (!isTesterAuthHost || !founderCode || !/^[ -~]{1,96}$/.test(founderCode)) {
         cancelInFlightClaim()
         setClaimError(t('alias.founderInvalid'))
         return
       }
-    } else if (isTesterAuthHost && testerAuthRequired) {
-      const file = testerFileInputRef.current?.files?.[0]
-      const typedCode = testerCodeInputRef.current?.value
-      clearTesterInputs()
-      const code = file ? await readTesterCodeFile(file) : typedCode
-      if (claimRequestIdRef.current !== requestId) return
-      if (!isValidTesterCode(code)) {
-        cancelInFlightClaim()
-        setClaimError(t('alias.testerInvalid'))
-        return
-      }
-      testerCode = code
     }
-
     if (isTesterAuthHost) {
       const address = await receiveAddress()
       if (claimRequestIdRef.current !== requestId) return
@@ -531,31 +493,22 @@ export default function AliasPanel() {
     const result = await submitAliasClaim({
       name: claimName,
       signal: controller.signal,
-      ...(founderCode !== undefined
-        ? { founderCode, ...reviewed, timeoutMs: 70_000 }
-        : testerCode !== undefined
-          ? { testerCode, ...reviewed, timeoutMs: 70_000 }
-          : {}),
+      ...(isTesterAuthHost ? { founderCode, ...reviewed, timeoutMs: 70_000 } : {}),
     })
 
     if (claimRequestIdRef.current !== requestId) return
     claimInFlightRef.current = false
     claimAbortRef.current = null
     setClaiming(false)
-    clearTesterInputs()
+    clearFounderCode()
 
     if (!result.ok) {
       if (result.code === 'aborted') return
-      if (result.code === 'tester_auth_required' && isTesterAuthHost) {
-        setTesterAuthRequired(true)
-        if (testerAuthRequired) setClaimError(t('alias.testerInvalid'))
-        return
-      }
       if (founder && result.code === 'unauthorized') {
         setClaimError(t('alias.founderInvalid'))
         return
       }
-      if ((testerCode || founderCode) && ['timeout', 'unavailable', 'request_failed'].includes(result.code)) {
+      if (isTesterAuthHost && ['timeout', 'unavailable', 'request_failed'].includes(result.code)) {
         setClaimError(t('alias.publicationIncomplete'))
         return
       }
@@ -563,7 +516,6 @@ export default function AliasPanel() {
       return
     }
 
-    setTesterAuthRequired(false)
     setRegisteredAlias(result.alias)
     setClaimStep('input')
   }
@@ -960,7 +912,7 @@ export default function AliasPanel() {
                             <span className='text-xs text-muted-foreground'>{t('alias.noLightning')}</span>
                           )}
                         </>
-                      ) : !isPreviewHost && !testerAuthRequired ? (
+                      ) : !isPreviewHost && !founder ? (
                         <p className='text-xs leading-relaxed text-muted-foreground'>
                           {t('alias.claimConfirmHint', { alias: previewFullAlias })}
                         </p>
@@ -968,7 +920,7 @@ export default function AliasPanel() {
                     </div>
                   ) : null}
 
-                  {isTesterAuthHost && testerAuthRequired && claimStep === 'confirm' ? (
+                  {isTesterAuthHost && founder && claimStep === 'confirm' ? (
                     <div
                       data-testid='alias-tester-auth'
                       className='flex flex-col gap-2 rounded-[12px] border border-border bg-background p-3'
@@ -978,10 +930,10 @@ export default function AliasPanel() {
                           htmlFor='alias-tester-code'
                           className='font-mono text-[10px] tracking-[0.12em] text-muted-foreground uppercase'
                         >
-                          {t(founder ? 'alias.founderCode' : 'alias.testerCode')}
+                          {t('alias.founderCode')}
                         </label>
                         <input
-                          ref={testerCodeInputRef}
+                          ref={founderCodeInputRef}
                           id='alias-tester-code'
                           type='password'
                           autoComplete='off'
@@ -992,34 +944,13 @@ export default function AliasPanel() {
                           aria-describedby='alias-tester-hint'
                           data-testid='alias-tester-code-input'
                           onChange={() => {
-                            if (testerFileInputRef.current) testerFileInputRef.current.value = ''
                             setClaimError('')
                           }}
                           className='w-full min-w-0 rounded-[10px] border border-border bg-card px-3 py-2 font-mono text-base text-foreground placeholder:text-muted-foreground/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] disabled:opacity-60 sm:text-sm'
                         />
                       </div>
-                      {!founder ? (
-                        <div className='flex flex-col gap-1'>
-                          <label
-                            htmlFor='alias-tester-file'
-                            className='font-mono text-[10px] tracking-[0.12em] text-muted-foreground uppercase'
-                          >
-                            {t('alias.testerFile')}
-                          </label>
-                          <input
-                            ref={testerFileInputRef}
-                            id='alias-tester-file'
-                            type='file'
-                            disabled={claiming}
-                            aria-describedby='alias-tester-hint'
-                            data-testid='alias-tester-file-input'
-                            onChange={handleTesterFileChange}
-                            className='w-full min-w-0 rounded-[10px] border border-border bg-card px-2.5 py-2 text-xs text-foreground file:mr-2.5 file:rounded-[6px] file:border file:border-border file:bg-background file:px-2.5 file:py-1 file:font-mono file:text-[10px] file:tracking-[0.08em] file:text-foreground file:uppercase focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] disabled:opacity-60'
-                          />
-                        </div>
-                      ) : null}
                       <p id='alias-tester-hint' className='text-xs leading-snug text-muted-foreground'>
-                        {t(founder ? 'alias.founderHint' : 'alias.testerHint', { alias: previewFullAlias })}
+                        {t('alias.founderHint', { alias: previewFullAlias })}
                       </p>
                     </div>
                   ) : null}
@@ -1082,8 +1013,7 @@ export default function AliasPanel() {
                         testId='alias-edit-claim'
                         onClick={() => {
                           pendingInputFocusRef.current = true
-                          clearTesterInputs()
-                          setTesterAuthRequired(false)
+                          clearFounderCode()
                           setClaimStep('input')
                           setClaimError('')
                         }}

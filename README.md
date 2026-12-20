@@ -2,7 +2,7 @@
 
 Daemon Wallet (`satspath/daemon-wallet`) is a fork of the self-custodial Bitcoin/Arkade Progressive Web App [Arkade Wallet](https://github.com/arkade-os/wallet), extended with SatsPath alias payments in **Send**.
 
-> **Status:** Development fork with a [Bitcoin mainnet pilot](https://daemon.satspath.com). Alias registration requires pilot access or the shared founders code.
+> **Status:** Development fork with a [Bitcoin mainnet pilot](https://daemon.satspath.com). Anyone can claim an available daemon alias. Root aliases require the founders code.
 
 For SatsPath architecture, trust model, and protocol details, see [docs/satspath.md](./docs/satspath.md).
 
@@ -23,9 +23,9 @@ The wallet bundles the pinned [SatsPath SDK](https://github.com/satspath/satspat
 
 Open **SatsPath** on the dashboard to manage an alias or save public keys. The dashboard shows the active wallet’s verified pilot alias. Public keys stay inside the panel.
 
-- **Claim** uses a same-origin JSON request to `POST /api/aliases/claim` with no redirects. The wallet previews local or insecure origins and blocks submission there. Other HTTPS hosts keep the original name-only registration contract.
-- **Mainnet pilot** at [daemon.satspath.com](https://daemon.satspath.com) links the Arkade and on-chain Bitcoin addresses in Receive. Both pilot domains require an active Lightning receiver alongside Arkade and Bitcoin. If needed, enable Lightning with Arkade in the claim sheet before reviewing all three routes. Review the public association before confirming. Use the pilot tester code or the original `daemon-wallet-tester` access file. Never enter a wallet password or recovery phrase. The wallet clears the credential inputs, rechecks the destinations and requires an exact publication receipt. The claim moves no funds.
-- **Founders · @satspath.com** opens the root-domain claim on the mainnet pilot. Review the full name and destinations, then enter the shared founders code in the password field. This uses a separate same-origin endpoint and does not consume a daemon tester slot. Anyone who knows the code can register an available name.
+- **Claim** uses a same-origin JSON request to `POST /api/aliases/register` on the hosted wallet with no redirects. The wallet previews local or insecure origins and blocks submission there. Other HTTPS hosts keep the original name-only registration contract.
+- **Mainnet pilot** at [daemon.satspath.com](https://daemon.satspath.com) links the Arkade and on-chain Bitcoin addresses in Receive. Both pilot domains require an active Lightning receiver alongside Arkade and Bitcoin. If needed, enable Lightning with Arkade in the claim sheet before reviewing all three routes. Review the public association before confirming. Public registration requires no access code. Never enter a wallet password or recovery phrase. The wallet rechecks the destinations and requires an exact publication receipt. The claim moves no funds.
+- **Founders · @satspath.com** opens the root-domain claim on the mainnet pilot. Review the full name and destinations, then enter the shared founders code in the password field. This uses a separate same-origin endpoint. Anyone who knows the code can register an available name.
 - **Nostr publication** is automatic after confirmation on either pilot domain. The service holds a distinct profile signing key per alias, publishes public metadata and a signed SatsPath profile, and renews it while the wallet is closed. Relays can retain copies. Use **Public keys → Verify via Nostr** to check the result.
 - **Receive** shows a copyable alias after both DNSSEC proofs verify the active Arkade address. A matching Lightning callback lets people pay the same `@daemon.satspath.com` or `@satspath.com` address from a Lightning Address wallet. Arkade issues the invoice. The public directory lists aliases and SHA-256 hashes of Arkade destinations. Anyone with a candidate address can compare its hash.
 - **Activity** saves the alias locally for new SatsPath transfers alongside the actual destination. For outgoing payments without a saved name, recent activity, history and receipts show all currently verified aliases of the stored Arkade destination. These labels do not establish which alias the sender used.

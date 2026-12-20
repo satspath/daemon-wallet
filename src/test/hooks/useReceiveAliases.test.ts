@@ -261,3 +261,20 @@ it('shows confirmed history names even if another DNS lookup stalls', async () =
   unmount()
   stalled.resolve(proof())
 })
+
+it('checks further directory pages without sending a wallet-specific query', async () => {
+  const cursor = 'a@daemon.satspath.com'
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ routes: [{ alias: cursor, digest: 'other' }], after: cursor }))
+      .mockResolvedValueOnce(Response.json({ routes: [{ alias, digest }] })),
+  )
+  const { result } = renderHook(() => useReceiveAliases(address, 'bitcoin'))
+  await waitFor(() => expect(result.current.aliases).toEqual([alias]))
+  expect(fetch).toHaveBeenLastCalledWith(
+    '/api/aliases/published?after=a%40daemon.satspath.com',
+    expect.objectContaining({ credentials: 'omit' }),
+  )
+})

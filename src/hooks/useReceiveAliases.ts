@@ -10,23 +10,6 @@ type VerifiedAlias = Match & { expiresAtMs: number }
 // Match the public directory on-device. Never send a wallet identifier or
 // receive address to discover an alias, and never trust a directory as proof.
 async function candidates(addresses: string[], signal: AbortSignal): Promise<Match[]> {
-  const response = await fetch('/api/aliases/published', {
-    credentials: 'omit',
-    redirect: 'error',
-    cache: 'no-store',
-    mode: 'same-origin',
-    signal,
-  })
-  if (!response.ok || response.redirected) throw new Error('Alias directory unavailable')
-  const payload: unknown = await response.json()
-  if (
-    !payload ||
-    typeof payload !== 'object' ||
-    !('routes' in payload) ||
-    !Array.isArray(payload.routes) ||
-    payload.routes.length > 512
-  )
-    return []
   const byDigest = new Map(
     await Promise.all(
       addresses.map(async (address) => {
@@ -37,13 +20,43 @@ async function candidates(addresses: string[], signal: AbortSignal): Promise<Mat
   )
   const seen = new Set<string>()
   const matches: Match[] = []
-  for (const row of payload.routes) {
-    if (!row || typeof row.alias !== 'string' || seen.has(row.alias)) return []
-    if (!hostedAliasDomain(row.alias)) return []
-    seen.add(row.alias)
-    const address = byDigest.get(row.digest)
-    if (address) matches.push({ alias: row.alias, address })
-  }
+  let after = ''
+  do {
+    const response = await fetch('/api/aliases/published' + (after ? '?after=' + encodeURIComponent(after) : ''), {
+      credentials: 'omit',
+      redirect: 'error',
+      cache: 'no-store',
+      mode: 'same-origin',
+      signal,
+    })
+    if (!response.ok || response.redirected) throw new Error('Alias directory unavailable')
+    const payload: unknown = await response.json()
+    if (
+      !payload ||
+      typeof payload !== 'object' ||
+      !('routes' in payload) ||
+      !Array.isArray(payload.routes) ||
+      payload.routes.length > 512
+    )
+      return []
+    for (const row of payload.routes) {
+      if (!row || typeof row.alias !== 'string' || seen.has(row.alias)) return []
+      if (!hostedAliasDomain(row.alias)) return []
+      seen.add(row.alias)
+      const address = byDigest.get(row.digest)
+      if (address) matches.push({ alias: row.alias, address })
+    }
+    const cursor: unknown = 'after' in payload ? payload.after : undefined
+    if (cursor === undefined) break
+    if (
+      typeof cursor !== 'string' ||
+      hostedAliasDomain(cursor) !== 'daemon.satspath.com' ||
+      cursor <= after ||
+      cursor !== payload.routes.at(-1)?.alias
+    )
+      return []
+    after = cursor
+  } while (!signal.aborted)
   return matches
 }
 
