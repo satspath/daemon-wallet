@@ -95,7 +95,7 @@
                },
 --- a/identity.test.mjs
 +++ b/identity.test.mjs
-@@ -400 +400,31 @@
+@@ -400 +400,36 @@
  })
 +
 +test('external address binds registration, signed profile and unmodified payment metadata', async t=>{
@@ -124,6 +124,11 @@
 + assert.equal(JSON.parse(event.content).profile.methods.find(m=>m.type==='Lightning').lightning_address,lightningAddress)
 + const lookup=async()=> (await worker.fetch(new Request(origin+'/.well-known/lnurlp/external'),env)).json()
 + assert.deepEqual(await lookup(),pay)
++ pay.commentAllowed=100
++ assert.deepEqual(await lookup(),pay)
++ pay.payerData={email:{mandatory:true}}
++ assert.equal((await lookup()).status,'ERROR')
++ delete pay.payerData
 + callback='https://invalid.example/test'
 + assert.equal((await lookup()).status,'ERROR')
 +})

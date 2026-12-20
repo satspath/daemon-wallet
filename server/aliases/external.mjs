@@ -10,6 +10,7 @@ export async function externalPayment(address, request, fetchImpl) {
   if (
     tag !== 'payRequest' ||
     pay.status === 'ERROR' ||
+    Object.values(pay.payerData ?? {}).some((field) => field?.mandatory) ||
     typeof callback !== 'string' ||
     !Number.isSafeInteger(minSendable) ||
     !Number.isSafeInteger(maxSendable) ||
@@ -37,5 +38,16 @@ export async function externalPayment(address, request, fetchImpl) {
     fields.some(([k, v]) => k === 'text/identifier' && v.toLowerCase() !== address)
   )
     throw Error('provider_metadata')
-  return { callback, metadata, minSendable, maxSendable, tag }
+  const commentAllowed = pay.commentAllowed
+  return {
+    callback,
+    metadata,
+    minSendable,
+    maxSendable,
+    tag,
+    ...(Number.isSafeInteger(commentAllowed) && commentAllowed > 0 ? { commentAllowed } : {}),
+    ...(pay.allowsNostr === true && typeof pay.nostrPubkey === 'string' && /^[0-9a-f]{64}$/.test(pay.nostrPubkey)
+      ? { allowsNostr: true, nostrPubkey: pay.nostrPubkey }
+      : {}),
+  }
 }
