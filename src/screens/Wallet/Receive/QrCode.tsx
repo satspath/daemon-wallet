@@ -1,3 +1,4 @@
+import { satspathQrPrefix } from '../../../lib/satspathQr'
 import { useContext, useEffect, useRef, useState } from 'react'
 import EnableLightning from '../../../components/EnableLightning'
 import Button from '../../../components/Button'
@@ -73,7 +74,7 @@ import { decodeCashInput } from '../../../lib/arkadeCash'
 import Scanner from '../../../components/Scanner'
 import { CashContext } from '../../../providers/cash'
 import ButtonsOnBottom from '@/components/ButtonsOnBottom'
-import { Check, ChevronDown, Copy, ScanLine, Share, X, Zap } from 'lucide-react'
+import { Check, ChevronDown, Copy, QrCode as QrIcon, ScanLine, Share, X, Zap } from 'lucide-react'
 import '../../sections.css'
 
 const railLogo = (rail: LnurlTokenRail, ring: string) => (
@@ -190,6 +191,7 @@ export default function ReceiveQRCode() {
     const timer = setTimeout(() => setCopied(''), 1500)
     return () => clearTimeout(timer)
   }, [copied])
+  const [qrAlias, setQrAlias] = useState<string>()
   const [formatsOpen, setFormatsOpen] = useState(false)
   const [assetsOpen, setAssetsOpen] = useState(false)
   // Zero-balance account assets are not in the wallet prefetch. Ask once so they can join the picker.
@@ -991,6 +993,17 @@ export default function ReceiveQRCode() {
                 </button>
               </div>
             ) : null}
+            {showingQr && !generating && receiveAliases.length > 0 ? (
+              <button
+                type='button'
+                data-testid='receive-satspath-qr'
+                onClick={() => setQrAlias(isLightningAlias ? unifiedAddress : receiveAliases[0])}
+                className='flex min-h-12 w-full max-w-85 items-center justify-center gap-2 rounded-xl border border-border bg-card px-3 text-sm font-semibold'
+              >
+                <QrIcon size={20} aria-hidden />
+                {t('satspath.qrTitle')}
+              </button>
+            ) : null}
             {showingQr && !generating && (shown === 'ark' || shown === 'full' || shown === 'lnaddress')
               ? receiveAliases
                   .filter(
@@ -1074,6 +1087,32 @@ export default function ReceiveQRCode() {
         </FlexRow>
       </ButtonsOnBottom>
 
+      {qrAlias && showingQr && !generating && receiveAliases.includes(qrAlias) ? (
+        <SheetModal isOpen ariaLabel={t('satspath.qrTitle')} onClose={() => setQrAlias(undefined)}>
+          <div className='sp-sheet text-center' data-vaul-no-drag>
+            <h2 className='sp-sheet-title'>{t('satspath.qrTitle')}</h2>
+            <div className='mx-auto w-full max-w-72' data-testid='satspath-qr-image'>
+              <QrCode plain key={qrAlias} value={satspathQrPrefix + qrAlias} />
+            </div>
+            <div className='flex flex-col gap-2'>
+              {receiveAliases.map((name) => (
+                <button
+                  key={name}
+                  type='button'
+                  aria-pressed={qrAlias === name}
+                  onClick={() => setQrAlias(name)}
+                  className='flex min-h-11 items-center justify-center gap-1 rounded-xl border border-border px-2 font-mono text-sm break-all aria-pressed:bg-foreground aria-pressed:text-background'
+                >
+                  {qrAlias === name ? <Check size={16} className='shrink-0' aria-hidden /> : null}
+                  {name}
+                </button>
+              ))}
+            </div>
+            <p className='text-sm text-muted-foreground'>{t('satspath.qrHint')}</p>
+            <Button label={t('common.close')} onClick={() => setQrAlias(undefined)} secondary />
+          </div>
+        </SheetModal>
+      ) : null}
       {/* Amount bottom sheet */}
       <SheetModal isOpen={showAmountSheet} onClose={closeAmountEntry}>
         <div className='sp-sheet'>

@@ -143,3 +143,9 @@ For an external address, the hosted Lightning address returns the provider’s L
 Only reusable mainnet offers without an amount, quantity limit or expiry are accepted for the alias. The ordinary Send and Receive screens do not handle external offers.
 
 For the managed edge worker apply server/aliases/bolt12.patch after worker.patch, then external-lightning.patch and public-lightning.patch. Copy server/aliases/transfer.mjs and server/aliases/external.mjs and run `node scripts/build-offer-validator.mjs PATH_TO_EDGE` from the repository root. Run `node --test *.test.mjs` in the staged edge directory before deployment. Both environments use the same offer validator.
+
+### In-person alias QR
+
+In Receive, open SatsPath QR and choose a currently verified alias. The amountless QR contains only `satspath:user@domain`. It is intended for Daemon scanners. It expires from view when the alias loses verification. The existing Lightning address QR remains separate.
+
+Scanning from Home or Send opens the SatsPath comparison sheet with a fresh amount field. A scan alone never requests an invoice. After entering sats and requesting comparison, the sender verifies destinations and compares available fee quotes using the existing route selector. Review the rail, fee and total before signing. Missing or unverified quotes cannot win. QR parameters and embedded amounts are rejected.

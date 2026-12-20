@@ -1,3 +1,4 @@
+import { parseSatspathQr, satspathQrPrefix } from '../../../lib/satspathQr'
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, ChevronUp, ShieldCheck } from 'lucide-react'
 import { BrantaEnvironment, BrantaService, VerifyStatus, type Payment, type VerifyResult } from '@branta-ops/branta'
@@ -266,6 +267,7 @@ export default function SendForm() {
   const [contactName, setContactName] = useState('')
   const [valueSats, setValueSats] = useState(sendInfo.satspath ? sendInfo.satoshis : undefined)
   const [sendAll, setSendAll] = useState(false)
+  const [scannedAlias, setScannedAlias] = useState<string>()
   const [showSatspath, setShowSatspath] = useState(false)
   const [satspathNowSec, setSatspathNowSec] = useState(() => Math.floor(Date.now() / 1000))
   const [recipientPending, setRecipientPending] = useState(false)
@@ -519,6 +521,21 @@ export default function SendForm() {
         finishParse()
         return
       }
+      if (recipient.trim().toLowerCase().startsWith(satspathQrPrefix)) {
+        const alias = parseSatspathQr(recipient)
+        if (!alias || !isNormalBtcSend) {
+          setRecipientError(t('send.invalidRecipient'))
+          setReadyToParse(false)
+          finishParse()
+          return
+        }
+        handleClearSatspath()
+        setRawScanData('')
+        setKeys(false)
+        setScannedAlias(alias)
+        setShowSatspath(true)
+        return
+      }
       const lowerCaseData = recipient.toLowerCase().replace(/^lightning:/, '')
       if (isURLWithLightningQueryString(recipient)) {
         const url = new URL(recipient)
@@ -700,7 +717,7 @@ export default function SendForm() {
   // verify the current recipient with branta (the SDK only looks up destinations it can encrypt)
   useEffect(() => {
     const typed = recipient.trim()
-    if (satspath || (!rawScanData && !typed)) {
+    if (satspath || typed.toLowerCase().startsWith(satspathQrPrefix) || (!rawScanData && !typed)) {
       setBrantaPayment(null)
       setBrantaVerifyUrl(undefined)
       setBrantaLoading(false)
@@ -1691,6 +1708,7 @@ export default function SendForm() {
                     onClick={() => {
                       setKeys(false)
                       setScan(false)
+                      setScannedAlias(undefined)
                       setShowSatspath(true)
                     }}
                   >
@@ -1953,7 +1971,8 @@ export default function SendForm() {
           onchainAllowed={satspathContext.onchainAllowed}
           offchainAllowed={satspathContext.offchainAllowed}
           operatorSigner={satspathContext.operatorSigner}
-          initialAmountSats={sendInfo.satoshis}
+          initialAlias={scannedAlias}
+          initialAmountSats={scannedAlias ? undefined : sendInfo.satoshis}
           wallet={svcWallet}
           getRouter={() => sendRouter({ outputFee: calcOnchainOutputFee, intentFee, satspathExact: true })}
           availableBalance={availableBalance}

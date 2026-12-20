@@ -6,6 +6,7 @@ import { useReducedMotion } from '../hooks/useReducedMotion'
 
 interface QrCodeProps {
   value: string
+  plain?: boolean
   /** Replaces the SatsPath mark in the centre; drawn over the white clearing, which stays unencoded either way. */
   logo?: ReactNode
 }
@@ -79,7 +80,7 @@ function renderFinderPattern(
   return elements
 }
 
-export default function QrCode({ value, logo }: QrCodeProps) {
+export default function QrCode({ value, logo, plain }: QrCodeProps) {
   const hasLogo = Boolean(logo)
   const prefersReduced = useReducedMotion()
   const prevMatrixRef = useRef<boolean[][] | null>(null)
@@ -88,6 +89,19 @@ export default function QrCode({ value, logo }: QrCodeProps) {
   const svgContent = useMemo(() => {
     if (!value) return null
 
+    // Small alias codes must round-trip through our scanner without logo damage.
+    if (plain) {
+      const rows = encodeQR(value, 'raw', { ecc: 'quartile', border: 4 })
+      const d = rows.map((row, y) => row.map((bit, x) => (bit ? 'M' + x + ' ' + y + 'h1v1h-1z' : '')).join('')).join('')
+      return {
+        svg: (
+          <svg viewBox={`0 0 ${rows.length} ${rows.length}`} width='100%' className='block' shapeRendering='crispEdges'>
+            <rect width='100%' height='100%' fill='white' />
+            <path d={d} fill='black' />
+          </svg>
+        ),
+      }
+    }
     const matrix = encodeQR(value, 'raw', { ecc: 'medium', border: 0 })
     const size = matrix.length
     const moduleSize = 10
@@ -198,7 +212,9 @@ export default function QrCode({ value, logo }: QrCodeProps) {
         </svg>
       ),
     }
-  }, [value, prefersReduced, hasLogo])
+  }, [value, prefersReduced, hasLogo, plain])
+
+  if (plain) return svgContent?.svg ?? null
 
   return (
     <FlexCol centered>

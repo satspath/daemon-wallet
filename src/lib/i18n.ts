@@ -720,6 +720,9 @@ export const translations = {
     },
     satspath: {
       action: 'Pay with SatsPath',
+      qrTitle: 'SatsPath QR',
+      qrHint:
+        'Scan with Daemon. Enter the amount on the sending wallet to compare verified routes and see the lowest available fee before signing.',
       aliasLabel: 'Payment alias',
       amountLabel: 'Amount (sats)',
       autoLightningNotice: 'Comparing may request a Lightning invoice from the recipient. You only pay when you sign.',
@@ -1994,6 +1997,9 @@ export const translations = {
     },
     satspath: {
       action: 'Pagar con SatsPath',
+      qrTitle: 'QR de SatsPath',
+      qrHint:
+        'Escaneá con Daemon. Ingresá el monto en la wallet que paga para comparar las rutas verificadas y ver la comisión más baja disponible antes de firmar.',
       aliasLabel: 'Alias de pago',
       amountLabel: 'Monto (sats)',
       autoLightningNotice:
@@ -3279,6 +3285,9 @@ export const translations = {
     },
     satspath: {
       action: 'Pagar com SatsPath',
+      qrTitle: 'QR do SatsPath',
+      qrHint:
+        'Escaneie com a Daemon. Digite o valor na carteira que paga para comparar as rotas verificadas e ver a menor taxa disponível antes de assinar.',
       aliasLabel: 'Apelido de pagamento',
       amountLabel: 'Valor (sats)',
       autoLightningNotice:

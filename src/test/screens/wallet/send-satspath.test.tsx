@@ -109,7 +109,10 @@ vi.mock('../../../components/LoadingLogo', async () => {
 
 vi.mock('../../../components/Scanner', () => ({
   default: ({ onData }: { onData: (value: string) => void }) => (
-    <button onClick={() => onData(REGTEST_ADDR)}>Scan same address</button>
+    <>
+      <button onClick={() => onData(REGTEST_ADDR)}>Scan same address</button>
+      <button onClick={() => onData('satspath:alex@satspath.com')}>Scan alias QR</button>
+    </>
   ),
 }))
 
@@ -620,6 +623,32 @@ describe('SendForm SatsPath integration', () => {
     collaborativeExitMock.mockClear()
     consoleErrorMock.mockClear()
     consoleLogMock.mockClear()
+  })
+
+  it.each([true, false])('opens the comparison sheet from an alias QR (in-form scanner: %s)', async (scan) => {
+    const { getSendInfo, options } = renderStatefulSendForm({
+      initialSendInfo: scan
+        ? { address: REGTEST_ADDR, recipient: REGTEST_ADDR, satoshis: 21000, satspath: validVerification(), scan: true }
+        : { ...emptySendInfo, recipient: 'satspath:alex@satspath.com' },
+    })
+    if (scan) fireEvent.click(screen.getByRole('button', { name: 'Scan alias QR' }))
+    await waitFor(() => expect(screen.getByTestId('satspath-alias')).toHaveValue('alex@satspath.com'))
+    expect(screen.getByTestId('satspath-amount')).toHaveValue('')
+    expect(getSendInfo().address).toBeUndefined()
+    expect(getSendInfo().satspath).toBeUndefined()
+    expect(getSendInfo().satoshis).toBe(0)
+    expect(brantaVerifyMock).not.toHaveBeenCalled()
+    expect(prepareMock).not.toHaveBeenCalled()
+    expect(options).not.toHaveBeenCalled()
+  })
+
+  it('rejects alias QR payment instructions instead of using embedded amounts', async () => {
+    renderStatefulSendForm({
+      initialSendInfo: { ...emptySendInfo, recipient: 'satspath:alex@satspath.com?amount=999' },
+    })
+    expect(screen.queryByTestId('satspath-alias')).toBeNull()
+    expect(brantaVerifyMock).not.toHaveBeenCalled()
+    expect(prepareMock).not.toHaveBeenCalled()
   })
 
   it('hides SatsPath for asset sends and app payment intents', () => {

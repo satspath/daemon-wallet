@@ -414,15 +414,13 @@ describe('Receive screen, rail composition', () => {
 
   it('copies the exact SatsPath name from the Lightning field or the separate alias row after copying Arkade', async () => {
     const alias = 'alice@satspath.com'
-    const names = vi
-      .spyOn(aliasHooks, 'useReceiveAliases')
-      .mockReturnValue({
-        aliases: [alias, 'other@daemon.satspath.com'],
-        pending: false,
-        checkingDirectory: false,
-        pendingNames: [],
-        retry: vi.fn(),
-      })
+    const names = vi.spyOn(aliasHooks, 'useReceiveAliases').mockReturnValue({
+      aliases: [alias, 'other@daemon.satspath.com'],
+      pending: false,
+      checkingDirectory: false,
+      pendingNames: [],
+      retry: vi.fn(),
+    })
     const verified = vi
       .spyOn(lightningHooks, 'useAliasLightningAddress')
       .mockReturnValue({ address: alias, checking: false, verified: [alias] })
@@ -444,6 +442,11 @@ describe('Receive screen, rail composition', () => {
       await act(async () => fireEvent.click(within(row).getByText(alias)))
       expect(copyToClipboard).toHaveBeenCalledTimes(1)
       expect(copyToClipboard).toHaveBeenCalledWith(alias)
+      fireEvent.click(screen.getByTestId('receive-satspath-qr'))
+      const sheet = within(screen.getByTestId('satspath-qr-image').closest('[data-testid="sheet-modal"]') as HTMLElement)
+      expect(qrValues.at(-1)).toBe('satspath:' + alias)
+      fireEvent.click(sheet.getByRole('button', { name: 'other@daemon.satspath.com' }))
+      expect(qrValues.at(-1)).toBe('satspath:other@daemon.satspath.com')
     } finally {
       names.mockRestore()
       verified.mockRestore()

@@ -35,6 +35,7 @@ interface SatspathSheetProps {
   onchainAllowed: boolean
   offchainAllowed?: boolean
   operatorSigner?: string
+  initialAlias?: string
   initialAmountSats?: number
   wallet: IWallet
   getRouter: () => Promise<PaymentRouter>
@@ -65,6 +66,7 @@ export default function SatspathSheet({
   onchainAllowed,
   offchainAllowed = false,
   operatorSigner,
+  initialAlias,
   initialAmountSats,
   wallet,
   getRouter,
@@ -154,7 +156,7 @@ export default function SatspathSheet({
 
   useEffect(() => {
     if (isOpen && !wasOpenRef.current) {
-      setAlias('')
+      setAlias(initialAlias ?? '')
       setAmountText(
         initialAmountSats &&
           Number.isSafeInteger(initialAmountSats) &&
@@ -173,7 +175,7 @@ export default function SatspathSheet({
     contextRef.current = context
     walletRef.current = wallet
     wasOpenRef.current = isOpen
-  }, [isOpen, initialAmountSats, context, wallet])
+  }, [isOpen, initialAlias, initialAmountSats, context, wallet])
 
   // Cancel any pending async update on unmount while staying safe under React StrictMode remounts.
   useEffect(() => {
