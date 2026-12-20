@@ -1,0 +1,28 @@
+--- a/publish.mjs
++++ b/publish.mjs
+@@ -1,2 +1,3 @@
++import {useAuthority,publishHosted} from './authoritative.mjs'
+ export {listRecords,request,isExact}
+ const DEFAULT_HOST = "daemon.satspath.com";
+@@ -133,12 +134,13 @@
+   host = DEFAULT_HOST,
+ ) {
++  const own=useAuthority(env ?? {});
+   const token = env?.DNS_TOKEN,
+     zone = env?.DNS_ZONE_ID;
+   if (
+     ![DEFAULT_HOST, "satspath.com"].includes(host) ||
+-    typeof token !== "string" ||
++    (!own && (typeof token !== "string" ||
+     !TOKEN_RE.test(token) ||
+     typeof zone !== "string" ||
+-    !ZONE_RE.test(zone) ||
++    !ZONE_RE.test(zone))) ||
+     typeof name !== "string" ||
+     name === "chello" ||
+@@ -149,4 +151,5 @@
+   )
+     throw fail();
++  if(own)return publishHosted(env,name,host,arkAddress,btc,checkOnly,mustExist);
+   const fqdn = name + ".user._bitcoin-payment." + (btc ? "btc." : "") + host,
+     raw = btc ? `bitcoin:${arkAddress}` : `bitcoin:?ark=${arkAddress}`,

@@ -1,5 +1,7 @@
+import { useAuthority, replaceHosted } from './authoritative.mjs'
 // Cloudflare DNS batch commits both TXT edits together. Propagation may still lag.
 export async function replaceDns(env, old, next, { listRecords, request, isExact }, send = fetch) {
+  if (useAuthority(env)) return replaceHosted(env, old, next)
   const url = 'https://api.cloudflare.com/client/v4/zones/' + env.DNS_ZONE_ID + '/dns_records'
   const changes = []
   for (const btc of [false, true]) {
