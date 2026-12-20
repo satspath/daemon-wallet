@@ -1,4 +1,4 @@
-import { parseSatspathQr, satspathQrPrefix } from '../../../lib/satspathQr'
+import { parseSatspathQr, satspathQrPrefix, type SatspathQr } from '../../../lib/satspathQr'
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, ChevronUp, ShieldCheck } from 'lucide-react'
 import { BrantaEnvironment, BrantaService, VerifyStatus, type Payment, type VerifyResult } from '@branta-ops/branta'
@@ -267,7 +267,7 @@ export default function SendForm() {
   const [contactName, setContactName] = useState('')
   const [valueSats, setValueSats] = useState(sendInfo.satspath ? sendInfo.satoshis : undefined)
   const [sendAll, setSendAll] = useState(false)
-  const [scannedAlias, setScannedAlias] = useState<string>()
+  const [scannedQr, setScannedQr] = useState<SatspathQr>()
   const [showSatspath, setShowSatspath] = useState(false)
   const [satspathNowSec, setSatspathNowSec] = useState(() => Math.floor(Date.now() / 1000))
   const [recipientPending, setRecipientPending] = useState(false)
@@ -522,8 +522,8 @@ export default function SendForm() {
         return
       }
       if (recipient.trim().toLowerCase().startsWith(satspathQrPrefix)) {
-        const alias = parseSatspathQr(recipient)
-        if (!alias || !isNormalBtcSend) {
+        const qr = parseSatspathQr(recipient)
+        if (!qr || !isNormalBtcSend) {
           setRecipientError(t('send.invalidRecipient'))
           setReadyToParse(false)
           finishParse()
@@ -532,7 +532,7 @@ export default function SendForm() {
         handleClearSatspath()
         setRawScanData('')
         setKeys(false)
-        setScannedAlias(alias)
+        setScannedQr(qr)
         setShowSatspath(true)
         return
       }
@@ -1708,7 +1708,7 @@ export default function SendForm() {
                     onClick={() => {
                       setKeys(false)
                       setScan(false)
-                      setScannedAlias(undefined)
+                      setScannedQr(undefined)
                       setShowSatspath(true)
                     }}
                   >
@@ -1971,8 +1971,9 @@ export default function SendForm() {
           onchainAllowed={satspathContext.onchainAllowed}
           offchainAllowed={satspathContext.offchainAllowed}
           operatorSigner={satspathContext.operatorSigner}
-          initialAlias={scannedAlias}
-          initialAmountSats={scannedAlias ? undefined : sendInfo.satoshis}
+          initialAlias={scannedQr?.alias}
+          autoReady={Boolean(receivingAddresses)}
+          initialAmountSats={scannedQr ? scannedQr.sats : sendInfo.satoshis}
           wallet={svcWallet}
           getRouter={() => sendRouter({ outputFee: calcOnchainOutputFee, intentFee, satspathExact: true })}
           availableBalance={availableBalance}

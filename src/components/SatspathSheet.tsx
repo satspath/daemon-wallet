@@ -37,6 +37,7 @@ interface SatspathSheetProps {
   operatorSigner?: string
   initialAlias?: string
   initialAmountSats?: number
+  autoReady?: boolean
   wallet: IWallet
   getRouter: () => Promise<PaymentRouter>
   availableBalance: number
@@ -68,6 +69,7 @@ export default function SatspathSheet({
   operatorSigner,
   initialAlias,
   initialAmountSats,
+  autoReady = true,
   wallet,
   getRouter,
   availableBalance,
@@ -90,6 +92,7 @@ export default function SatspathSheet({
   }, [selected])
 
   const requestIdRef = useRef(0)
+  const autoPending = useRef(false)
   const wasOpenRef = useRef(false)
   const mountedRef = useRef(true)
   const getRouterRef = useRef(getRouter)
@@ -156,6 +159,7 @@ export default function SatspathSheet({
 
   useEffect(() => {
     if (isOpen && !wasOpenRef.current) {
+      autoPending.current = Boolean(initialAlias && initialAmountSats)
       setAlias(initialAlias ?? '')
       setAmountText(
         initialAmountSats &&
@@ -196,6 +200,7 @@ export default function SatspathSheet({
   }, [isOpen, selected, t])
 
   const clearReviewAndInvalidate = () => {
+    autoPending.current = false
     invalidateInFlight()
     setSelected(null)
     setError('')
@@ -270,7 +275,8 @@ export default function SatspathSheet({
     }
   }
 
-  const handleFindRoute = async () => {
+  const findRoute = async (automatic: boolean) => {
+    autoPending.current = false
     if (unavailable || loading || !alias.trim() || !amountText.trim()) return
 
     const requestId = requestIdRef.current + 1
@@ -306,7 +312,7 @@ export default function SatspathSheet({
         operatorSigner,
         onchainAllowed,
         offchainAllowed,
-        requestInvoice: snapshot.requestInvoice,
+        requestInvoice: !automatic && snapshot.requestInvoice,
         availableBalance,
         ownArkAddress,
         wallet: snapshot.wallet,
@@ -339,6 +345,24 @@ export default function SatspathSheet({
     }
     setSelected(checked.selected)
   }
+
+  const handleFindRoute = () => void findRoute(false)
+
+  // Wait until opening the sheet has committed both fields. Scanning never
+  // grants permission to request an invoice, apply a quote or sign.
+  useEffect(() => {
+    if (
+      !isOpen ||
+      !autoPending.current ||
+      !autoReady ||
+      unavailable ||
+      loading ||
+      alias !== initialAlias ||
+      amountText !== String(initialAmountSats)
+    )
+      return
+    void findRoute(true)
+  })
 
   const handleUseSelected = () => {
     if (!selected || !mountedRef.current || !isOpen) return
@@ -542,7 +566,11 @@ export default function SatspathSheet({
                 testId='satspath-use-verified'
               />
               <Button
-                label={t('satspath.recompareAction')}
+                label={
+                  initialAlias && initialAmountSats && lightningEligible
+                    ? t('satspath.findRouteWithInvoice')
+                    : t('satspath.recompareAction')
+                }
                 secondary
                 onClick={handleFindRoute}
                 disabled={findDisabled}

@@ -1,4 +1,4 @@
-import { satspathQrPrefix } from '../../../lib/satspathQr'
+import { qrSats, satspathQrPrefix } from '../../../lib/satspathQr'
 import { useContext, useEffect, useRef, useState } from 'react'
 import EnableLightning from '../../../components/EnableLightning'
 import Button from '../../../components/Button'
@@ -191,6 +191,8 @@ export default function ReceiveQRCode() {
     const timer = setTimeout(() => setCopied(''), 1500)
     return () => clearTimeout(timer)
   }, [copied])
+  const [qrAmount, setQrAmount] = useState('')
+  const aliasSats = qrAmount === '' ? undefined : qrSats(qrAmount)
   const [qrAlias, setQrAlias] = useState<string>()
   const [formatsOpen, setFormatsOpen] = useState(false)
   const [assetsOpen, setAssetsOpen] = useState(false)
@@ -997,7 +999,10 @@ export default function ReceiveQRCode() {
               <button
                 type='button'
                 data-testid='receive-satspath-qr'
-                onClick={() => setQrAlias(isLightningAlias ? unifiedAddress : receiveAliases[0])}
+                onClick={() => {
+                  setQrAmount('')
+                  setQrAlias(isLightningAlias ? unifiedAddress : receiveAliases[0])
+                }}
                 className='flex min-h-12 w-full max-w-85 items-center justify-center gap-2 rounded-xl border border-border bg-card px-3 text-sm font-semibold'
               >
                 <QrIcon size={20} aria-hidden />
@@ -1091,9 +1096,30 @@ export default function ReceiveQRCode() {
         <SheetModal isOpen ariaLabel={t('satspath.qrTitle')} onClose={() => setQrAlias(undefined)}>
           <div className='sp-sheet text-center' data-vaul-no-drag>
             <h2 className='sp-sheet-title'>{t('satspath.qrTitle')}</h2>
-            <div className='mx-auto w-full max-w-72' data-testid='satspath-qr-image'>
-              <QrCode plain key={qrAlias} value={satspathQrPrefix + qrAlias} />
-            </div>
+            <label className='mx-auto w-full max-w-72 text-sm font-medium'>
+              {t('satspath.qrAmount')}
+              <input
+                data-testid='satspath-qr-amount'
+                className='mt-1 min-h-11 w-full rounded-xl border border-border bg-background px-3 text-center font-mono text-base'
+                type='text'
+                inputMode='numeric'
+                autoComplete='off'
+                value={qrAmount}
+                aria-invalid={aliasSats === null}
+                onChange={(e) => setQrAmount(e.target.value)}
+              />
+            </label>
+            {aliasSats === null ? (
+              <p role='alert'>{t('satspath.qrInvalid')}</p>
+            ) : (
+              <div className='mx-auto w-full max-w-72' data-testid='satspath-qr-image'>
+                <QrCode
+                  plain
+                  key={qrAlias}
+                  value={satspathQrPrefix + qrAlias + (aliasSats ? '?sats=' + aliasSats : '')}
+                />
+              </div>
+            )}
             <div className='flex flex-col gap-2'>
               {receiveAliases.map((name) => (
                 <button

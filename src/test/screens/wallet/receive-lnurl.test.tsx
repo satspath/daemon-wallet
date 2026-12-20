@@ -428,7 +428,7 @@ describe('Receive screen, rail composition', () => {
       serve({ modes: ['self'], addresses: [namedAddress('alice')] })
       renderReceive()
       const field = await screen.findByTestId('receive-lightning-address')
-      expect(field).toHaveTextContent('Lightning address · SatsPath')
+      expect(field).toHaveTextContent('SatsPath alias')
       expect(screen.queryByText('other@daemon.satspath.com')).not.toBeInTheDocument()
       await act(async () => fireEvent.click(field))
       expect(copyToClipboard).toHaveBeenLastCalledWith(alias)
@@ -443,9 +443,18 @@ describe('Receive screen, rail composition', () => {
       expect(copyToClipboard).toHaveBeenCalledTimes(1)
       expect(copyToClipboard).toHaveBeenCalledWith(alias)
       fireEvent.click(screen.getByTestId('receive-satspath-qr'))
-      const sheet = within(screen.getByTestId('satspath-qr-image').closest('[data-testid="sheet-modal"]') as HTMLElement)
+      const sheet = within(
+        screen.getByTestId('satspath-qr-image').closest('[data-testid="sheet-modal"]') as HTMLElement,
+      )
       expect(qrValues.at(-1)).toBe('satspath:' + alias)
       fireEvent.click(sheet.getByRole('button', { name: 'other@daemon.satspath.com' }))
+      expect(qrValues.at(-1)).toBe('satspath:other@daemon.satspath.com')
+      const amount = screen.getByTestId('satspath-qr-amount')
+      fireEvent.change(amount, { target: { value: '1200' } })
+      expect(qrValues.at(-1)).toBe('satspath:other@daemon.satspath.com?sats=1200')
+      fireEvent.change(amount, { target: { value: '0' } })
+      expect(screen.queryByTestId('satspath-qr-image')).toBeNull()
+      fireEvent.change(amount, { target: { value: '' } })
       expect(qrValues.at(-1)).toBe('satspath:other@daemon.satspath.com')
     } finally {
       names.mockRestore()

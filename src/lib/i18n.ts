@@ -96,7 +96,7 @@ export const translations = {
       noLightning: 'An alias requires Arkade, Bitcoin and Lightning. Enable Lightning to continue.',
       checkingLightning: 'Checking Lightning address…',
       copyAlias: 'Copy alias',
-      lightningAlias: 'Lightning address · SatsPath',
+      lightningAlias: 'SatsPath alias',
       lightningUnverified: 'Could not verify this alias for Lightning. Check the receiver in Advanced.',
       nostrCheck: 'Verify via Nostr',
       nostrNotice:
@@ -721,8 +721,9 @@ export const translations = {
     satspath: {
       action: 'Pay with SatsPath',
       qrTitle: 'SatsPath QR',
-      qrHint:
-        'Scan with Daemon. Enter the amount on the sending wallet to compare verified routes and see the lowest available fee before signing.',
+      qrAmount: 'Amount in sats (optional)',
+      qrInvalid: 'Enter a positive whole number of sats.',
+      qrHint: 'With an amount, Daemon compares routes automatically. Review the fee before signing.',
       aliasLabel: 'Payment alias',
       amountLabel: 'Amount (sats)',
       autoLightningNotice: 'Comparing may request a Lightning invoice from the recipient. You only pay when you sign.',
@@ -1366,7 +1367,7 @@ export const translations = {
       noLightning: 'El alias requiere Arkade, Bitcoin y Lightning. Activá Lightning para continuar.',
       checkingLightning: 'Verificando la dirección Lightning…',
       copyAlias: 'Copiar alias',
-      lightningAlias: 'Dirección Lightning · SatsPath',
+      lightningAlias: 'Alias de SatsPath',
       lightningUnverified: 'No se pudo verificar este alias para Lightning. Revisá el receptor en Avanzado.',
       nostrCheck: 'Verificar por Nostr',
       nostrNotice:
@@ -1998,8 +1999,9 @@ export const translations = {
     satspath: {
       action: 'Pagar con SatsPath',
       qrTitle: 'QR de SatsPath',
-      qrHint:
-        'Escaneá con Daemon. Ingresá el monto en la wallet que paga para comparar las rutas verificadas y ver la comisión más baja disponible antes de firmar.',
+      qrAmount: 'Monto en sats (opcional)',
+      qrInvalid: 'Ingresá un monto válido en sats enteros mayor que cero.',
+      qrHint: 'Con monto, Daemon compara las rutas al escanear. Revisá la comisión antes de firmar.',
       aliasLabel: 'Alias de pago',
       amountLabel: 'Monto (sats)',
       autoLightningNotice:
@@ -2651,7 +2653,7 @@ export const translations = {
       noLightning: 'O apelido requer Arkade, Bitcoin e Lightning. Ative Lightning para continuar.',
       checkingLightning: 'Verificando o endereço Lightning…',
       copyAlias: 'Copiar apelido',
-      lightningAlias: 'Endereço Lightning · SatsPath',
+      lightningAlias: 'Apelido SatsPath',
       lightningUnverified: 'Não foi possível verificar o apelido para Lightning. Confira o receptor em Avançado.',
       nostrCheck: 'Verificar pelo Nostr',
       nostrNotice:
@@ -3286,8 +3288,9 @@ export const translations = {
     satspath: {
       action: 'Pagar com SatsPath',
       qrTitle: 'QR do SatsPath',
-      qrHint:
-        'Escaneie com a Daemon. Digite o valor na carteira que paga para comparar as rotas verificadas e ver a menor taxa disponível antes de assinar.',
+      qrAmount: 'Valor em sats (opcional)',
+      qrInvalid: 'Digite um valor válido em sats inteiros maior que zero.',
+      qrHint: 'Com valor, a Daemon compara as rotas ao escanear. Confira a taxa antes de assinar.',
       aliasLabel: 'Apelido de pagamento',
       amountLabel: 'Valor (sats)',
       autoLightningNotice:

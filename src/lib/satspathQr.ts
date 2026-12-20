@@ -1,12 +1,21 @@
 import { canonicalizeSatspathAlias } from './satspathHistory'
+import { parseWholeSats } from './satspath'
 
-// A plain address is ambiguous with LNURL. This QR carries only the alias,
-// never a destination, fee, amount or instruction to request an invoice.
 export const satspathQrPrefix = 'satspath:'
-export function parseSatspathQr(input: string): string | null {
+export type SatspathQr = { alias: string; sats?: number }
+
+export function qrSats(text: string): number | null {
+  return /^[1-9][0-9]{0,15}$/.test(text) ? parseWholeSats(text) : null
+}
+
+// No rail, invoice, destination, fees or other instructions may come from a QR.
+export function parseSatspathQr(input: string): SatspathQr | null {
   const text = input.trim()
   if (!text.toLowerCase().startsWith(satspathQrPrefix)) return null
-  const raw = text.slice(satspathQrPrefix.length)
+  const [raw, query, ...rest] = text.slice(satspathQrPrefix.length).split('?')
   const alias = canonicalizeSatspathAlias(raw)
-  return alias && alias === raw.toLowerCase() ? alias : null
+  if (!alias || alias !== raw.toLowerCase() || rest.length) return null
+  if (query === undefined) return { alias }
+  const sats = query.startsWith('sats=') ? qrSats(query.slice(5)) : null
+  return sats ? { alias, sats } : null
 }

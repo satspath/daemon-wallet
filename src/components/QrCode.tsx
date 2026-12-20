@@ -89,9 +89,9 @@ export default function QrCode({ value, logo, plain }: QrCodeProps) {
   const svgContent = useMemo(() => {
     if (!value) return null
 
-    // Small alias codes must round-trip through our scanner without logo damage.
+    // Keep square modules and a four-module margin around branded alias codes.
     if (plain) {
-      const rows = encodeQR(value, 'raw', { ecc: 'quartile', border: 4 })
+      const rows = encodeQR(value, 'raw', { ecc: 'high', border: 4 })
       const d = rows.map((row, y) => row.map((bit, x) => (bit ? 'M' + x + ' ' + y + 'h1v1h-1z' : '')).join('')).join('')
       return {
         svg: (
@@ -214,7 +214,15 @@ export default function QrCode({ value, logo, plain }: QrCodeProps) {
     }
   }, [value, prefersReduced, hasLogo, plain])
 
-  if (plain) return svgContent?.svg ?? null
+  if (plain)
+    return svgContent ? (
+      <div className='relative'>
+        {svgContent.svg}
+        <div className='absolute top-1/2 left-1/2 aspect-square w-[16%] -translate-x-1/2 -translate-y-1/2 rounded-full bg-white p-[1.5%]'>
+          <BrandMark variant='dark' className='h-full w-full' />
+        </div>
+      </div>
+    ) : null
 
   return (
     <FlexCol centered>

@@ -642,14 +642,33 @@ describe('SendForm SatsPath integration', () => {
     expect(options).not.toHaveBeenCalled()
   })
 
-  it('rejects alias QR payment instructions instead of using embedded amounts', async () => {
-    renderStatefulSendForm({
-      initialSendInfo: { ...emptySendInfo, recipient: 'satspath:alex@satspath.com?amount=999' },
+  it('compares a fixed QR once without requesting Lightning or applying a payment', async () => {
+    mockPrepareByRail({ onchain: () => regtestHandoff() })
+    const { getSendInfo, options } = renderStatefulSendForm({
+      outputFee: 500,
+      initialSendInfo: { ...emptySendInfo, recipient: 'satspath:alex@example.com?sats=21000' },
     })
-    expect(screen.queryByTestId('satspath-alias')).toBeNull()
-    expect(brantaVerifyMock).not.toHaveBeenCalled()
-    expect(prepareMock).not.toHaveBeenCalled()
+    expect(await screen.findByTestId('satspath-verified-fee', {}, { timeout: 5000 })).toHaveTextContent('500 sats')
+    expect(screen.getByTestId('satspath-amount')).toHaveValue('21000')
+    expect(options).toHaveBeenCalledTimes(1)
+    expect(prepareMock.mock.calls.some(([req]) => req.rail === 'lightning')).toBe(false)
+    expect(getSendInfo().satspath).toBeUndefined()
+    fillAmount('30000')
+    expect(screen.queryByTestId('satspath-verified-fee')).toBeNull()
+    expect(options).toHaveBeenCalledTimes(1)
   })
+
+  it.each(['amount=999', 'sats=0', 'sats=-1', 'sats=1.2', 'sats=1&sats=2', 'sats=2100000000000001', 'sats=5?rail=ark'])(
+    'rejects unsupported QR instructions %s',
+    async (query) => {
+      renderStatefulSendForm({
+        initialSendInfo: { ...emptySendInfo, recipient: 'satspath:alex@satspath.com?' + query },
+      })
+      expect(screen.queryByTestId('satspath-alias')).toBeNull()
+      expect(brantaVerifyMock).not.toHaveBeenCalled()
+      expect(prepareMock).not.toHaveBeenCalled()
+    },
+  )
 
   it('hides SatsPath for asset sends and app payment intents', () => {
     const assetRender = renderStatefulSendForm({

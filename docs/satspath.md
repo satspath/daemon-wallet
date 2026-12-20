@@ -146,6 +146,6 @@ For the managed edge worker apply server/aliases/bolt12.patch after worker.patch
 
 ### In-person alias QR
 
-In Receive, open SatsPath QR and choose a currently verified alias. The amountless QR contains only `satspath:user@domain`. It is intended for Daemon scanners. It expires from view when the alias loses verification. The existing Lightning address QR remains separate.
+Open SatsPath QR in Receive and choose a verified alias. The QR contains `satspath:user@domain` with an optional whole-satoshi amount such as `?sats=1000`. Invalid amounts hide the QR. Other parameters are rejected. The QR disappears if verification expires.
 
-Scanning from Home or Send opens the SatsPath comparison sheet with a fresh amount field. A scan alone never requests an invoice. After entering sats and requesting comparison, the sender verifies destinations and compares available fee quotes using the existing route selector. Review the rail, fee and total before signing. Missing or unverified quotes cannot win. QR parameters and embedded amounts are rejected.
+Scanning a QR with an amount opens a fee comparison automatically. Without an amount, enter sats and request comparison. Automatic previews never request a Lightning invoice. To include Lightning, explicitly request comparison with an invoice. Review the selected destination, fee, amount and total before signing. Editing the amount or alias invalidates the quote.
