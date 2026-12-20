@@ -32,7 +32,7 @@
 +   }
 +   if(url!=='https://pay.newwallet.org/.well-known/lnurlp/alice') return fakeFetch(url,opts)
     assert.equal(opts.redirect,'manual')
-@@ -435 +442,22 @@
+@@ -435 +442,37 @@
  })
 +
 +test('non-public and mixed DNS answers fail before discovery or callback handoff', async () => {
@@ -54,4 +54,19 @@
 +      assert.equal(discovered,target!=='pay.wallet.org')
 +    }
 +  }
++})
++
++test('Unicode and ASCII forms of the same LNURL identifier match without rewriting metadata', async()=>{
++  const {externalPayment}=await import('./external.mjs')
++  const metadata='[["text/plain","test"],["text/identifier","alice@bücher.de"]]'
++  const request=async (url,part)=>{
++    if(part==='dns'){
++      const params=new URL(url).searchParams
++      const name=params.get('name'),type=params.get('type')==='A'?1:28
++      return {Status:0,Question:[{name,type}],Answer:type===1?[{type,data:'1.1.1.1'}]:[]}
++    }
++    return {tag:'payRequest',minSendable:1,maxSendable:2000,metadata,callback:'https://xn--bcher-kva.de/cb'}
++  }
++  assert.equal((await externalPayment('alice@xn--bcher-kva.de',request)).metadata,metadata)
++  await assert.rejects(externalPayment('other@xn--bcher-kva.de',request),/provider_metadata/)
 +})

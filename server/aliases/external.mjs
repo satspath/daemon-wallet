@@ -71,7 +71,7 @@ export async function externalPayment(address, request, fetchImpl) {
     !Array.isArray(fields) ||
     !fields.every((f) => Array.isArray(f) && f.length === 2 && f.every((v) => typeof v === 'string')) ||
     !fields.some(([k]) => k === 'text/plain') ||
-    fields.some(([k, v]) => k === 'text/identifier' && v.toLowerCase() !== address)
+    fields.some(([k, v]) => k === 'text/identifier' && externalAddress(v) !== address)
   )
     throw Error('provider_metadata')
   const commentAllowed = pay.commentAllowed
