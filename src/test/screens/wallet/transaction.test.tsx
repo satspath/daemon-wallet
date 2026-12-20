@@ -309,7 +309,7 @@ describe('Transaction screen', () => {
     const names = ['alice@satspath.com', 'alice@daemon.satspath.com']
     const lookup = vi
       .spyOn(aliasHooks, 'useReceiveAliases')
-      .mockReturnValue({ aliases: names, pending: false, checkingDirectory: false })
+      .mockReturnValue({ aliases: names, pending: false, checkingDirectory: false, pendingNames: [], retry: vi.fn() })
     try {
       const tx = { ...mockTxInfo, boardingTxid: '', destination: 'ark1legacy', type: 'sent' }
       render(

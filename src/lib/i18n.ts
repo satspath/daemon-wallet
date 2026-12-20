@@ -91,8 +91,7 @@ export const translations = {
       addressUnavailable: 'Could not verify this wallet’s Arkade mainnet address. Check the wallet and review again.',
       publicationIncomplete: 'Publication could not be confirmed. Retry the same alias and address.',
       copyReceiveAlias: 'Copy SatsPath alias',
-      receiveAliasPending:
-        'Verifying your SatsPath alias. DNS updates can take a while. This screen retries automatically.',
+      receiveAliasPending: 'DNSSEC verification pending. Wait for confirmation before sharing.',
       claimDomainLabel: 'Provider site',
       claimEditAction: 'Edit name',
       claimNameHint: '1–63 lowercase letters, numbers, or internal hyphens.',
@@ -1324,8 +1323,7 @@ export const translations = {
       addressUnavailable: 'No se pudo verificar la dirección Arkade de mainnet. Revisá la wallet y volvé a intentarlo.',
       publicationIncomplete: 'No se pudo confirmar la publicación. Reintentá con el mismo alias y dirección.',
       copyReceiveAlias: 'Copiar alias de SatsPath',
-      receiveAliasPending:
-        'Verificando tu alias de SatsPath. El DNS puede tardar en actualizarse. Esta pantalla reintenta automáticamente.',
+      receiveAliasPending: 'Verificación DNSSEC pendiente. Esperá la confirmación antes de compartir.',
       claimDomainLabel: 'Sitio del proveedor',
       claimEditAction: 'Editar nombre',
       claimNameHint: '1–63 letras minúsculas, números o guiones internos.',
@@ -2572,8 +2570,7 @@ export const translations = {
         'Não foi possível verificar o endereço Arkade da rede principal. Confira a carteira e tente novamente.',
       publicationIncomplete: 'Não foi possível confirmar a publicação. Tente novamente com o mesmo alias e endereço.',
       copyReceiveAlias: 'Copiar alias SatsPath',
-      receiveAliasPending:
-        'Verificando seu alias SatsPath. O DNS pode demorar para atualizar. Esta tela tenta novamente automaticamente.',
+      receiveAliasPending: 'Verificação DNSSEC pendente. Aguarde a confirmação antes de compartilhar.',
       claimDomainLabel: 'Site do provedor',
       claimEditAction: 'Editar nome',
       claimNameHint: '1–63 letras minúsculas, números ou hífens internos.',

@@ -416,7 +416,13 @@ describe('Receive screen, rail composition', () => {
     const alias = 'alice@satspath.com'
     const names = vi
       .spyOn(aliasHooks, 'useReceiveAliases')
-      .mockReturnValue({ aliases: [alias, 'other@daemon.satspath.com'], pending: false, checkingDirectory: false })
+      .mockReturnValue({
+        aliases: [alias, 'other@daemon.satspath.com'],
+        pending: false,
+        checkingDirectory: false,
+        pendingNames: [],
+        retry: vi.fn(),
+      })
     const verified = vi
       .spyOn(lightningHooks, 'useAliasLightningAddress')
       .mockReturnValue({ address: alias, checking: false, verified: [alias] })

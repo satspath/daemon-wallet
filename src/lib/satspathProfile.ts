@@ -240,14 +240,13 @@ const parseCommittedBitcoinUri = (
   return profileHash
 }
 
-const parseDnssecCommitment = (
+const parseDnssecRecord = (
   rawDns: unknown,
   canonicalAlias: string,
   user: string,
   domain: string,
-  expectedAmountSats: number,
   afterDnsSec: number,
-): { readonly profileHash: string; readonly dnsExpiresAt: number } | null => {
+): { readonly bitcoinUri: string; readonly dnsExpiresAt: number } | null => {
   if (typeof rawDns !== 'string' || !rawDns || rawDns.length > MAX_DNS_RESOLUTION_BYTES) return null
 
   let resolution: unknown
@@ -274,6 +273,38 @@ const parseDnssecCommitment = (
   if (!Number.isSafeInteger(dnsExpiresAt) || dnsExpiresAt <= afterDnsSec) return null
 
   if (typeof bitcoinUri !== 'string') return null
+  return { bitcoinUri, dnsExpiresAt }
+}
+
+// Display-only lookup. An exact DNSSEC match does not authorize a send.
+export async function resolveDisplayAlias(alias: string, isCurrent: () => boolean) {
+  const [user, domain] = alias.split('@')
+  const sdk = await loadProfileSdk()
+  if (!isCurrent()) return null
+  const resolver = new sdk.Bip353Resolver()
+  try {
+    const raw = await resolver.resolve_alias_async(alias)
+    if (!isCurrent()) return null
+    const record = parseDnssecRecord(raw, alias, user, domain, currentUnixSec())
+    const prefix = 'bitcoin:?ark='
+    if (!record?.bitcoinUri.startsWith(prefix)) return null
+    return { alias, address: record.bitcoinUri.slice(prefix.length), expiresAt: record.dnsExpiresAt }
+  } finally {
+    freeQuietly(resolver)
+  }
+}
+
+const parseDnssecCommitment = (
+  rawDns: unknown,
+  canonicalAlias: string,
+  user: string,
+  domain: string,
+  expectedAmountSats: number,
+  afterDnsSec: number,
+): { readonly profileHash: string; readonly dnsExpiresAt: number } | null => {
+  const record = parseDnssecRecord(rawDns, canonicalAlias, user, domain, afterDnsSec)
+  if (!record) return null
+  const { bitcoinUri, dnsExpiresAt } = record
   const profileHash = parseCommittedBitcoinUri(bitcoinUri, expectedAmountSats, user, domain)
   if (!profileHash) return null
 

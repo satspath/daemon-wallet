@@ -313,6 +313,8 @@ export default function ReceiveQRCode() {
   const {
     aliases: receiveAliases,
     pending: aliasPending,
+    pendingNames,
+    retry: retryAlias,
     checkingDirectory,
   } = useReceiveAliases(
     addressesCurrent &&
@@ -974,9 +976,17 @@ export default function ReceiveQRCode() {
               </>
             )}
             {showingQr && !generating && aliasPending ? (
-              <p role='status' className='max-w-85 px-3 text-center text-xs text-muted-foreground'>
-                {t('alias.receiveAliasPending')}
-              </p>
+              <div role='status' className='max-w-85 px-3 text-center text-xs text-muted-foreground'>
+                {pendingNames?.map((name) => (
+                  <p key={name} className='font-mono break-all'>
+                    {name}
+                  </p>
+                ))}
+                <p>{t('alias.receiveAliasPending')}</p>
+                <button type='button' className='min-h-10 font-medium text-foreground underline' onClick={retryAlias}>
+                  {t('common.tryAgain')}
+                </button>
+              </div>
             ) : null}
             {showingQr && !generating && (shown === 'ark' || shown === 'full' || shown === 'lnaddress')
               ? receiveAliases

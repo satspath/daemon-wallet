@@ -175,7 +175,7 @@ export default function AliasPanel() {
     display.settled === executorSettledCount
       ? display
       : undefined
-  const { aliases, pending } = useReceiveAliases(current?.ark, operatorNetwork)
+  const { aliases, pending, pendingNames, retry } = useReceiveAliases(current?.ark, operatorNetwork)
   const receiver = useLnurlRail({
     enabled: isTesterAuthHost && isOpen && activeTab === 'claim' && optedIn && !!current,
     identity: svcWallet?.identity,
@@ -649,9 +649,23 @@ export default function AliasPanel() {
                   </p>
                 ))
               ) : (
-                <p role='status' className='text-xs leading-snug text-muted-foreground'>
-                  {t(pending ? 'alias.receiveAliasPending' : 'alias.cardDescription')}
-                </p>
+                <div role='status' className='text-xs leading-snug text-muted-foreground'>
+                  {pending ? (
+                    <>
+                      {pendingNames?.map((name) => (
+                        <p key={name} className='font-mono break-all'>
+                          {name}
+                        </p>
+                      ))}
+                      <p>{t('alias.receiveAliasPending')}</p>
+                      <button type='button' className='min-h-10 font-medium text-foreground underline' onClick={retry}>
+                        {t('common.tryAgain')}
+                      </button>
+                    </>
+                  ) : (
+                    t('alias.cardDescription')
+                  )}
+                </div>
               )}
             </div>
           </div>

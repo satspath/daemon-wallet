@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { hex } from '@scure/base'
-import { hostedAliasDomain, isExactTesterAuthOrigin, isPilotAddress, MAINNET_OPERATOR } from '../lib/aliasClaim'
+import { hostedAliasDomain, isExactTesterAuthOrigin, isPilotAddress } from '../lib/aliasClaim'
 import type { Tx } from '../lib/types'
-import { resolveSatspath } from '../lib/satspath'
+import { resolveDisplayAlias } from '../lib/satspathProfile'
 
 type Match = { alias: string; address: string }
 type VerifiedAlias = Match & { expiresAtMs: number }
@@ -61,22 +61,8 @@ async function candidates(addresses: string[], signal: AbortSignal): Promise<Mat
 }
 
 async function verifyAlias(alias: string, address: string, isCurrent: () => boolean): Promise<VerifiedAlias | null> {
-  const result = await resolveSatspath({
-    rail: 'ark',
-    alias,
-    amountSatsText: '1000',
-    walletNetwork: 'bitcoin',
-    operatorUrl: 'https://arkade.computer',
-    operatorPin: MAINNET_OPERATOR,
-    operatorSigner: MAINNET_OPERATOR,
-    offchainAllowed: true,
-    onchainAllowed: false,
-    isCurrent,
-  })
-  if (!isCurrent() || !result.ok) return null
-  const proof = result.verification
-  if (proof.alias !== alias || proof.address !== address || proof.proofSource !== 'dnssec' || !proof.expiresAt)
-    return null
+  const proof = await resolveDisplayAlias(alias, isCurrent)
+  if (!isCurrent() || !proof || proof.alias !== alias || proof.address !== address || !proof.expiresAt) return null
   return { alias, address, expiresAtMs: proof.expiresAt * 1000 }
 }
 
@@ -85,8 +71,14 @@ async function verifyAlias(alias: string, address: string, isCurrent: () => bool
 function useVerifiedAliases(addresses: (string | undefined)[], network: string | undefined, progressive = false) {
   const site = isExactTesterAuthOrigin() || window.location.origin === 'http://127.0.0.1:18983'
   const key = site && network === 'bitcoin' ? [...new Set(addresses)].filter(isPilotAddress).sort().join('\n') : ''
-  const [state, setState] = useState<{ key: string; entries: VerifiedAlias[]; unlisted?: boolean }>()
+  const [state, setState] = useState<{
+    key: string
+    entries: VerifiedAlias[]
+    matched?: string[]
+    unlisted?: boolean
+  }>()
 
+  const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     setState(undefined)
     if (!key) return
@@ -123,8 +115,10 @@ function useVerifiedAliases(addresses: (string | undefined)[], network: string |
           setState({ key, entries: [], unlisted: true })
           return
         }
+        const matched = progressive ? [] : matches.map((m) => m.alias)
         setState((prev) => ({
           key,
+          matched,
           entries:
             prev?.key === key
               ? prev.entries.filter((entry) =>
@@ -137,7 +131,7 @@ function useVerifiedAliases(addresses: (string | undefined)[], network: string |
           const entries = matches
             .flatMap(({ alias }) => results.get(alias) ?? [])
             .filter((entry) => entry.expiresAtMs > Date.now())
-          setState({ key, entries })
+          setState({ key, entries, matched })
           return entries
         }
         await Promise.allSettled(
@@ -171,7 +165,7 @@ function useVerifiedAliases(addresses: (string | undefined)[], network: string |
       document.removeEventListener('visibilitychange', run)
       stop()
     }
-  }, [key, progressive])
+  }, [key, progressive, attempt])
 
   useEffect(() => {
     if (!state?.entries.length || state.key !== key) return
@@ -182,6 +176,7 @@ function useVerifiedAliases(addresses: (string | undefined)[], network: string |
           prev === state
             ? {
                 key,
+                matched: prev.matched,
                 entries: prev.entries.filter((entry) => entry.expiresAtMs > Date.now()),
               }
             : prev,
@@ -205,6 +200,8 @@ function useVerifiedAliases(addresses: (string | undefined)[], network: string |
     aliases,
     pending: !!current && !current.unlisted && aliases.size === 0,
     checkingDirectory: !!key && !current,
+    pendingNames: aliases.size === 0 ? (current?.matched ?? []) : [],
+    retry: () => setAttempt((n) => n + 1),
   }
 }
 
