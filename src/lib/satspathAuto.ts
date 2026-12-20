@@ -158,6 +158,7 @@ const commonResolveFields = (input: SatspathAutoInput) => ({
 const runBounded = async <T>(
   isCurrent: () => boolean,
   work: (isActive: () => boolean) => Promise<T>,
+  budgetMs = PRICING_BUDGET_MS,
 ): Promise<Bounded<T>> => {
   if (!isCurrent()) return { ok: false, timedOut: false }
   let timedOut = false
@@ -171,7 +172,7 @@ const runBounded = async <T>(
       (value) => ({ ok: true as const, value }),
       () => ({ ok: false as const, timedOut: false }),
     )
-  const result = await withinPricingBudget(guarded, PRICING_BUDGET_MS)
+  const result = await withinPricingBudget(guarded, budgetMs)
   if (result === undefined) {
     timedOut = true
     return { ok: false, timedOut: true }
@@ -183,10 +184,15 @@ const resolveBounded = async (
   input: SatspathAutoInput,
   req: SatspathResolveInput,
   loadAdapterOverride?: () => Promise<SatspathAdapterLike>,
+  budgetMs = PRICING_BUDGET_MS,
 ): Promise<ResolveOutcome> => {
   // Let resolveSatspath read fresh completion time rather than pinning a pre-await timestamp.
-  const res = await runBounded(input.isCurrent, (isActive) =>
-    resolveSatspath({ ...req, isCurrent: isActive }, loadAdapterOverride ?? input.loadAdapter),
+  // A cold Ark lookup verifies DNSSEC and then fetches the operator pin.
+  // Keep the shorter pricing deadline for quotes and all other rails.
+  const res = await runBounded(
+    input.isCurrent,
+    (isActive) => resolveSatspath({ ...req, isCurrent: isActive }, loadAdapterOverride ?? input.loadAdapter),
+    budgetMs,
   )
   if (!input.isCurrent()) return { ok: false, code: 'resolution_failed' }
   if (!res.ok) return { ok: false, code: 'resolution_failed', ...(res.timedOut ? { timedOut: true as const } : {}) }
@@ -341,16 +347,24 @@ const resolveArk = async (
     return { ok: false, code: 'invalid_operator_pin' }
   }
   let last: ResolveOutcome = { ok: false, code: 'resolution_failed' }
+  const deadline = performance.now() + 20_000
   for (const operatorPin of pins) {
+    const remaining = deadline - performance.now()
+    if (remaining <= 0) return { ok: false, code: 'resolution_failed', timedOut: true }
     if (!input.isCurrent()) return { ok: false, code: 'resolution_failed' }
-    last = await resolveBounded(input, {
-      rail: 'ark',
-      alias,
-      amountSatsText,
-      operatorPin,
-      operatorSigner: input.operatorSigner,
-      ...commonResolveFields(input),
-    })
+    last = await resolveBounded(
+      input,
+      {
+        rail: 'ark',
+        alias,
+        amountSatsText,
+        operatorPin,
+        operatorSigner: input.operatorSigner,
+        ...commonResolveFields(input),
+      },
+      undefined,
+      remaining,
+    )
     if (last.ok || last.timedOut || !ARK_RETRY_CODES.has(last.code)) return last
   }
   return last

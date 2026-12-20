@@ -146,6 +146,8 @@ For the managed edge worker apply server/aliases/bolt12.patch after worker.patch
 
 ### In-person alias QR
 
+The main SatsPath alias code uses the SatsPath mark and scheme. For Lightning-only wallets, choose Lightning address · QR to scan the verified address without a scheme or amount. On WebKit the wallet fetches public operator information in parallel with DNSSEC, without including the alias or credentials. Ark verification allows up to 20 seconds total across operator key attempts for cold DNSSEC and operator lookups. Pricing still uses the 8-second budget and all expiry checks apply.
+
 Open SatsPath QR in Receive and choose a verified alias. The QR contains `satspath:user@domain` with an optional whole-satoshi amount such as `?sats=1000`. Invalid amounts hide the QR. Other parameters are rejected. The QR disappears if verification expires.
 
 Scanning a QR with an amount opens a fee comparison automatically. Without an amount, enter sats and request comparison. Automatic previews never request a Lightning invoice. To include Lightning, explicitly request comparison with an invoice. Review the selected destination, fee, amount and total before signing. Editing the amount or alias invalidates the quote.

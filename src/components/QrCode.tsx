@@ -219,7 +219,7 @@ export default function QrCode({ value, logo, plain }: QrCodeProps) {
       <div className='relative'>
         {svgContent.svg}
         <div className='absolute top-1/2 left-1/2 aspect-square w-[16%] -translate-x-1/2 -translate-y-1/2 rounded-full bg-white p-[1.5%]'>
-          <BrandMark variant='dark' className='h-full w-full' />
+          {logo ?? <BrandMark variant='dark' className='h-full w-full' />}
         </div>
       </div>
     ) : null

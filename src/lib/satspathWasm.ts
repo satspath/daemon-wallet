@@ -382,10 +382,35 @@ export async function isolatedVerification(
 ): Promise<unknown> {
   const { url, origin } = resolveTrustedWasmUrl(wasmUrl)
   const bytes = await isolatedBytes(url, origin)
+  const needsOperator = operation === 'prepare' && JSON.parse(input).rail === 'ark'
   const worker = new Worker(SATSPATH_COMPILER_WORKER_URL, { name: 'satspath-verifier-v1' })
   const controller = new AbortController()
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
+    const options: RequestInit = {
+      credentials: 'omit',
+      cache: 'no-store',
+      referrerPolicy: 'no-referrer',
+      redirect: 'error',
+      signal: controller.signal,
+      headers: { accept: 'application/dns-message' },
+    }
+    // Overlap the fixed, credential-free operator lookup with DNSSEC on a cold
+    // connection. Only this worker may consume it, after requesting a pin check.
+    const operatorInfo = needsOperator
+      ? fetch('https://arkade.computer/v1/info', { ...options, headers: { accept: 'application/json' } })
+          .then(async (response) => {
+            if (
+              !response.ok ||
+              response.redirected ||
+              response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json'
+            )
+              return null
+            const body = await response.arrayBuffer()
+            return body.byteLength <= 65535 ? body : null
+          })
+          .catch(() => null)
+      : undefined
     return await new Promise((resolve, reject) => {
       const fail = () => reject(new SatsPathWasmError('worker_error', 'Verification unavailable'))
       timer = setTimeout(fail, 25000)
@@ -405,28 +430,9 @@ export async function isolatedVerification(
           return fail()
         let body: ArrayBuffer | null = null
         try {
-          const options: RequestInit = {
-            credentials: 'omit',
-            cache: 'no-store',
-            referrerPolicy: 'no-referrer',
-            redirect: 'error',
-            signal: controller.signal,
-            headers: { accept: 'application/dns-message' },
-          }
           if (data.operator === true) {
-            if (operation !== 'prepare') return fail()
-            const response = await fetch('https://arkade.computer/v1/info', {
-              ...options,
-              headers: { accept: 'application/json' },
-            })
-            if (
-              response.ok &&
-              !response.redirected &&
-              response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() === 'application/json'
-            ) {
-              const bytes = await response.arrayBuffer()
-              if (bytes.byteLength <= 65535) body = bytes
-            }
+            if (!operatorInfo) return fail()
+            body = await operatorInfo
           } else {
             const request = data.google
               ? new Request('https://dns.google/dns-query?dns=' + base64urlnopad.encode(data.packet), options)

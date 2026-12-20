@@ -509,6 +509,18 @@ describe('selectSatspathRoute', () => {
     }
   })
 
+  it('allows a cold Ark operator lookup beyond the quote budget and rejects late results', async () => {
+    for (const delay of [11_000, 21_000]) {
+      const { loadAdapter } = makeAdapterLoader(async () => {
+        await new Promise((resolve) => setTimeout(resolve, delay))
+        return signetArkHandoff(NOW + 300)
+      })
+      const pending = selectSatspathRoute(baseInput({ onchainAllowed: false, requestInvoice: false, loadAdapter }))
+      await vi.advanceTimersByTimeAsync(delay)
+      expect((await pending).ok).toBe(delay < 20_000)
+    }
+  })
+
   it('enforces compressed vs x-only operatorSigner, HTTPS origin, ownArkAddress, and zero-fee Ark quotes', async () => {
     // Compressed signer tries only that exact key.
     const compressedLoader = makeAdapterLoader(async (req) => {
