@@ -16,8 +16,21 @@ export function question(bytes) {
   const name = labels.join('.')
   const type = view.getUint16(i + 1)
   if (view.getUint16(i + 3) !== 1) throw Error()
-  const txt = type === 16 && /^[a-z0-9-]+\.user\._bitcoin-payment\.(daemon\.)?satspath\.com$/.test(name)
-  if (!txt && (![43, 48].includes(type) || !['', 'com', 'satspath.com', 'daemon.satspath.com'].includes(name)))
+  const txt = type === 16 && /^[a-z0-9-]+\.user\._bitcoin-payment\.(btc\.)?(daemon\.)?satspath\.com$/.test(name)
+  if (
+    !txt &&
+    (![43, 48].includes(type) ||
+      ![
+        '',
+        'com',
+        'satspath.com',
+        'daemon.satspath.com',
+        'user._bitcoin-payment.satspath.com',
+        'user._bitcoin-payment.btc.satspath.com',
+        'user._bitcoin-payment.daemon.satspath.com',
+        'user._bitcoin-payment.btc.daemon.satspath.com',
+      ].includes(name))
+  )
     throw Error()
   return new Uint8Array([
     bytes[0],
