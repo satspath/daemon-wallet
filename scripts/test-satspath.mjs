@@ -464,6 +464,32 @@ async function checkAutoMarks(page, size, alt) {
   }
 }
 
+async function checkWelcomeMark(page) {
+  await page.getByTestId('loading-logo').waitFor({ state: 'detached' })
+  await page.evaluate(async () => {
+    await document.fonts.ready
+  })
+  const row = page.locator('.dw-init-brand-row')
+  const image = row.locator('img:visible')
+  const viewports = [{ width: 320, height: 568 }, { width: 390, height: 844 }, page.viewportSize()]
+  for (const { width, height } of viewports) {
+    await page.setViewportSize({ width, height })
+    for (const dark of [true, false]) {
+      await page.evaluate((enabled) => document.documentElement.classList.toggle('palette-dark', enabled), dark)
+      // The welcome plate stays dark in both palettes, so the mark must always be the light artwork.
+      assert.equal(await image.count(), 1, 'Expected a single visible welcome mark')
+      await image.evaluate((img) => img.decode())
+      assert.equal(await image.getAttribute('src'), '/brand/SatsPath-04-Carbon.svg')
+      assert.equal(await image.getAttribute('alt'), '')
+      assert.equal(await row.getByRole('img').count(), 0, 'The welcome mark should be decorative')
+      const box = await image.boundingBox()
+      assert.deepEqual([box?.width, box?.height], [40, 40], 'Unexpected welcome mark size at ' + width)
+      const text = await row.getByText('SatsPath', { exact: true }).boundingBox()
+      assert.ok(text && Math.abs(box.y + box.height / 2 - text.y - text.height / 2) < 1, 'Misaligned welcome mark')
+    }
+  }
+}
+
 async function run() {
   const fixtureRaw = readFileSync(FIXTURE_FILE, 'utf8')
   const fixture = JSON.parse(fixtureRaw)
@@ -986,8 +1012,8 @@ async function run() {
       })
       await appPage.reload({ waitUntil: 'domcontentloaded' })
       await appPage.getByRole('button', { name: 'Create wallet', exact: true, disabled: false }).waitFor({ timeout: 15_000 })
-      await appPage.getByRole('heading', { name: 'Welcome to Daemon Wallet' }).waitFor({ state: 'visible', timeout: 15_000 })
-      await checkAutoMarks(appPage, 32, '')
+      await appPage.getByRole('heading', { name: 'Daemon Wallet', level: 1, exact: true }).waitFor({ state: 'visible', timeout: 15_000 })
+      await checkWelcomeMark(appPage)
       const title = await appPage.title()
       assert.match(title, /Daemon Wallet/i, `Unexpected app title: ${title}`)
       assert.equal(await appPage.getByText('SatsPath', { exact: true }).isVisible(), true, 'Expected SatsPath brand text')
