@@ -1067,7 +1067,7 @@ export default function AliasPanel() {
               data-testid='alias-keys-panel'
               className='flex flex-col gap-3'
             >
-              <NostrAliasCheck />
+              <NostrAliasCheck aliases={aliases} />
               <div className='flex flex-col gap-1 rounded-[10px] border border-border bg-background px-3 py-2'>
                 <p className='text-xs leading-snug text-muted-foreground'>{t('alias.keysPrivacyNotice')}</p>
                 <p className='text-xs font-medium leading-snug text-[var(--brand-red-text)]'>

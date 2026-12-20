@@ -63,7 +63,7 @@ The service publishes a [kind 0 metadata event](https://github.com/nostr-protoco
 
 ## Optional Nostr lookup
 
-In **SatsPath → Public keys**, enter an alias and optionally its trusted 64-character hex Nostr author key. A pinned author skips the domain lookup. Otherwise `resolveNostrAlias` from `@satspath/wasm/wallet` obtains the key from the domain’s [NIP-05](https://github.com/nostr-protocol/nips/blob/master/05.md) mapping. This exposes the queried name to the domain. The wallet queries its configured relays for kind `30078` with `d=satspath-profile:<alias>`. Relays can see that filter.
+In **SatsPath → Public keys → Verify via Nostr**, select one of the wallet’s DNSSEC-verified aliases or enter an alias and optionally its trusted 64-character hex Nostr author key. A pinned author skips the domain lookup. Otherwise `resolveNostrAlias` from `@satspath/wasm/wallet` obtains the key from the domain’s [NIP-05](https://github.com/nostr-protocol/nips/blob/master/05.md) mapping. This exposes the queried name to the domain. The wallet queries its configured relays for kind `30078` with `d=satspath-profile:<alias>`. Relays can see that filter.
 
 The SDK checks the newest matching signed event, detects conflicts, verifies the SatsPath envelope with WASM and checks the alias, author, expiry and revocation. This lookup is read-only and returns `paymentAuthorized: false`. The wallet never adds a trusted author automatically. Nostr discovery cannot replace the DNSSEC commitment, receiver key and invoice checks required by automatic Lightning routing.
 

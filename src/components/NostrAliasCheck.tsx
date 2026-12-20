@@ -5,7 +5,7 @@ import { initSatsPathWasm } from '../lib/satspathWasm'
 import Button from './Button'
 
 /** A user-initiated directory lookup. The result never enters the send or key stores. */
-export default function NostrAliasCheck() {
+export default function NostrAliasCheck({ aliases = [] }: { aliases?: readonly string[] }) {
   const { t } = useTranslation()
   const [input, setInput] = useState('')
   const [author, setAuthor] = useState('')
@@ -62,6 +62,21 @@ export default function NostrAliasCheck() {
       <summary className='cursor-pointer font-semibold'>{t('alias.nostrCheck')}</summary>
       <div className='mt-3 flex flex-col gap-2'>
         <p className='text-muted-foreground'>{t('alias.nostrNotice')}</p>
+        {aliases.map((name) => (
+          <button
+            type='button'
+            key={name}
+            disabled={busy}
+            aria-pressed={input === name}
+            className='min-h-11 rounded-lg border border-border p-2 font-mono break-all aria-pressed:bg-muted'
+            onClick={() => {
+              setInput(name)
+              setResult(undefined)
+            }}
+          >
+            {name}
+          </button>
+        ))}
         <label>
           {t('satspath.aliasLabel')}
           <input
