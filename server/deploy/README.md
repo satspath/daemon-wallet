@@ -1,6 +1,6 @@
 # Daemon Wallet production
 
-A push to `master` or a manual **CI** run on that branch builds the mainnet wallet and runs the tests. The protected `wallet-production` job downloads the tested archive, checks the current GitHub revision, installs it over SSH, and verifies the public commit, bundle digest, CSP and mainnet bridge. A failed public check requests a rollback for that revision. An older run cannot roll back a newer release.
+A push to `master` or a manual **CI** run on that branch builds the mainnet wallet and runs the tests. A scheduled check every 30 minutes also looks for missed releases. It skips the live commit and any commit with a failed CI run. Re-run a failed job after addressing the cause. The protected `wallet-production` job downloads the tested archive, checks the current GitHub revision, installs it over SSH, and verifies the public commit, bundle digest, CSP and mainnet bridge. A failed public check requests a rollback for that revision. An older run cannot roll back a newer release.
 
 The VPS serves the UI through the existing private Caddy origin. Cloudflare still handles API requests, alias storage, DNS and the CSP from the bundled `_headers`. The Worker uses the previous release for missing fingerprinted chunks and its packaged wallet if the origin fails. The workflow never installs server code or changes a daemon database.
 

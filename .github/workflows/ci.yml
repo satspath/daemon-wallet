@@ -2,6 +2,9 @@ name: CI
 
 on:
   workflow_dispatch:
+  # Reconcile a missed push without rebuilding a revision already in production.
+  schedule:
+    - cron: '7,37 * * * *'
   push:
     branches: [ master, next ]
   # No branches filter. pull_request.branches matches the BASE, so any list here
@@ -13,7 +16,34 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  revision:
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+    outputs:
+      skip: ${{ steps.check.outputs.skip }}
+    steps:
+      - name: Check for a missed production run
+        id: check
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          current=$(curl -fsS --retry 2 --max-time 20 https://daemon.satspath.com/release.json | jq -er .commit)
+          if [[ "$current" == "$GITHUB_SHA" ]]; then
+            echo 'skip=true' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Avoid repeated attempts after a failed deployment or build.
+          failures=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&status=failure&per_page=1" --jq .total_count)
+          if (( failures > 0 )); then
+            echo 'skip=true' >> "$GITHUB_OUTPUT"
+          fi
+
   test:
+    needs: revision
+    if: needs.revision.outputs.skip != 'true'
     # Match playwright.yml to avoid Playwright's ffmpeg install failure on Ubuntu 26.04.
     runs-on: ubuntu-24.04
 
