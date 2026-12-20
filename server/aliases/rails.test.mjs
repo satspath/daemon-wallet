@@ -1144,7 +1144,7 @@ test('rails v2 Blink lightningAddress, GET privacy, BOLT12 lock, provider bindin
   assert.equal('lightningAddress' in nativeGet, false)
   assert.equal('lightningAddress' in alice.db.get('routes'), false)
 
-  // BOLT12 alias: GET exposes hasBolt12: true only (never the offer); v2 changes rejected with 409; v1 preserves it
+  // Only an active offer exposes its digest, never the raw offer.
   const b12Get = await (await handleRails(getReq('offer@' + DOMAIN), env, deps)).json()
   assert.deepEqual(b12Get, {
     alias: 'offer@' + DOMAIN,
@@ -1153,6 +1153,7 @@ test('rails v2 Blink lightningAddress, GET privacy, BOLT12 lock, provider bindin
     rails: { ark: true, lightning: true, onchain: true },
     pending: false,
     hasBolt12: true,
+    bolt12Digest: await sha256(BOLT12),
   })
   assert.equal('bolt12' in b12Get, false)
   assert.equal(
@@ -1183,4 +1184,5 @@ test('rails v2 Blink lightningAddress, GET privacy, BOLT12 lock, provider bindin
     hasBolt12: true,
   })
   assert.equal('bolt12' in b12DisabledGet, false)
+  assert.equal('bolt12Digest' in b12DisabledGet, false)
 })

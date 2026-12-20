@@ -22,6 +22,7 @@ export type AliasRailsState = {
   readonly pending: boolean
   readonly lightningAddress?: string
   readonly hasBolt12?: true
+  readonly bolt12Digest?: string
 }
 export type AliasRailsErrorCode =
   | 'not_eligible'
@@ -227,6 +228,11 @@ export async function fetchAliasRails(
       typeof p.pending !== 'boolean' ||
       p.bolt12 !== undefined ||
       (p.hasBolt12 !== undefined && p.hasBolt12 !== true) ||
+      (p.bolt12Digest !== undefined &&
+        (!p.rails.lightning ||
+          p.hasBolt12 !== true ||
+          typeof p.bolt12Digest !== 'string' ||
+          !SHA256_HEX_RE.test(p.bolt12Digest))) ||
       (p.lightningAddress !== undefined &&
         (!p.rails.lightning || p.hasBolt12 === true || !isCanonicalExternalAddress(p.lightningAddress)))
     ) {
@@ -242,6 +248,7 @@ export async function fetchAliasRails(
         pending: p.pending,
         ...(p.lightningAddress !== undefined ? { lightningAddress: p.lightningAddress } : {}),
         ...(p.hasBolt12 === true ? { hasBolt12: true as const } : {}),
+        ...(p.bolt12Digest !== undefined ? { bolt12Digest: p.bolt12Digest } : {}),
       },
     }
   } catch (err) {

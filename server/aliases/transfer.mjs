@@ -157,6 +157,7 @@ export async function handleRails(
           ? { lightningAddress: validated.lightningAddress }
           : {}),
         ...(validated.bolt12 ? { hasBolt12: true } : {}),
+        ...(rails.lightning && validated.bolt12 ? { bolt12Digest: await sha256Hex(validated.bolt12) } : {}),
       })
     } catch {
       // Callers may use normal DNS discovery for unregistered aliases only.

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { bech32 } from '@scure/base'
+import { matchesAliasReceiver } from '../lib/aliasLightning'
 import { hostedAliasDomain, isPilotLnurl } from '../lib/aliasClaim'
 
 type Lookup = { key: string; lnurl: string; verified: string[] }
@@ -38,21 +38,9 @@ export function useAliasLightningAddress(aliases: string[], lnurl: string, provi
         retry = window.setTimeout(check, verified.length === names.length ? 300_000 : 30_000)
       }
       timeout = window.setTimeout(finish, 12000)
-      const { words } = bech32.decode(lnurl as `lnurl1${string}`, 200)
-      const url = new TextDecoder().decode(Uint8Array.from(bech32.fromWords(words)))
       await Promise.allSettled(
         names.map(async (alias) => {
-          const [name, domain] = alias.split('@')
-          const r = await fetch('https://' + domain + '/.well-known/lnurlp/' + name, {
-            signal: controller.signal,
-            credentials: 'omit',
-            redirect: 'error',
-            cache: 'no-store',
-            referrerPolicy: 'no-referrer',
-          })
-          if (!r.ok || r.redirected) return
-          const info = await r.json()
-          if (info?.tag === 'payRequest' && info.callback === url + '/callback') matches.add(alias)
+          if (await matchesAliasReceiver(alias, lnurl, controller.signal)) matches.add(alias)
         }),
       )
       finish()

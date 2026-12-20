@@ -8,6 +8,12 @@ export function qrSats(text: string): number | null {
   return /^[1-9][0-9]{0,15}$/.test(text) ? parseWholeSats(text) : null
 }
 
+// Both the preview and the unified code use the same validated request.
+export function encodeSatspathQr(alias: string, amount = ''): string | undefined {
+  if (canonicalizeSatspathAlias(alias) !== alias || (amount && !qrSats(amount))) return
+  return satspathQrPrefix + alias + (amount ? '?sats=' + amount : '')
+}
+
 // No rail, invoice, destination, fees or other instructions may come from a QR.
 export function parseSatspathQr(input: string): SatspathQr | null {
   const text = input.trim()

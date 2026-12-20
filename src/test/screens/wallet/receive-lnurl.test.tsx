@@ -423,11 +423,14 @@ describe('Receive screen, rail composition', () => {
   })
 
   it('copies the exact SatsPath name from the Lightning field or the separate alias row after copying Arkade', async () => {
+    const walletKey = '02' + 'c'.repeat(64)
+    const firstAuthor = 'a'.repeat(64)
+    const otherAuthor = 'b'.repeat(64)
     const check = vi.spyOn(qrHooks, 'useAliasQr').mockImplementation((name) =>
       name
         ? {
             key: name,
-            author: 'b'.repeat(64),
+            author: name.startsWith('other@') ? otherAuthor : firstAuthor,
             state: {
               alias: name,
               digest: 'a'.repeat(64),
@@ -456,12 +459,14 @@ describe('Receive screen, rail composition', () => {
       .mockReturnValue({ address: alias, checking: false, verified: [alias] })
     try {
       serve({ modes: ['self'], addresses: [namedAddress('alice')] })
-      renderReceive()
+      renderReceive(0, {}, {}, false, { wallet: { ...mockWalletContextValue.wallet, pubkey: walletKey } })
       fireEvent.click(await screen.findByRole('button', { name: 'Verify and show QR' }))
       const field = await screen.findByTestId('receive-lightning-address')
       expect(field).toHaveTextContent('SatsPath alias')
       expect(qrValues.at(-1)).toBe('satspath:' + alias)
       expectSatspathMark(screen.getByTestId('receive-qr'))
+      expect(screen.getByText(firstAuthor)).toBeInTheDocument()
+      expect(screen.getByText(walletKey)).toBeInTheDocument()
       expect(screen.queryByText('Lightning address · QR')).not.toBeInTheDocument()
       expect(screen.queryByText('SatsPath QR')).not.toBeInTheDocument()
       const formats = within(await openFormats())
@@ -495,7 +500,10 @@ describe('Receive screen, rail composition', () => {
       expect(qrValues.at(-1)).toBe('satspath:' + alias)
       fireEvent.click(sheet.getByRole('button', { name: 'other@daemon.satspath.com' }))
       expect(screen.queryByTestId('satspath-qr-image')).toBeNull()
+      expect(sheet.queryByText(firstAuthor)).toBeNull()
       fireEvent.click(sheet.getByRole('button', { name: 'Verify and show QR' }))
+      expect(sheet.getByText(otherAuthor)).toBeInTheDocument()
+      expect(sheet.getByText(walletKey)).toBeInTheDocument()
       expect(qrValues.at(-1)).toBe('satspath:other@daemon.satspath.com')
       const amount = screen.getByTestId('satspath-qr-amount')
       fireEvent.change(amount, { target: { value: '1200' } })
@@ -506,12 +514,24 @@ describe('Receive screen, rail composition', () => {
       expect(qrValues.at(-1)).toBe('satspath:other@daemon.satspath.com')
       fireEvent.click(sheet.getByRole('button', { name: 'Close' }))
       expect(qrValues.at(-1)).toBe(DECODABLE_ARK)
-      fireEvent.click(within(await openFormats()).getByRole('button', { name: 'SatsPath QR' }))
+      fireEvent.click(screen.getByTestId('receive-alias-picker'))
       fireEvent.click(screen.getByRole('button', { name: 'other@daemon.satspath.com' }))
       fireEvent.change(screen.getByTestId('satspath-qr-amount'), { target: { value: '1611' } })
       expect(screen.getByText('receiver@blink.sv')).toBeInTheDocument()
       fireEvent.click(screen.getByRole('button', { name: 'Use as unified QR' }))
       expect(await copiedQr()).toBe('satspath:other@daemon.satspath.com?sats=1611')
+      expect(screen.getByText(otherAuthor)).toBeInTheDocument()
+      expect(screen.queryByText(firstAuthor)).toBeNull()
+      expect(screen.getByText(walletKey)).toBeInTheDocument()
+      expect(screen.getByTestId('receive-amount')).toHaveTextContent('1,611 sats')
+      await copyPart('lnaddress')
+      expect(copyToClipboard).toHaveBeenLastCalledWith('other@daemon.satspath.com')
+      fireEvent.click(screen.getByTestId('receive-alias-picker'))
+      expect(screen.getByTestId('satspath-qr-amount')).toHaveValue('1611')
+      fireEvent.click(within(screen.getByTestId('sheet-modal')).getByRole('button', { name: 'Close' }))
+      await pickMethod('Any wallet')
+      expect(await copiedQr()).toMatch(/^bitcoin:/)
+      expect(screen.queryByText(otherAuthor)).toBeNull()
       fireEvent.click(within(await openFormats()).getByRole('radio', { name: /^SatsPath alias/ }))
       expect(await copiedQr()).toBe('satspath:' + alias)
     } finally {

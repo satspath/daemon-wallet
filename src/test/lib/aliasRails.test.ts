@@ -512,17 +512,28 @@ describe('aliasRails', () => {
       ),
     ).toEqual({ ok: true, state: validExternal })
 
-    const validBolt12 = baseState({ hasBolt12: true })
-    expect(
-      await fetchAliasRails(
-        ALIAS_DAEMON,
-        { network: 'bitcoin' },
-        { location: PILOT_LOCATION, fetchImpl: vi.fn<typeof fetch>(async () => json(validBolt12, 200)) },
-      ),
-    ).toEqual({ ok: true, state: validBolt12 })
+    const bolt12Digest = 'ab'.repeat(32)
+    const disabled = { ark: true, lightning: false, onchain: true }
+    for (const state of [
+      baseState({ hasBolt12: true }), // Older servers omit the digest.
+      baseState({ hasBolt12: true, bolt12Digest }),
+      baseState({ hasBolt12: true, rails: disabled }),
+    ]) {
+      expect(
+        await fetchAliasRails(
+          ALIAS_DAEMON,
+          { network: 'bitcoin' },
+          { location: PILOT_LOCATION, fetchImpl: vi.fn<typeof fetch>(async () => json(state, 200)) },
+        ),
+      ).toEqual({ ok: true, state })
+    }
 
     const invalidPayloads = [
-      baseState({ rails: { ark: true, lightning: false, onchain: true }, lightningAddress: 'alice@blink.sv' }),
+      baseState({ rails: disabled, lightningAddress: 'alice@blink.sv' }),
+      baseState({ rails: disabled, hasBolt12: true, bolt12Digest }),
+      baseState({ bolt12Digest }),
+      baseState({ hasBolt12: true, bolt12Digest: 'invalid' }),
+      { ...baseState(), hasBolt12: true, bolt12Digest: null },
       { ...baseState(), lightningAddress: 'Alice@blink.sv' },
       { ...baseState(), lightningAddress: 'not-an-address' },
       { ...baseState(), hasBolt12: false },

@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { IWallet } from '@arkade-os/sdk'
 import { hex } from '@scure/base'
 import { fetchAliasRails, hasActiveRail, sha256Hex, type AliasRailsState } from '../lib/aliasRails'
+import { matchesAliasReceiver } from '../lib/aliasLightning'
 import { verifyAliasQrProfile } from '../lib/aliasQr'
 import { validateCompressedPubkey } from '../lib/aliasClaim'
 
@@ -17,9 +18,15 @@ export function useAliasQr(
   walletPubkey: string | undefined,
   boardingAddress: string | undefined,
   attempt = 0,
+  lnurl = '',
 ) {
   const [result, setResult] = useState<QrResult>()
-  const key = JSON.stringify([alias, address, network, walletPubkey, boardingAddress, attempt])
+  // Never silently adopt a different Nostr author during this Receive visit.
+  const authors = useRef(new Map<string, string>())
+  useEffect(() => {
+    authors.current.clear()
+  }, [wallet, walletPubkey, network])
+  const key = JSON.stringify([alias, address, network, walletPubkey, boardingAddress, attempt, lnurl])
   useEffect(() => {
     setResult(undefined)
     if (!alias || !address || !wallet || !boardingAddress || network !== 'bitcoin') return
@@ -50,15 +57,31 @@ export function useAliasQr(
           res.state.digest !== (await sha256Hex(address))
         )
           throw new Error()
-        const { author, expiresAt } = await verifyAliasQrProfile(res.state, address, boardingAddress, signal)
-        const [ark, btc] = await Promise.all([wallet.getAddress(), wallet.getBoardingAddress()])
+        const nativeLightning = res.state.rails.lightning && !res.state.lightningAddress
+        const [{ author, expiresAt }, receiverMatches] = await Promise.all([
+          verifyAliasQrProfile(res.state, address, boardingAddress, signal),
+          !nativeLightning || matchesAliasReceiver(alias, lnurl, signal),
+        ])
+        if (signal.aborted) return
+        const previous = authors.current.get(alias)
+        if (!receiverMatches || (previous && previous !== author)) throw new Error()
+        const [ark, btc, currentKey] = await Promise.all([
+          wallet.getAddress(),
+          wallet.getBoardingAddress(),
+          wallet.identity.compressedPublicKey(),
+        ])
         if (signal.aborted) return
         const ttl = expiresAt * 1000 - Date.now()
-        if (ark !== address || btc !== boardingAddress || !(ttl > 0)) throw new Error()
+        if (hex.encode(currentKey) !== pubkey.value || ark !== address || btc !== boardingAddress || !(ttl > 0))
+          throw new Error()
+        authors.current.set(alias, author)
         setResult({ key, wallet, state: res.state, author })
         if (ttl <= 60000) expiry = window.setTimeout(() => setResult({ key, wallet }), ttl)
       } catch {
-        if (!signal.aborted) setResult({ key, wallet })
+        if (!signal.aborted) {
+          controller.abort()
+          setResult({ key, wallet })
+        }
       } finally {
         window.clearTimeout(timeout)
       }
@@ -72,6 +95,6 @@ export function useAliasQr(
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', check)
     }
-  }, [key, alias, address, network, wallet, walletPubkey, boardingAddress])
+  }, [key, alias, address, network, wallet, walletPubkey, boardingAddress, lnurl])
   return result?.key === key && result.wallet === wallet ? result : undefined
 }

@@ -1,6 +1,7 @@
 import { useAliasQr } from '../../../hooks/useAliasQr'
 import BrandMark from '../../../components/BrandMark'
-import { qrSats, satspathQrPrefix } from '../../../lib/satspathQr'
+import AliasQrSheet, { AliasProof } from './AliasQrSheet'
+import { encodeSatspathQr, qrSats } from '../../../lib/satspathQr'
 import { useContext, useEffect, useRef, useState } from 'react'
 import EnableLightning from '../../../components/EnableLightning'
 import Button from '../../../components/Button'
@@ -115,7 +116,7 @@ const AButton = (p: {
     data-testid={p.testId}
     onClick={p.onClick}
     disabled={p.disabled}
-    className='sp-btn-icon sp-btn-icon--muted disabled:opacity-40 [&_svg]:size-4'
+    className='sp-btn-icon sp-btn-icon--muted min-h-11 min-w-11 disabled:opacity-40 [&_svg]:size-4'
   >
     {p.icon}
   </button>
@@ -349,10 +350,21 @@ export default function ReceiveQRCode() {
     checkingDirectory || aliasPending ? '' : lightningAddress,
   )
   const qrNames = [...new Set([...receiveAliases, ...managementCandidates])]
-  const [primary, setPrimary] = useState<{ alias: string; wallet: typeof svcWallet; address: string; amount: string }>()
+  const aliasAvailable = !!qrAlias && qrNames.includes(qrAlias)
+  useEffect(() => {
+    if (!aliasAvailable) setQrAlias(undefined)
+  }, [aliasAvailable, qrAlias])
+  const [primary, setPrimary] = useState<{
+    alias: string
+    wallet: typeof svcWallet
+    pubkey: string
+    address: string
+    amount: string
+  }>()
   const selected =
     primary &&
     primary.wallet === svcWallet &&
+    primary.pubkey === wallet.pubkey &&
     primary.address === ownAddresses?.offchainAddr &&
     !isAssetReceive &&
     !satoshis &&
@@ -378,54 +390,86 @@ export default function ReceiveQRCode() {
     wallet.pubkey,
     ownAddresses?.boardingAddr,
     qrConsent?.attempt,
+    lnurlRail.status === 'ready' ? lnurl : '',
   )
   const published = qrCheck?.state
+  const walletKey = wallet.pubkey
+  const author = qrCheck?.author
   const qrReady =
+    !!walletKey &&
+    !!author &&
+    !!approved &&
     !!published &&
     published.alias === activeAlias &&
-    !!qrCheck?.author &&
     (!published.rails.onchain || utxoTxsAllowed()) &&
     (!published.rails.ark || receiveAliases.includes(published.alias))
+  // Re-check the native address for the automatic unified format, even if
+  // the registry changed while the Lightning address was being looked up.
+  const unifiedReady =
+    !isLightningAlias ||
+    (qrReady && published?.alias === unifiedAddress && published.rails.lightning && !published.lightningAddress)
+  const missingAlias = activeAlias && !qrNames.includes(activeAlias)
   const verifyAction =
-    activeAlias && qrNames.includes(activeAlias) && (!approved || (qrCheck && !qrReady)) ? (
-      <div className='mx-auto flex w-full max-w-72 flex-col gap-2 text-center'>
-        <span className='font-mono text-sm font-semibold wrap-anywhere'>{activeAlias}</span>
-        <p className='text-xs leading-relaxed text-[var(--sp-muted)]'>{t('satspath.qrNotice')}</p>
-        <Button
-          label={t('satspath.qrVerify')}
-          onClick={() =>
-            setQrConsent({
-              wallet: svcWallet,
-              pubkey: wallet.pubkey,
-              aliases: [...new Set([...(consentCurrent ? qrConsent.aliases : []), activeAlias])],
-              attempt: (qrConsent?.attempt ?? 0) + 1,
-            })
-          }
-        />
+    activeAlias && (!qrReady || (!qrAlias && !selected && !unifiedReady)) ? (
+      <div className='mx-auto flex w-full max-w-72 flex-col gap-3 px-2 text-center'>
+        {!qrAlias && <span className='text-lg font-semibold tracking-tight wrap-anywhere'>{activeAlias}</span>}
+        {approved && !qrCheck && !missingAlias ? (
+          <p role='status' className='text-sm'>
+            {t('satspath.qrChecking')}
+          </p>
+        ) : (
+          <>
+            <p role='status' className='text-sm leading-snug text-[var(--sp-muted)]'>
+              {approved || missingAlias ? t('satspath.qrMismatch') : t('satspath.qrNotice')}
+            </p>
+            <Button
+              label={t(approved || missingAlias ? 'common.tryAgain' : 'satspath.qrVerify')}
+              onClick={
+                missingAlias
+                  ? retryAlias
+                  : () =>
+                      setQrConsent({
+                        wallet: svcWallet,
+                        pubkey: wallet.pubkey,
+                        aliases: [...new Set([...(consentCurrent ? qrConsent.aliases : []), activeAlias])],
+                        attempt: (qrConsent?.attempt ?? 0) + 1,
+                      })
+              }
+            />
+          </>
+        )}
       </div>
     ) : null
   const qrRails = published
     ? [
         published.rails.ark && 'Arkade',
         published.rails.lightning && (published.lightningAddress || 'Lightning'),
+        published.rails.lightning && published.hasBolt12 && 'BOLT12',
         published.rails.onchain && 'Bitcoin',
       ]
         .filter(Boolean)
         .join(' · ')
     : ''
+  const proof = qrReady ? (
+    <AliasProof key={published.alias} author={author} walletKey={walletKey} rails={qrRails} />
+  ) : null
+  const preview = qrReady && qrAlias ? encodeSatspathQr(published.alias, qrAmount) : undefined
   const applyAlias = () => {
-    if (!qrReady || !qrAlias || aliasSats === null || !ownAddresses) return
-    setPrimary({ alias: qrAlias, wallet: svcWallet, address: ownAddresses.offchainAddr, amount: qrAmount })
+    if (!preview || !qrAlias || !ownAddresses || !walletKey) return
+    setPrimary({
+      alias: qrAlias,
+      wallet: svcWallet,
+      pubkey: walletKey,
+      address: ownAddresses.offchainAddr,
+      amount: qrAmount,
+    })
     setMethod('full')
     setQrAlias(undefined)
   }
   useEffect(() => {
     setQrAlias(undefined)
     setPrimary(undefined)
-  }, [svcWallet, ownAddresses?.offchainAddr, operatorInfo.network, isAssetReceive, satoshis])
-  const unifiedReady =
-    !isLightningAlias ||
-    (qrReady && published?.alias === unifiedAddress && published.rails.lightning && !published.lightningAddress)
+  }, [svcWallet, wallet.pubkey, ownAddresses?.offchainAddr, operatorInfo.network, isAssetReceive, satoshis])
   const inputs: ReceiveInputs = {
     ark: addressesCurrent ? arkAddress : '',
     btc: addressesCurrent ? btcAddress : '',
@@ -448,30 +492,22 @@ export default function ReceiveQRCode() {
   const shown: ReceiveMethod =
     methods.includes(method) && holdsQr ? method : methods[0] === 'lnaddress' ? 'lnaddress' : 'full'
   // The bare Arkade address would drop assetid= and have the payer send BTC, so the asset QR is always its link.
-  const waitingForAlias = !selected && shown === 'lnaddress' && !unifiedReady
-  const target = selected
-    ? qrReady && activeAlias === selected.alias
-      ? {
-          kind: 'lnaddress' as const,
-          copy: selected.alias,
-          qr: satspathQrPrefix + selected.alias + (selected.amount ? '?sats=' + selected.amount : ''),
-        }
+  const aliasQr = !!selected || (shown === 'lnaddress' && isLightningAlias && !isAssetReceive)
+  const aliasValue =
+    aliasQr && qrReady && (selected ? published.alias === selected.alias : unifiedReady)
+      ? encodeSatspathQr(published.alias, selected?.amount)
+      : undefined
+  const waitingForAlias = aliasQr && !aliasValue
+  const target = aliasQr
+    ? aliasValue
+      ? { kind: 'lnaddress' as const, copy: selected?.alias ?? unifiedAddress, qr: aliasValue }
       : undefined
     : isAssetReceive
       ? bip21Uri
         ? { qr: bip21Uri, copy: bip21Uri, kind: 'bip21' as const }
         : undefined
-      : waitingForAlias
-        ? undefined
-        : receiveTarget(shown, inputs)
-  const aliasQr = !!selected || (shown === 'lnaddress' && target?.kind === 'lnaddress' && isLightningAlias)
-  const qrCodeValue = !addressesCurrent
-    ? ''
-    : selected
-      ? (target?.qr ?? '')
-      : aliasQr
-        ? satspathQrPrefix + unifiedAddress
-        : (target?.qr ?? '')
+      : receiveTarget(shown, inputs)
+  const qrCodeValue = addressesCurrent ? (target?.qr ?? '') : ''
   const canShowLnQr =
     !selected && addressesCurrent && !isAssetReceive && !satoshis && Boolean(unifiedAddress) && unifiedReady
   useEffect(() => {
@@ -646,7 +682,8 @@ export default function ReceiveQRCode() {
 
   const pickFormat = (id: string) => {
     setFormatsOpen(false)
-    if (id !== 'full') setPrimary(undefined)
+    if (id === 'alias') return
+    setPrimary(undefined)
     setMethod(id as ReceiveMethod)
     setTokenId(undefined)
   }
@@ -709,7 +746,7 @@ export default function ReceiveQRCode() {
     generating ||
     quoteExpired ||
     (shown === 'token' && !tokenRails.quote)
-  const copyValue = selected ? qrCodeValue : addressesCurrent ? (target?.copy ?? '') : ''
+  const copyValue = addressesCurrent ? (target?.copy ?? '') : ''
   const copyDisabled = hasError || !addressesCurrent || !copyValue || generating || quoteExpired || noPaymentMethods
 
   // Whether an amount is currently requested. Keyed off assetMeta to match how
@@ -719,11 +756,13 @@ export default function ReceiveQRCode() {
     useFiat && currencyConversionUseful
       ? prettyFiatAmount(toFiat(sats), config.currency, { bitcoinUnit: config.unit })
       : prettyAmount(sats)
-  const amountHeadline = !hasAmount
-    ? ''
-    : assetMeta
-      ? `${atomicToUnits(assetAmount, assetOption.decimals)} ${assetPresentation.ticker}`
-      : prettySats(satoshis)
+  const amountHeadline = selected?.amount
+    ? prettyNumber(Number(selected.amount), 0) + (selected.amount === '1' ? ' sat' : ' sats')
+    : !hasAmount
+      ? ''
+      : assetMeta
+        ? `${atomicToUnits(assetAmount, assetOption.decimals)} ${assetPresentation.ticker}`
+        : prettySats(satoshis)
 
   // Mobile keyboard — bypass sheet on save, go straight to QR
   if (showKeys) {
@@ -745,7 +784,8 @@ export default function ReceiveQRCode() {
     )
   }
 
-  const amountLabel = hasAmount ? t('receive.editAmount') : t('receive.addAmount')
+  const amountLabel =
+    hasAmount || (selected?.amount && !missingAlias) ? t('receive.editAmount') : t('receive.addAmount')
   const unitLabel = assetMeta ? assetPresentation.ticker : 'sats'
 
   if (showScanner)
@@ -777,8 +817,8 @@ export default function ReceiveQRCode() {
   const formatInfo: Record<Exclude<ReceiveMethod, 'token'>, Omit<FormatRow, 'id'>> = {
     full: {
       icon: <ScanLine size={18} strokeWidth={1.65} aria-hidden='true' />,
-      title: selected ? t('satspath.qrTitle') : t('receive.anyWallet'),
-      subtitle: selected ? selected.alias : t('receive.anyWalletSub'),
+      title: t('receive.anyWallet'),
+      subtitle: t('receive.anyWalletSub'),
     },
     lnaddress: {
       icon: isLightningAlias ? <BrandMark size={24} /> : lightningMark('size-6'),
@@ -817,6 +857,14 @@ export default function ReceiveQRCode() {
   const formatRows: FormatRow[] = methods.flatMap((m, i) =>
     m === 'token' ? [] : [{ id: m, ...formatInfo[m], ...(i ? {} : { badge: t('receive.defaultFormat') }) }],
   )
+  if (selected) {
+    formatRows.unshift({
+      id: 'alias',
+      title: t('satspath.qrTitle'),
+      subtitle: selected.alias,
+      icon: <BrandMark size={24} />,
+    })
+  }
   const usd = toFiatAmount(satoshis, Currencies.USD)
   const tokenRows: FormatRow[] = !inputs.tokensOffered
     ? []
@@ -845,26 +893,18 @@ export default function ReceiveQRCode() {
           : '',
       }[target.kind]
     : ''
-  const caption = waitingForAlias
-    ? !approved
-      ? ''
-      : t(qrCheck ? 'satspath.qrMismatch' : 'satspath.qrChecking')
-    : selected
-      ? target
-        ? [qrRails, selected.amount && selected.amount + ' sats'].filter(Boolean).join(' · ')
-        : qrCheck || !qrNames.includes(selected.alias)
-          ? t('satspath.qrMismatch')
-          : t('satspath.qrChecking')
-      : isAssetReceive
-        ? t('receive.arkadeSub')
-        : {
-            full: (satoshis ? invoice : lnurl) ? t('receive.anyWalletHint') : t('receive.bitcoinWalletHint'),
-            lnaddress: aliasQr ? qrRails : t('receive.anyWalletHint'),
-            lightning: satoshis ? t('receive.lnInvoiceHint') : t('receive.hintLnAddress'),
-            ark: t('receive.arkadeSub'),
-            btc: t('receive.bitcoinSub'),
-            token: '',
-          }[shown]
+  const caption = aliasQr
+    ? ''
+    : isAssetReceive
+      ? t('receive.arkadeSub')
+      : {
+          full: (satoshis ? invoice : lnurl) ? t('receive.anyWalletHint') : t('receive.bitcoinWalletHint'),
+          lnaddress: t('receive.anyWalletHint'),
+          lightning: satoshis ? t('receive.lnInvoiceHint') : t('receive.hintLnAddress'),
+          ark: t('receive.arkadeSub'),
+          btc: t('receive.bitcoinSub'),
+          token: '',
+        }[shown]
   // Where a Lightning wallet can pay, the fee follows the caption on the same line.
   const feeNote =
     !selected && lnurlRails.lightningFee && lnurlRails.lightningFee > 0 && (shown === 'lightning' || shown === 'full')
@@ -906,7 +946,7 @@ export default function ReceiveQRCode() {
       ) : null}
     </>
   )
-  const pillClass = 'sp-receive-asset'
+  const pillClass = 'sp-receive-asset min-h-11'
   const showingQr = addressesCurrent && !hasError && !noPaymentMethods && Boolean(bip21Uri)
   const qrActions: FormatAction[] = []
   if (showingQr && !generating && canShowLnQr) {
@@ -917,21 +957,19 @@ export default function ReceiveQRCode() {
       onClick: () => setLnQr(unifiedAddress),
     })
   }
-  if (showingQr && !generating && qrNames.length) {
+  const canChooseAlias = showingQr && !generating && qrNames.length > 0
+  const openAliasQr = () => {
+    if (!canChooseAlias) return
+    const current = selected && qrNames.includes(selected.alias) ? selected : undefined
+    setQrAmount(current?.amount ?? '')
+    setQrAlias(current?.alias ?? (isLightningAlias ? unifiedAddress : qrNames[0]))
+  }
+  if (canChooseAlias) {
     qrActions.push({
       id: 'receive-satspath-qr',
       icon: <BrandMark size={24} />,
       title: t('satspath.qrTitle'),
-      onClick: () => {
-        setQrAmount(selected?.amount ?? '')
-        setQrAlias(
-          selected && qrNames.includes(selected.alias)
-            ? selected.alias
-            : isLightningAlias
-              ? unifiedAddress
-              : qrNames[0],
-        )
-      },
+      onClick: openAliasQr,
     })
   }
   const qrLogo = isAssetReceive
@@ -952,7 +990,7 @@ export default function ReceiveQRCode() {
           onClick={() => navigate(Pages.Wallet)}
           aria-label={t('common.back')}
           data-testid='header-back-btn'
-          className='sp-receive-close'
+          className='sp-receive-close min-h-11 min-w-11'
         >
           <X size={18} strokeWidth={1.75} aria-hidden='true' />
         </button>
@@ -971,6 +1009,18 @@ export default function ReceiveQRCode() {
             {pill}
           </span>
         )}
+        {!!canChooseAlias && (
+          <button
+            type='button'
+            aria-haspopup='dialog'
+            data-testid='receive-alias-picker'
+            className='sp-receive-asset min-h-11 justify-self-end'
+            onClick={openAliasQr}
+          >
+            <BrandMark size={22} />
+            {t('satspath.qrPicker')}
+          </button>
+        )}
       </div>
       <Content noFade>
         <Padded>
@@ -984,7 +1034,10 @@ export default function ReceiveQRCode() {
             ) : (
               <>
                 {amountHeadline ? (
-                  <p className='text-heading-xl font-semibold' data-testid='receive-amount'>
+                  <p
+                    className='text-heading-xl max-w-full text-center font-semibold wrap-anywhere'
+                    data-testid='receive-amount'
+                  >
                     {amountHeadline}
                   </p>
                 ) : null}
@@ -998,6 +1051,7 @@ export default function ReceiveQRCode() {
                 <div
                   className='sp-receive-qr-stage receive-invoice-stage w-full max-w-85 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-hidden aspect-square'
                   data-generating={generating}
+                  data-alias={!!aliasValue}
                 >
                   <div
                     className='receive-invoice-loading flex flex-col items-center justify-center gap-2 p-4 text-center'
@@ -1032,8 +1086,8 @@ export default function ReceiveQRCode() {
                       <TextSecondary centered>{t('receive.noTokenQuote', { error: tokenRails.error })}</TextSecondary>
                       <Button label={t('receive.getNewQuote')} onClick={tokenRails.regenerate} />
                     </div>
-                  ) : waitingForAlias || (selected && !target) ? (
-                    <div role='status' className='flex aspect-square flex-col items-center justify-center gap-3'>
+                  ) : waitingForAlias ? (
+                    <div className='col-start-1 row-start-1 flex min-h-0 flex-col items-center justify-center gap-3 overflow-y-auto p-3'>
                       <BrandMark size={40} />
                       {!qrAlias && verifyAction}
                     </div>
@@ -1079,7 +1133,7 @@ export default function ReceiveQRCode() {
                   )}
                 </div>
                 <div
-                  className='flex min-h-10 w-full max-w-85 flex-col items-center gap-2'
+                  className='flex w-full max-w-85 flex-col items-center gap-2 empty:hidden'
                   aria-hidden={generating}
                   style={{ visibility: generating ? 'hidden' : 'visible' }}
                 >
@@ -1094,9 +1148,7 @@ export default function ReceiveQRCode() {
                           disabled={copyDisabled}
                         >
                           <span className='block text-xs text-muted-foreground'>{copyLabel}</span>
-                          <span className='block font-mono text-sm font-medium text-foreground'>
-                            {selected?.alias ?? copyValue}
-                          </span>
+                          <span className='block font-mono text-sm font-medium text-foreground'>{copyValue}</span>
                         </button>
                       ) : (
                         <div className='min-w-0 flex-1 text-left'>
@@ -1121,6 +1173,7 @@ export default function ReceiveQRCode() {
                       />
                     </div>
                   ) : null}
+                  {aliasValue && !qrAlias ? proof : null}
                   {shown === 'token' && activeToken && tokenRails.quote ? (
                     <TokenQuoteNote rail={activeToken} quote={tokenRails.quote} copied={copied} onCopy={handleCopy} />
                   ) : caption ? (
@@ -1151,6 +1204,7 @@ export default function ReceiveQRCode() {
                   .filter(
                     (alias) =>
                       alias !== copyValue &&
+                      !(waitingForAlias && alias === activeAlias) &&
                       (verifiedLightning.includes(alias) || (!lnurlConfigured && shown === 'ark')),
                   )
                   .map((alias) => (
@@ -1208,7 +1262,7 @@ export default function ReceiveQRCode() {
             open={formatsOpen}
             onClose={() => setFormatsOpen(false)}
             formats={formatRows}
-            active={shown}
+            active={selected ? 'alias' : shown}
             onPick={pickFormat}
             actions={qrActions}
             tokens={tokenRows}
@@ -1226,18 +1280,7 @@ export default function ReceiveQRCode() {
       </Content>
       <ButtonsOnBottom>
         <FlexRow gap='0.75rem'>
-          <Button
-            label={amountLabel}
-            onClick={
-              selected
-                ? () => {
-                    setQrAmount(selected.amount)
-                    setQrAlias(selected.alias)
-                  }
-                : openAmountEntry
-            }
-            secondary
-          />
+          <Button label={amountLabel} onClick={selected && !missingAlias ? openAliasQr : openAmountEntry} secondary />
           <Button label={t('receive.claimVoucher')} onClick={() => navigate(Pages.CashClaim)} secondary />
         </FlexRow>
       </ButtonsOnBottom>
@@ -1261,86 +1304,20 @@ export default function ReceiveQRCode() {
           </div>
         </SheetModal>
       ) : null}
-      {qrAlias && showingQr && !generating && qrNames.includes(qrAlias) ? (
-        <SheetModal isOpen ariaLabel={t('satspath.qrTitle')} onClose={() => setQrAlias(undefined)}>
-          <div className='sp-sheet mx-auto flex w-full max-w-sm flex-col gap-2 text-center' data-vaul-no-drag>
-            <h2 className='sp-sheet-title inline-flex items-center justify-center gap-2 text-lg font-semibold'>
-              <BrandMark size={28} />
-              {t('satspath.qrTitle')}
-            </h2>
-            <div className='flex max-h-32 flex-col gap-1 overflow-auto rounded-2xl border border-[var(--sp-rule-strong)] p-1'>
-              {qrNames.map((name) => (
-                <button
-                  key={name}
-                  type='button'
-                  aria-pressed={qrAlias === name}
-                  onClick={() => setQrAlias(name)}
-                  className='flex min-h-11 shrink-0 items-center justify-center gap-1 rounded-xl px-2 motion-safe:transition-colors focus-visible:outline-offset-[-3px] font-mono text-sm break-all aria-pressed:bg-foreground aria-pressed:text-background'
-                >
-                  {qrAlias === name ? <Check size={16} className='shrink-0' aria-hidden /> : null}
-                  {name}
-                </button>
-              ))}
-            </div>
-            <p
-              aria-live='polite'
-              className='border-b border-[var(--sp-rule)] pb-2 font-mono text-xs font-semibold wrap-anywhere'
-            >
-              {qrReady ? qrRails : qrCheck ? t('satspath.qrMismatch') : approved ? t('satspath.qrChecking') : ''}
-            </p>
-            {verifyAction}
-            {qrReady ? (
-              <details className='text-left text-xs'>
-                <summary className='cursor-pointer py-2 text-center font-medium'>{t('satspath.qrKeys')}</summary>
-                <dl className='grid gap-1 rounded-xl border border-[var(--sp-rule-strong)] p-3'>
-                  <dt className='sp-eyebrow'>{t('satspath.aliasLabel')}</dt>
-                  <dd className='font-mono break-all select-all'>{qrCheck.author}</dd>
-                  <dt className='sp-eyebrow mt-2'>{t('satspath.qrWalletKey')}</dt>
-                  <dd className='font-mono break-all select-all'>{wallet.pubkey}</dd>
-                </dl>
-              </details>
-            ) : null}
-            <label className='mx-auto w-full max-w-72 text-sm font-medium'>
-              {t('satspath.qrAmount')}
-              <input
-                data-testid='satspath-qr-amount'
-                className='mt-1 min-h-11 w-full rounded-xl border border-border bg-background px-3 text-center font-mono text-base'
-                type='text'
-                inputMode='numeric'
-                autoComplete='off'
-                value={qrAmount}
-                aria-invalid={aliasSats === null}
-                onChange={(e) => setQrAmount(e.target.value)}
-              />
-            </label>
-            {aliasSats === null ? (
-              <p role='alert'>{t('satspath.qrInvalid')}</p>
-            ) : qrReady ? (
-              <div className='mx-auto w-full max-w-60 overflow-hidden rounded-2xl' data-testid='satspath-qr-image'>
-                <QrCode
-                  plain
-                  key={qrAlias}
-                  value={satspathQrPrefix + qrAlias + (aliasSats ? '?sats=' + aliasSats : '')}
-                />
-              </div>
-            ) : null}
-            <p className='text-sm text-muted-foreground'>{t('satspath.qrHint')}</p>
-            <div className='flex items-center gap-2'>
-              <button
-                type='button'
-                className='min-h-12 flex-1 rounded-xl border border-[var(--sp-rule-strong)] px-3 text-sm font-medium'
-                onClick={() => setQrAlias(undefined)}
-              >
-                {t('common.close')}
-              </button>
-              {qrReady && aliasSats !== null ? (
-                <div className='flex-[2]'>
-                  <Button label={t('satspath.qrUse')} onClick={applyAlias} />
-                </div>
-              ) : null}
-            </div>
-          </div>
-        </SheetModal>
+      {aliasAvailable && showingQr && !generating ? (
+        <AliasQrSheet
+          names={qrNames}
+          alias={qrAlias}
+          onSelect={setQrAlias}
+          amount={qrAmount}
+          onAmount={setQrAmount}
+          invalid={aliasSats === null}
+          value={preview}
+          proof={proof}
+          verification={verifyAction}
+          onApply={applyAlias}
+          onClose={() => setQrAlias(undefined)}
+        />
       ) : null}
       {/* Amount bottom sheet */}
       <SheetModal isOpen={showAmountSheet} onClose={closeAmountEntry}>

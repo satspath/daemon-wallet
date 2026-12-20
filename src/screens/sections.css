@@ -1145,6 +1145,33 @@ button.sp-receive-asset:focus-visible {
   color: var(--fg);
 }
 
+.sp-sheet.sp-alias-qr {
+  gap: 0.625rem;
+}
+
+.sp-alias-qr > * {
+  flex-shrink: 0;
+}
+
+.sp-alias-qr-name {
+  display: none;
+}
+
+@media (max-height: 44rem) {
+  /* The selector may scroll away from the confirmation button on short screens. */
+  .sp-alias-qr-name {
+    display: block;
+  }
+
+  .sp-alias-qr-hint {
+    display: none;
+  }
+
+  .sp-receive-qr-stage[data-alias='true'] {
+    max-width: clamp(13rem, 38dvh, 21.25rem);
+  }
+}
+
 .sp-receive-loader {
   display: flex;
   width: 4.5rem;

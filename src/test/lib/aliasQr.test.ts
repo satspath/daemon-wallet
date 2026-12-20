@@ -1,4 +1,7 @@
 // @vitest-environment node
+import { ArkAddress } from '@arkade-os/sdk'
+import { MAINNET_OPERATOR } from '../../lib/aliasClaim'
+import { sha256Hex } from '../../lib/aliasRails'
 import { readFileSync } from 'node:fs'
 import { afterEach, expect, it, vi } from 'vitest'
 import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools/pure'
@@ -18,8 +21,8 @@ it('requires the exact NIP-05 author, signed alias and published destinations', 
   const author = getPublicKey(key)
   const alias = 'alice@satspath.com'
   const now = Math.floor(Date.now() / 1000)
-  const ark =
-    'ark1qqcpq7yq3e8hhsx6ml3fud93m7827qggaurtzu3zwsr4a0qs0gf853a2905g6r4ca0xluklz2tc9mj6fx83jt0q9ym6ggt2excluwj3pjf7v5r'
+  const output = secp256k1.getPublicKey(generateSecretKey())
+  const ark = new ArkAddress(hex.decode(MAINNET_OPERATOR.slice(2)), output.slice(1), 'ark').encode()
   const btc = 'bc1pqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqfy7ys3'
   const profile = {
     alias,
@@ -29,7 +32,7 @@ it('requires the exact NIP-05 author, signed alias and published destinations', 
         type: 'Ark',
         label: 'Arkade',
         server: 'https://arkade.computer',
-        pubkey: hex.encode(secp256k1.getPublicKey(generateSecretKey())),
+        pubkey: hex.encode(output),
         opaque_uri: ark,
         vtxo_pointer: null,
         proof: null,
@@ -59,12 +62,17 @@ it('requires the exact NIP-05 author, signed alias and published destinations', 
     revoked: false,
     pqc_required: false,
   }
-  const content = JSON.stringify({ profile, signature: sign_profile_json(JSON.stringify(profile), hex.encode(key)) })
-  expect(verify_signed_profile(content)).toBe(true)
-  const profileEvent = finalizeEvent(
-    { kind: 30078, created_at: now, tags: [['d', 'satspath-profile:' + alias]], content },
-    key,
-  )
+  function signMethods(arkChanges = {}, lnChanges = {}) {
+    const [arkMethod, btcMethod, lnMethod] = profile.methods
+    const changed = { ...profile, methods: [{ ...arkMethod, ...arkChanges }, btcMethod, { ...lnMethod, ...lnChanges }] }
+    const content = JSON.stringify({
+      profile: changed,
+      signature: sign_profile_json(JSON.stringify(changed), hex.encode(key)),
+    })
+    expect(verify_signed_profile(content)).toBe(true)
+    return finalizeEvent({ kind: 30078, created_at: now, tags: [['d', 'satspath-profile:' + alias]], content }, key)
+  }
+  const profileEvent = signMethods()
   querySync.mockResolvedValue([profileEvent])
   const state = {
     alias,
@@ -81,6 +89,18 @@ it('requires the exact NIP-05 author, signed alias and published destinations', 
   vi.stubGlobal('fetch', fetch)
   await expect(verify()).resolves.toEqual({ author, expiresAt: now + 600 })
   expect(fetch).toHaveBeenCalledWith('https://satspath.com/.well-known/nostr.json?name=alice', expect.anything())
+  // Valid signatures and the right address alone do not establish the Ark output key.
+  querySync.mockResolvedValueOnce([signMethods({ pubkey: profile.identity_pubkey })])
+  await expect(verify()).rejects.toThrow('Ark receiver changed')
+  querySync.mockResolvedValueOnce([signMethods({ expires_at: now + 30 })])
+  await expect(verify()).resolves.toEqual({ author, expiresAt: now + 30 })
+  const bolt12 = 'lno1zcssy7d7vel0nh9m4326qc54e6rskpczn07dktww9rv4nu5ptvt0s9uc'
+  const withOffer = signMethods({}, { lightning_address: alias, bolt12 })
+  const registered = { lightningAddress: undefined, hasBolt12: true }
+  querySync.mockResolvedValueOnce([withOffer]).mockResolvedValueOnce([withOffer]).mockResolvedValueOnce([withOffer])
+  await expect(verify(registered)).rejects.toThrow()
+  await expect(verify({ ...registered, bolt12Digest: 'b'.repeat(64) })).rejects.toThrow()
+  await expect(verify({ ...registered, bolt12Digest: await sha256Hex(bolt12) })).resolves.toMatchObject({ author })
   await expect(verify({}, 'other', btc)).rejects.toThrow()
   await expect(verify({}, ark, 'other')).rejects.toThrow()
   await expect(verify({ rails: { ...state.rails, ark: false } })).rejects.toThrow()
