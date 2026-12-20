@@ -67,7 +67,7 @@ it('stores exactly one canonical external Lightning destination', () => {
     'x@blink.sv/foo',
     'x@blink.sv@blink.sv',
     'x@satspath.com',
-    'x@blink.sv.evil.org',
+    'x@bad..net',
     'x@127.0.0.1',
     'x?@blink.sv',
     'x@blink.sv:123',
@@ -77,4 +77,26 @@ it('stores exactly one canonical external Lightning destination', () => {
   const saved = readLocalPublicKeys(scope)
   expect(saved.ok && saved.keys.lightningAddress).toBeUndefined()
   saveLocalPublicKeys(scope, {})
+})
+
+it('accepts LUD-16 names independently of provider and rejects non-public syntax', () => {
+  for (const address of ['user+planb@payments.newwallet.org', '_@pay.acme.io', 'ana@coinos.io', 'x@sub.wallet.com.sv'])
+    expect(externalAddress(address)).toBe(address)
+  expect(externalAddress('@pay.acme.io')).toBe('_@pay.acme.io')
+  expect(externalAddress('ana@bücher.de')).toBe('ana@xn--bcher-kva.de')
+  for (const bad of [
+    'x@daemon.satspath.com',
+    'x@a.local',
+    'x@a.onion',
+    'x@0x7f000001',
+    'x@a.invalid',
+    '..@wallet.com',
+    'x@127.1',
+    'x@-a.com',
+    'x@a.com.',
+    'x@a.internal',
+    'x@a.com#x',
+    'x@[::1]',
+  ])
+    expect(externalAddress(bad)).toBeUndefined()
 })

@@ -1,6 +1,6 @@
 import { useTranslation } from '../providers/language'
 import { mainnetOffer } from '../lib/bolt12'
-import { externalAddress, lightningProviders, type LightningDraft } from '../lib/externalLightning'
+import { externalAddress, type LightningDraft } from '../lib/externalLightning'
 
 export default function LightningChoice({
   value,
@@ -59,7 +59,6 @@ export default function LightningChoice({
               onChange={(e) => onChange({ kind: 'address', value: e.target.value })}
             />
             <p className='text-xs text-muted-foreground'>{t('alias.externalHint')}</p>
-            <p className='text-xs break-words text-muted-foreground'>{Object.keys(lightningProviders).join(' · ')}</p>
             {value.value && !externalAddress(value.value) ? <p role='alert'>{t('alias.externalInvalid')}</p> : null}
           </>
         ) : value?.kind === 'bolt12' ? (

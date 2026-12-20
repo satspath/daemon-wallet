@@ -28,6 +28,7 @@
     "date-fns": "^4.1.0",
     "decimal.js": "^10.5.0",
     "framer-motion": "^12.34.3",
+    "ipaddr.js": "2.3.0",
     "light-bolt11-decoder": "^3.2.0",
     "liveline": "^0.0.7",
     "lucide-react": "^0.575.0",

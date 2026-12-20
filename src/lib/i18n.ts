@@ -160,7 +160,7 @@ export const translations = {
       walletDefault: 'Use this wallet',
       externalHint:
         'Lightning payments to the alias go to this external address. Confirm you control it before publishing it on Nostr.',
-      externalInvalid: 'Enter a Lightning address from a listed provider.',
+      externalInvalid: 'Enter a valid public Lightning address.',
       optionalLightning: 'Lightning from another wallet (optional)',
       offerHint:
         'Use a reusable mainnet offer without an amount or expiry. Claiming publishes it on Nostr. Payments go to the wallet that issued it. Your Lightning address remains available.',
@@ -1429,7 +1429,7 @@ export const translations = {
       walletDefault: 'Usar esta wallet',
       externalHint:
         'Los pagos Lightning al alias llegan a esta dirección externa. Verificá que sea tuya antes de publicarla en Nostr.',
-      externalInvalid: 'Ingresá una dirección Lightning de uno de los proveedores indicados.',
+      externalInvalid: 'Ingresá una dirección Lightning pública válida.',
       optionalLightning: 'Lightning de otra wallet (opcional)',
       offerHint:
         'Usá una oferta reutilizable de mainnet sin monto ni vencimiento. Al reclamar se publica en Nostr. Cobra la wallet que la emitió. Tu dirección Lightning sigue disponible.',
@@ -2713,7 +2713,7 @@ export const translations = {
       walletDefault: 'Usar esta carteira',
       externalHint:
         'Os pagamentos Lightning ao alias vão para este endereço externo. Confira se é seu antes de publicá-lo no Nostr.',
-      externalInvalid: 'Digite um endereço Lightning de um dos provedores indicados.',
+      externalInvalid: 'Digite um endereço Lightning público válido.',
       optionalLightning: 'Lightning de outra carteira (opcional)',
       offerHint:
         'Use uma oferta reutilizável de mainnet sem valor nem vencimento. Ao registrar, ela será publicada no Nostr. A carteira que a emitiu recebe os pagamentos. Seu endereço Lightning continua disponível.',

@@ -1,10 +1,45 @@
-import { externalAddress, lightningProviders } from './bolt12.mjs'
+import { externalAddress, publicLightningHost, publicAnswer } from './bolt12.mjs'
+
+// Public Internet Workers fetch only. Preflight both families and reject mixed
+// answers. This does not pin the DNS result used later by the payer.
+async function checkPublic(host, request, fetchImpl) {
+  if (!publicLightningHost(host)) throw Error('provider_host')
+  const counts = await Promise.all(
+    [1, 28].map(async (type) => {
+      const dns = await request(
+        'https://cloudflare-dns.com/dns-query?name=' + host + '&type=' + (type === 1 ? 'A' : 'AAAA'),
+        'dns',
+        fetchImpl,
+      )
+      if (
+        dns.Status !== 0 ||
+        dns.TC ||
+        dns.Question?.length !== 1 ||
+        dns.Question[0].name?.toLowerCase().replace(/\.$/, '') !== host ||
+        dns.Question[0].type !== type
+      )
+        throw Error('provider_dns')
+      let count = 0
+      for (const record of dns.Answer ?? []) {
+        if (record.type === 5) {
+          if (!publicLightningHost(record.data.toLowerCase().replace(/\.$/, ''))) throw Error('provider_host')
+        } else if (record.type === 1 || record.type === 28) {
+          if (record.type !== type || !publicAnswer(record.data, type)) throw Error('provider_address')
+          count++
+        }
+      }
+      return count
+    }),
+  )
+  if (!counts.some(Boolean)) throw Error('provider_dns')
+}
 
 // Return only the LNURL-pay fields. Keep metadata byte-for-byte for the
 // invoice description hash. The payer contacts the provider callback directly.
 export async function externalPayment(address, request, fetchImpl) {
   if (!address || externalAddress(address) !== address) throw Error('provider_address')
   const [user, host] = address.split('@')
+  await checkPublic(host, request, fetchImpl)
   const pay = await request('https://' + host + '/.well-known/lnurlp/' + user, 'external', fetchImpl)
   const { callback, metadata, minSendable, maxSendable, tag } = pay
   if (
@@ -26,10 +61,11 @@ export async function externalPayment(address, request, fetchImpl) {
     url.username ||
     url.password ||
     url.hash ||
-    !lightningProviders[host].includes(url.hostname) ||
+    !publicLightningHost(url.hostname) ||
     url.searchParams.has('amount')
   )
     throw Error('provider_callback')
+  if (url.hostname !== host) await checkPublic(url.hostname, request, fetchImpl)
   const fields = JSON.parse(metadata)
   if (
     !Array.isArray(fields) ||

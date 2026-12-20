@@ -1,0 +1,57 @@
+--- a/routes.mjs
++++ b/routes.mjs
+@@ -63,3 +63,3 @@
+       headers: {
+-        accept: "application/json",
++        accept: part === "dns" ? "application/dns-json" : "application/json",
+         "user-agent": "DaemonWallet/0.1 (https://daemon.satspath.com/)",
+@@ -71,3 +71,3 @@
+       r.redirected ||
+-      !r.headers.get("content-type")?.startsWith("application/json")
++      !((part === "dns" ? ["application/dns-json", "application/json"] : ["application/json"]).includes(r.headers.get("content-type")?.split(";")[0].trim().toLowerCase()))
+     )
+--- a/identity.test.mjs
++++ b/identity.test.mjs
+@@ -403,8 +403,15 @@
+  const {worker,env,fakeFetch,objects,dns}=app()
+- const lightningAddress='alice@blink.sv'
+- const metadata='[["text/plain", "test"],["text/identifier","alice@blink.sv"]]'
+- const pay={tag:'payRequest',minSendable:1000,maxSendable:1000000,callback:'https://lnurl.blink.sv/test',metadata}
++ const lightningAddress='alice@pay.newwallet.org'
++ const metadata='[["text/plain", "test"],["text/identifier","alice@pay.newwallet.org"]]'
++ const pay={tag:'payRequest',minSendable:1000,maxSendable:1000000,callback:'https://callback.differentwallet.org/test',metadata}
+  let callback=pay.callback
+  t.mock.method(globalThis,'fetch',async (url,opts)=>{
+-   if(url!=='https://blink.sv/.well-known/lnurlp/alice') return fakeFetch(url,opts)
++   if(url.startsWith('https://cloudflare-dns.com/dns-query?')){
++     const params=new URL(url).searchParams
++     const name=params.get('name'), type=params.get('type')==='A'?1:28
++     assert.ok(['pay.newwallet.org','callback.differentwallet.org'].includes(name))
++     assert.equal(opts.headers.accept,'application/dns-json')
++     return Response.json({Status:0,Question:[{name,type}],Answer:type===1?[{type,data:'1.1.1.1'}]:[]},{headers:{'content-type':'application/dns-json'}})
++   }
++   if(url!=='https://pay.newwallet.org/.well-known/lnurlp/alice') return fakeFetch(url,opts)
+    assert.equal(opts.redirect,'manual')
+@@ -435 +442,22 @@
+ })
++
++test('non-public and mixed DNS answers fail before discovery or callback handoff', async () => {
++  const {externalPayment}=await import('./external.mjs')
++  for (const target of ['pay.wallet.org','callback.other.org']) {
++    for (const data of ['127.0.0.1','169.254.169.254','10.0.0.1','100.64.0.1','192.168.1.1','::1','fd00::1','fe80::1','::ffff:127.0.0.1','2001:db8::1']) {
++      let discovered=false
++      await assert.rejects(externalPayment('alice@pay.wallet.org',async (url,part)=>{
++        if(part==='dns'){
++          const params=new URL(url).searchParams
++          const name=params.get('name'),type=params.get('type')==='A'?1:28
++          const Answer=type===1?[{type,data:'1.1.1.1'}]:[]
++          if(target===name && type===(data.includes(':')?28:1))Answer.push({type,data})
++          return {Status:0,Question:[{name,type}],Answer}
++        }
++        discovered=true
++        return {tag:'payRequest',minSendable:1,maxSendable:2000,metadata:'[["text/plain","invoice"]]',callback:'https://callback.other.org/ln'}
++      }),/provider_address/)
++      assert.equal(discovered,target!=='pay.wallet.org')
++    }
++  }
++})

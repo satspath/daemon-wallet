@@ -1,23 +1,33 @@
-// These origins are also enforced by the edge worker. Never proxy arbitrary URLs.
-export const lightningProviders: Record<string, readonly string[]> = {
-  'blink.sv': ['blink.sv', 'lnurl.blink.sv'],
-  'getalby.com': ['getalby.com', 'api.getalby.com', 'ln.getalby.com'],
-  'walletofsatoshi.com': ['walletofsatoshi.com', 'www.walletofsatoshi.com'],
-  'strike.me': ['strike.me', 'api.strike.me'],
+// Syntax only. The worker checks public DNS and the LNURL-pay response.
+export function publicLightningHost(host: string): boolean {
+  if (host.length > 253 || !host.includes('.') || host === 'satspath.com' || host === 'daemon.satspath.com')
+    return false
+  const labels = host.split('.')
+  if (!labels.every((label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))) return false
+  const suffix = labels[labels.length - 1]
+  return (
+    /^(?:[a-z]{2,63}|xn--[a-z0-9-]+)$/.test(suffix) &&
+    !['localhost', 'local', 'internal', 'home', 'lan', 'arpa', 'invalid', 'example', 'test', 'onion', 'alt'].includes(
+      suffix,
+    )
+  )
 }
 
 export function externalAddress(value: unknown): string | undefined {
   if (typeof value !== 'string' || value.length > 254) return
-  const normalized = value.trim().toLowerCase()
-  const match = /^([a-z0-9][a-z0-9._-]{0,63})@([a-z0-9.-]+)$/.exec(normalized)
-  if (
-    !match ||
-    match[1].endsWith('.') ||
-    match[1].includes('..') ||
-    !Object.prototype.hasOwnProperty.call(lightningProviders, match[2])
-  )
+  const parts = value.trim().split('@')
+  if (parts.length !== 2) return
+  const user = parts[0].toLowerCase() || '_'
+  if (!/^[a-z0-9._+-]{1,64}$/.test(user) || user === '.' || user === '..') return
+  // Normalize international domain names without accepting URL components.
+  if (!/^[\p{L}\p{N}\p{M}.-]+$/u.test(parts[1])) return
+  try {
+    const host = new URL('https://' + parts[1]).hostname
+    const address = user + '@' + host
+    if (publicLightningHost(host) && address.length <= 254) return address
+  } catch {
     return
-  return normalized
+  }
 }
 
 export type LightningDraft = { kind: 'address' | 'bolt12'; value: string }
