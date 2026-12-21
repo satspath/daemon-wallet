@@ -16,12 +16,13 @@ import { useTranslation } from '../providers/language'
 
 interface NeedsPasswordProps {
   error: string
+  pending?: boolean
   onPassword: (password: string) => void | Promise<void>
   /** Opens a wallet whose words come from its passkey; such a wallet has no password. */
   onPasskey?: () => void | Promise<void>
 }
 
-export default function NeedsPassword({ error, onPassword, onPasskey }: NeedsPasswordProps) {
+export default function NeedsPassword({ error, pending = false, onPassword, onPasskey }: NeedsPasswordProps) {
   const { wallet } = useContext(WalletContext)
   const { t } = useTranslation()
   const [password, setPassword] = useState('')
@@ -41,7 +42,7 @@ export default function NeedsPassword({ error, onPassword, onPasskey }: NeedsPas
           {usesPasskey ? (
             <>
               <ErrorMessage text={error} error={Boolean(error)} />
-              <CenterScreen onClick={handleBiometrics}>
+              <CenterScreen onClick={pending ? undefined : handleBiometrics}>
                 <LockIcon big />
                 <Text centered>{t('unlock.unlockWithPasskey')}</Text>
               </CenterScreen>
@@ -52,7 +53,7 @@ export default function NeedsPassword({ error, onPassword, onPasskey }: NeedsPas
                 focus
                 label={t('unlock.insertPassword')}
                 onChange={handleChange}
-                onEnter={handleClick}
+                onEnter={pending ? undefined : handleClick}
                 placeholder={t('unlock.passwordPlaceholder')}
               />
               <ErrorMessage text={error} error={Boolean(error)} />
@@ -61,7 +62,12 @@ export default function NeedsPassword({ error, onPassword, onPasskey }: NeedsPas
         </Padded>
       </Content>
       <ButtonsOnBottom>
-        <Button onClick={usesPasskey ? handleBiometrics : handleClick} label={t('unlock.unlockWallet')} />
+        <Button
+          disabled={pending}
+          loading={pending}
+          onClick={usesPasskey ? handleBiometrics : handleClick}
+          label={t('unlock.unlockWallet')}
+        />
       </ButtonsOnBottom>
     </>
   )

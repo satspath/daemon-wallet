@@ -11,6 +11,7 @@ import { LanguageContext, translate } from '../providers/language'
 
 interface Props {
   children: ReactNode
+  back?: boolean
 }
 
 interface State {
@@ -46,7 +47,7 @@ export default class ErrorBoundary extends Component<Props, State> {
       return (
         <div className='page'>
           <div className='page'>
-            <Header text={translate(language, 'components.somethingWentWrong')} />
+            <Header back={this.props.back} text={translate(language, 'components.somethingWentWrong')} />
             <Content>
               <Padded>
                 <CenterScreen>

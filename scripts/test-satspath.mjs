@@ -1027,6 +1027,21 @@ async function run() {
         console.log(`PASS screenshot saved: ${screenshotPath}`)
       }
 
+      // Exercise a deferred screen without entering any credentials. A missing
+      // chunk must let the user go back even when a full reload would fail.
+      const restore = appPage.getByRole('button', { name: 'Restore wallet', exact: true })
+      await appPage.route('**/assets/*.js', (route) => route.abort('failed'), { times: 1 })
+      await restore.click()
+      await appPage.getByRole('button', { name: 'Reload', exact: true }).waitFor({ timeout: 10_000 })
+      await appPage.getByTestId('header-back-btn').click()
+      await restore.waitFor({ timeout: 10_000 })
+      await appPage.reload({ waitUntil: 'domcontentloaded' })
+      await restore.click()
+      await appPage.getByTestId('header-title-restore-wallet').waitFor({ timeout: 10_000 })
+      await appPage.getByTestId('header-back-btn').click()
+      await restore.waitFor({ timeout: 10_000 })
+      console.log('PASS deferred restore screen and recovery from a failed chunk')
+
       // A home-screen launch on iOS omits Safari, just like an embedded WKWebView.
       // Use only a locked fixture in this disposable context. Never unlock or register a credential.
       await appPage.setViewportSize({ width: 390, height: 844 })

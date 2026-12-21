@@ -330,6 +330,33 @@ describe('swapRecordResolver', () => {
     expect(consoleError).toHaveBeenCalledTimes(loud ? 1 : 0)
   })
 
+  it('bounds concurrent lockup reads and preserves record priority on out-of-order responses', async () => {
+    const scripts = ['a', 'b', 'c', 'd', 'e']
+    let release!: () => void
+    const slow = new Promise<void>((resolve) => (release = resolve))
+    const read = vi.fn(async (script: string) => {
+      if (script === 'a') await slow
+      if (script === 'c') throw new Error('offline')
+      return script === 'e' ? [{ txid: script }] : [{ txid: script }, { txid: 'shared' }]
+    })
+    const resolver = swapRecordResolver(
+      async () =>
+        scripts.map((script) =>
+          corridorRecord({ rfqId: script, kind: 'lightning_receive', fundingTxid: undefined, lockupPkScript: script }),
+        ),
+      read,
+    )
+    const preparing = resolver.prepare?.()
+    await Promise.resolve()
+    expect(read).toHaveBeenCalledTimes(4)
+    release()
+    await preparing
+    expect(read).toHaveBeenCalledTimes(5)
+    expect(resolver.resolve(arkTx('shared'))?.[0].groupId).toBe('swap:d')
+    expect(resolver.resolve(arkTx('a'))?.[0].groupId).toBe('swap:a')
+    expect(resolver.resolve(arkTx('c'))).toBeUndefined()
+  })
+
   it('reads no lockup for a leg that funded one itself', async () => {
     const reads: string[] = []
     const resolver = swapRecordResolver(
@@ -592,6 +619,15 @@ describe('lightning send activities', () => {
     amount: 1_030,
     createdAt: 4_000,
     ...over,
+  })
+
+  it('keeps the first matching funding record when indexing repeated RFQ IDs', () => {
+    const rows = activitiesToTxs([activity('swap:' + RFQ_ID, [funding], lnIntent('pending'))], {
+      ...empty,
+      lnSends: [view(), view({ fundingTxid: 'another-txid' })],
+    })
+    expect(rows).toHaveLength(1)
+    expect(rows[0].lnSwap?.fundingTxid).toBe('funding-txid')
   })
 
   it('shows a send in flight from its record, before any tx of it reaches history', () => {

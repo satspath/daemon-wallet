@@ -53,7 +53,7 @@ export type WalletAssetSwap = AssetSwap & { quote?: AssetSwapQuoteSnapshot }
  */
 export const QUOTE_SNAPSHOTS = 'swapQuoteSnapshots'
 
-const readSnapshots = (): Record<string, AssetSwapQuoteSnapshot> => {
+export const readQuoteSnapshots = (): Record<string, AssetSwapQuoteSnapshot> => {
   try {
     return JSON.parse(localStorage.getItem(QUOTE_SNAPSHOTS) ?? '{}') as Record<string, AssetSwapQuoteSnapshot>
   } catch {
@@ -61,9 +61,6 @@ const readSnapshots = (): Record<string, AssetSwapQuoteSnapshot> => {
   }
 }
 
-/** The snapshot for a swap, or undefined when none was stored. */
-export const quoteSnapshotOf = (id: string): AssetSwapQuoteSnapshot | undefined => readSnapshots()[id]
-
 export const saveQuoteSnapshot = (id: string, quote: AssetSwapQuoteSnapshot): void => {
-  localStorage.setItem(QUOTE_SNAPSHOTS, JSON.stringify({ ...readSnapshots(), [id]: quote }))
+  localStorage.setItem(QUOTE_SNAPSHOTS, JSON.stringify({ ...readQuoteSnapshots(), [id]: quote }))
 }

@@ -207,7 +207,7 @@ function Harness({ tab = 'a' }: { tab?: string }) {
 
 let reloadWallet = vi.fn()
 
-const wrap = (children: React.ReactNode, network = 'mutinynet') => (
+const wrap = (children: React.ReactNode, network = 'mutinynet', dataReady = true) => (
   <OperatorContext.Provider
     value={
       {
@@ -220,7 +220,7 @@ const wrap = (children: React.ReactNode, network = 'mutinynet') => (
       value={
         {
           ...mockWalletContextValue,
-          dataReady: true,
+          dataReady,
           txs: [],
           reloadWallet,
           svcWallet: { identity: {} },
@@ -339,6 +339,25 @@ const renderTwoTabs = () =>
   )
 
 describe('SwapsProvider single-driver rule', () => {
+  it('loads local history promptly when another tab holds the lock, then refreshes after promotion', async () => {
+    const locks = gatedLocks()
+    withLocks(locks)
+    render(
+      wrap(
+        <SwapsProvider>
+          <Harness />
+        </SwapsProvider>,
+        'mutinynet',
+        false,
+      ),
+    )
+    await waitFor(() => expect(reloadWallet).toHaveBeenCalledOnce(), { timeout: 1500 })
+    expect(ready).not.toHaveBeenCalled()
+    locks.open()
+    await waitFor(() => expect(ready).toHaveBeenCalledOnce())
+    await waitFor(() => expect(reloadWallet).toHaveBeenCalledTimes(2))
+  })
+
   it('closes and accepts a follower choice using only the holder-owned auction and quote', async () => {
     const auction = {
       id: 'open-1',

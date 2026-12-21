@@ -1,6 +1,7 @@
 import LoadingLogo from '../../components/LoadingLogo'
 import { useContext, useState } from 'react'
 import { PasskeyCancelled } from '@arkade-os/sdk'
+import { OperatorContext } from '../../providers/operator'
 import { WalletContext } from '../../providers/wallet'
 import { consoleError } from '../../lib/logs'
 import BrandMark from '../../components/BrandMark'
@@ -12,6 +13,8 @@ import { useTranslation } from '../../providers/language'
 import './home-en-registro.css'
 
 export default function Unlock() {
+  const { operatorInfo } = useContext(OperatorContext)
+  const checkingOperator = !operatorInfo.signerPubkey && !operatorInfo.unreachable
   const { navigate } = useContext(NavigationContext)
   const { unlockWallet, unlockWithPasskey } = useContext(WalletContext)
   const { t } = useTranslation()
@@ -70,7 +73,7 @@ export default function Unlock() {
           </div>
         </div>
       </div>
-      <NeedsPassword error={error} onPassword={handleUnlock} onPasskey={handlePasskey} />
+      <NeedsPassword pending={checkingOperator} error={error} onPassword={handleUnlock} onPasskey={handlePasskey} />
     </div>
   )
 }

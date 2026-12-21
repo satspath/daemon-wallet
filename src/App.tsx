@@ -197,6 +197,7 @@ export default function App() {
     operatorInfo.unreachable && (!canOpenWithCachedOperator(wallet, operatorInfo) || offlineBootFailed)
   const operatorUnavailable = operatorInfo.unreachable || revalidatingOperator
   const receiveUnavailable = initialized && operatorUnavailable && screen === Pages.ReceiveQRCode
+  // Let users type while the operator check runs. Unlock gates submission until it finishes.
   const shouldShowUnlock = hasStoredWallet && authState === 'locked'
   const bootReady = jsCapabilitiesChecked && configLoaded && (operatorReady || hasStoredWallet)
 
@@ -329,15 +330,13 @@ export default function App() {
         ? Pages.Loading
         : showReturningHome || receiveUnavailable
           ? Pages.Wallet
-          : authState === 'locked' && !operatorReady
+          : shouldHoldOnLoading
             ? Pages.Loading
-            : shouldHoldOnLoading
-              ? Pages.Loading
-              : shouldShowUnlock
-                ? Pages.Unlock
-                : onboardingIsMoot
-                  ? Pages.Wallet
-                  : screen
+            : shouldShowUnlock
+              ? Pages.Unlock
+              : onboardingIsMoot
+                ? Pages.Wallet
+                : screen
 
   // Boot animation: persists on Loading, then flies to the LogoIcon position when
   // Wallet is reached. For any other destination (Unlock, Init, etc.), exits with fly-up.

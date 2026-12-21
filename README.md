@@ -211,10 +211,7 @@ You will also see any lint errors in the console.
 ### `pnpm run build`
 
 Builds the app for production to the `dist` folder.\
-It correctly bundles React in production mode and optimizes the build for the best performance.
-
-The build is minified and the filenames include the hashes.\
-Your app is ready to be deployed!
+The initial download includes onboarding, unlock, home, local history and payment receipts. Secondary screens load on first use. Deploy all of `dist/assets/` together and keep the previous release's hashed assets available for open tabs. React and Arkade dependencies have separate content hashes so browsers can reuse them across UI changes.
 
 ### `pnpm run regtest:start`
 

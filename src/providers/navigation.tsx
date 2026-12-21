@@ -1,45 +1,71 @@
-import { ReactNode, createContext, useCallback, useEffect, useRef, useState } from 'react'
+import {
+  type ComponentType,
+  ReactNode,
+  Suspense,
+  createContext,
+  lazy,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react'
 import Init from '../screens/Init/Init'
 import InitConnect from '../screens/Init/Connect'
-import InitRestore from '../screens/Init/Restore'
-import InitPassword from '../screens/Init/Password'
+import ErrorBoundary from '../components/ErrorBoundary'
 import LoadingLogo from '../components/LoadingLogo'
-import NotesRedeem from '../screens/Wallet/Notes/Redeem'
-import NotesForm from '../screens/Wallet/Notes/Form'
 import NotesSuccess from '../screens/Wallet/Notes/Success'
-import ReceiveQRCode from '../screens/Wallet/Receive/QrCode'
 import ReceiveSuccess from '../screens/Wallet/Receive/Success'
-import SendForm from '../screens/Wallet/Send/Form'
-import SendDetails from '../screens/Wallet/Send/Details'
 import SendSuccess from '../screens/Wallet/Send/Success'
 import Transaction from '../screens/Wallet/Transaction'
 import Unlock from '../screens/Wallet/Unlock'
 import Activity from '../screens/Wallet/Activity'
-import Vtxos from '../screens/Settings/Vtxos'
 import Wallet from '../screens/Wallet/Index'
-import BitcoinDetail from '../screens/Wallet/BitcoinDetail'
-import AccountDetail from '../screens/Wallet/AccountDetail'
-import WalletSwap from '../screens/Wallet/Swap/Index'
-import Settings from '../screens/Settings/Index'
-
 import InitSuccess from '../screens/Init/Success'
-import AppAssets from '../screens/Apps/Assets/Index'
-import AppAssetDetail from '../screens/Apps/Assets/Detail'
-import AppAssetImport from '../screens/Apps/Assets/Import'
-import AppAssetMint from '../screens/Apps/Assets/Mint'
 import AppAssetMintSuccess from '../screens/Apps/Assets/MintSuccess'
-import AppAssetReissue from '../screens/Apps/Assets/Reissue'
-import AppAssetBurn from '../screens/Apps/Assets/Burn'
-import AppAssetsSettings from '../screens/Apps/Assets/Settings'
-import AppDfx from '../screens/Apps/Dfx/Index'
 import InAppBrowser from '../screens/Wallet/InAppBrowser'
 import Unavailable from '../screens/Wallet/Unavailable'
 import AppIntentScreen from '../screens/AppIntent/Index'
-import WalletScan from '@/screens/Wallet/Scan'
-import Cash from '../screens/Wallet/Cash/Index'
-import CashIssue from '../screens/Wallet/Cash/Issue'
 import CashClaim from '../screens/Wallet/Cash/Claim'
-import CashDetail from '../screens/Wallet/Cash/Detail'
+
+// A failed download should leave Back available without reloading the wallet.
+function lazyPage(load: () => Promise<{ default: ComponentType }>) {
+  const Screen = lazy(load)
+  return function DeferredPage() {
+    return (
+      <ErrorBoundary back>
+        <Suspense fallback={<LoadingLogo />}>
+          <Screen />
+        </Suspense>
+      </ErrorBoundary>
+    )
+  }
+}
+
+// Keep startup, local history, and payment receipts available without a second download.
+const InitRestore = lazyPage(() => import('../screens/Init/Restore'))
+const InitPassword = lazyPage(() => import('../screens/Init/Password'))
+const NotesRedeem = lazyPage(() => import('../screens/Wallet/Notes/Redeem'))
+const NotesForm = lazyPage(() => import('../screens/Wallet/Notes/Form'))
+const ReceiveQRCode = lazyPage(() => import('../screens/Wallet/Receive/QrCode'))
+const SendForm = lazyPage(() => import('../screens/Wallet/Send/Form'))
+const SendDetails = lazyPage(() => import('../screens/Wallet/Send/Details'))
+const Vtxos = lazyPage(() => import('../screens/Settings/Vtxos'))
+const BitcoinDetail = lazyPage(() => import('../screens/Wallet/BitcoinDetail'))
+const AccountDetail = lazyPage(() => import('../screens/Wallet/AccountDetail'))
+const WalletSwap = lazyPage(() => import('../screens/Wallet/Swap/Index'))
+const Settings = lazyPage(() => import('../screens/Settings/Index'))
+const AppAssets = lazyPage(() => import('../screens/Apps/Assets/Index'))
+const AppAssetDetail = lazyPage(() => import('../screens/Apps/Assets/Detail'))
+const AppAssetImport = lazyPage(() => import('../screens/Apps/Assets/Import'))
+const AppAssetMint = lazyPage(() => import('../screens/Apps/Assets/Mint'))
+const AppAssetReissue = lazyPage(() => import('../screens/Apps/Assets/Reissue'))
+const AppAssetBurn = lazyPage(() => import('../screens/Apps/Assets/Burn'))
+const AppAssetsSettings = lazyPage(() => import('../screens/Apps/Assets/Settings'))
+const AppDfx = lazyPage(() => import('../screens/Apps/Dfx/Index'))
+const WalletScan = lazyPage(() => import('@/screens/Wallet/Scan'))
+const Cash = lazyPage(() => import('../screens/Wallet/Cash/Index'))
+const CashIssue = lazyPage(() => import('../screens/Wallet/Cash/Issue'))
+const CashDetail = lazyPage(() => import('../screens/Wallet/Cash/Detail'))
 
 export type NavigationDirection = 'forward' | 'back' | 'none'
 

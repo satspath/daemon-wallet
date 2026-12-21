@@ -110,6 +110,51 @@ it('starts the worker without holding the boot on contract sync', async () => {
   expect(mocks.setup).toHaveBeenCalledWith(expect.objectContaining({ lazyInitialization: true }))
 })
 
+it('hydrates asset caches just once during startup and rerenders', async () => {
+  const read = vi.spyOn(Storage.prototype, 'getItem')
+  try {
+    const rerender = await startWallet()
+    rerender({ ...mockOperatorContextValue.operatorInfo })
+    for (const key of ['assetMetadataCache', 'assetMetadataFailures', 'approvedAssetIcons']) {
+      expect(read.mock.calls.filter(([name]) => name === key)).toHaveLength(1)
+    }
+  } finally {
+    read.mockRestore()
+  }
+})
+
+it('starts balance and coin reads together and ignores a late history from an older reload', async () => {
+  await startWallet()
+  let finish!: () => void
+  const slow = new Promise<void>((resolve) => (finish = resolve))
+  const balance = (total: number) => ({ total, available: total, unrolled: 0, assets: [], availableAssets: [] })
+  const service = {
+    ...mocks.current.service,
+    getVtxos: vi.fn().mockResolvedValue([]),
+    getBalance: vi.fn().mockResolvedValueOnce(balance(10)).mockResolvedValue(balance(20)),
+    getActivityHistory: vi
+      .fn()
+      .mockImplementationOnce(async () => {
+        await slow
+        return []
+      })
+      .mockResolvedValue([]),
+    arkadeCash: vi.fn().mockResolvedValue({ action: 'activities', activities: [] }),
+  }
+  await act(async () => {
+    const first = wallet.reloadWallet(service as never)
+    expect(service.getVtxos).toHaveBeenCalledTimes(2)
+    expect(service.getBalance).toHaveBeenCalledOnce()
+    await vi.waitFor(() => expect(service.arkadeCash).toHaveBeenCalledOnce())
+    await wallet.reloadWallet(service as never)
+    finish()
+    await first
+  })
+  expect(wallet.balance).toBe(20)
+  expect(wallet.availableBalance).toBe(20)
+  expect(wallet.dataReady).toBe(true)
+})
+
 it('reports syncing until the worker finishes its first sync, then reloads', async () => {
   await startWallet()
   expect(wallet.syncing).toBe(true)
