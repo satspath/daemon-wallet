@@ -1667,8 +1667,12 @@ html.dw-welcome-active body::before {
 }
 
 .dw-unlock-panel > .content > .content-shell {
-  padding-top: 1.75rem;
   margin-inline: -1rem;
+  padding-top: 0;
+}
+
+.dw-unlock-panel .content-shell:has(input) {
+  padding-top: 1.75rem;
 }
 
 .dw-unlock-panel > .buttons-on-bottom {

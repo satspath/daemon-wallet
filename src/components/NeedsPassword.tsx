@@ -25,7 +25,7 @@ export default function NeedsPassword({ error, pending = false, onPassword, onPa
   const { t } = useTranslation()
   const [password, setPassword] = useState('')
 
-  const usesPasskey = wallet.lockedByBiometrics || (wallet.passkeyPrf && onPasskey)
+  const usesPasskey = Boolean(wallet.lockedByBiometrics || (wallet.passkeyPrf && onPasskey))
   const handleBiometrics = () =>
     wallet.passkeyPrf && onPasskey
       ? Promise.resolve(onPasskey()).catch(consoleError)
@@ -37,17 +37,7 @@ export default function NeedsPassword({ error, pending = false, onPassword, onPa
     <>
       <Content>
         <Padded>
-          {usesPasskey ? (
-            <button
-              className='focusable flex min-h-16 w-full items-center justify-center gap-3 rounded-xl'
-              type='button'
-              disabled={pending}
-              onClick={handleBiometrics}
-            >
-              <Fingerprint size={28} aria-hidden='true' />
-              {t('unlock.unlockWithPasskey')}
-            </button>
-          ) : (
+          {!usesPasskey && (
             <FlexCol gap='1rem' testId='password'>
               <InputPassword
                 focus
@@ -70,8 +60,10 @@ export default function NeedsPassword({ error, pending = false, onPassword, onPa
           disabled={pending}
           loading={pending}
           onClick={usesPasskey ? handleBiometrics : handleClick}
-          icon={<LockKeyhole size={17} aria-hidden='true' />}
-          label={t('unlock.unlockWallet')}
+          icon={
+            usesPasskey ? <Fingerprint size={20} aria-hidden='true' /> : <LockKeyhole size={17} aria-hidden='true' />
+          }
+          label={t(usesPasskey ? 'unlock.unlockWithPasskey' : 'unlock.unlockWallet')}
         />
       </ButtonsOnBottom>
     </>

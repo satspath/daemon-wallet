@@ -1061,7 +1061,7 @@ async function run() {
         localStorage.setItem('wallet', JSON.stringify({ pubkey: 'locked-fixture', passkeyPrf: true, nextRollover: 0 }))
       })
       await appPage.reload({ waitUntil: 'domcontentloaded' })
-      await appPage.getByRole('button', { name: 'Unlock wallet', exact: true }).waitFor({ timeout: 15_000 })
+      await appPage.getByRole('button', { name: 'Unlock with your passkey', exact: true }).waitFor({ timeout: 15_000 })
       assert.equal(await appPage.locator('.startup').isVisible(), false)
       assert.deepEqual(appPageErrors, [])
       assert.deepEqual(appCspViolations, [])
