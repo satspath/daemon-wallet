@@ -18,6 +18,12 @@ export default function ActivityFilter({
 }) {
   const { t } = useTranslation()
   const prefersReduced = useReducedMotion()
+  const labels: Record<ActivityFilterValue, string> = {
+    all: t('common.all'),
+    sent: t('mobile.sent'),
+    received: t('mobile.received'),
+    swaps: t('mobile.swaps'),
+  }
 
   const selectFilter = (next: ActivityFilterValue) => {
     if (next === value) return
@@ -42,7 +48,7 @@ export default function ActivityFilter({
               transition={prefersReduced ? { duration: 0 } : { duration: 0.18, ease: EASE_IN_OUT_QUINT_TUPLE }}
             />
           ) : null}
-          <span className='activity-filter__label'>{t(option === 'all' ? 'common.all' : 'mobile.' + option)}</span>
+          <span className='activity-filter__label'>{labels[option]}</span>
         </button>
       ))}
     </div>

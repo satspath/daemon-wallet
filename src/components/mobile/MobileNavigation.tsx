@@ -35,6 +35,15 @@ function Actions({ active }: { active: Tool }) {
   const disabled: Tool[] = offline ? ['send', 'receive', 'swap'] : swapAvailable ? [] : ['swap']
   if (booting && !dataReady) return null
 
+  const hints: Record<Tool, string> = {
+    send: t('mobile.send'),
+    receive: t('mobile.receive'),
+    scan: t('mobile.scan'),
+    activity: t('mobile.activity'),
+    contacts: t('mobile.contacts'),
+    swap: t('mobile.swap'),
+    security: t('mobile.security'),
+  }
   const select = (next: Tool) => {
     if (next === active || disabled.includes(next)) return
     if (next === 'contacts' || next === 'security') {
@@ -68,7 +77,7 @@ function Actions({ active }: { active: Tool }) {
         swap: t('wallet.swap'),
         security: t('settings.security'),
       }}
-      hint={t('mobile.' + active)}
+      hint={hints[active]}
       navLabel={t('wallet.walletActions')}
       dark={dark}
       themeLabel={t(dark ? 'mobile.light' : 'mobile.dark')}
