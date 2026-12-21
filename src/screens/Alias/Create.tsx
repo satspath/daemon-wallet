@@ -22,11 +22,13 @@ type Step = 'name' | 'routes' | 'review'
 type Availability = 'idle' | 'checking' | 'available' | 'taken' | 'unknown'
 
 export default function AliasCreate() {
-  const { navigate } = useContext(NavigationContext)
+  const { navigate, screen } = useContext(NavigationContext)
   const { t } = useTranslation()
   const [step, setStep] = useState<Step>('name')
   const [name, setName] = useState('')
-  const [domain, setDomain] = useState<AliasDomain>('daemon.satspath.com')
+  const [domain, setDomain] = useState<AliasDomain>(
+    screen === Pages.AliasFounders ? FOUNDERS_DOMAIN : 'daemon.satspath.com',
+  )
   const [foundersCode, setFoundersCode] = useState('')
   const [availability, setAvailability] = useState<Availability>('idle')
   const [draft, setDraft] = useState<RoutesDraft>({ onchain: '', lightning: '' })

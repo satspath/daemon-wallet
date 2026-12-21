@@ -14,7 +14,7 @@
   /* Optical grid & layout cadence (6-column Swiss rhythm) */
   --sp-grid-cols: 6;
   --sp-grid-gutter: 1.5rem;
-  --sp-home-max: 930px;
+  --sp-home-max: 65rem;
   --sp-detail-max: 680px;
   --sp-masthead-h: 4rem;
   --sp-dock-h: 3.5rem;
@@ -495,7 +495,7 @@ hr {
     background: var(--bg);
   }
 
-  /* Wallet home optical column: up to 930px content width */
+  /* Wallet home aligned with the masthead */
   .desktop-wallet-main--root .wallet-home-content > .content-shell > div {
     width: 100%;
     max-width: calc(var(--sp-home-max) + 4rem);

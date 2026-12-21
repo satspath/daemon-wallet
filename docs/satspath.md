@@ -32,16 +32,22 @@ These are eligibility checks only; not every route is guaranteed to be available
 
 The SDK receives no spending credentials. Standard handoffs use `createWalletAdapter(sdk).prepare(...)` from the pinned package. The wallet discards in-flight results and active quotes whenever inputs change, the sheet closes, the wallet identity changes, or the network, operator, permissions, or spendable balance change.
 
+## Papel appearance
+
+Use the sun or moon menu beside the language selector on the welcome screen, or open **Settings → Theme** in the wallet. Both controls share one preference. **Auto** follows system changes. **Light** and **Dark** persist across reloads. The two landscape engravings ship with the app and use the same layout.
+
 ## Claim and receive on the mainnet pilot
 
-[Architecture diagram in Spanish](./daemon-wallet-architecture.svg) · [Editable Mermaid diagram](./daemon-wallet-architecture.mmd)
+[Wallet, payments and daemon overview in Spanish](./daemon-wallet-architecture.svg) · [Editable technical diagram in Mermaid](./daemon-wallet-architecture.mmd)
+
+On Bitcoin mainnet, the pilot wallet shows **SatsPath Founders** above **Claim alias** when the wallet and operator networks match. With passkey alias registration enabled, the welcome screen also offers **SatsPath Founders**. This shortcut opens the alias registration form with `@satspath.com` selected and an empty access code. Ordinary registration still defaults to `@daemon.satspath.com`.
 
 The alias panel uses the Arkade and Bitcoin boarding addresses from `getDisplayAddresses` after Executor registration. Both pilot domains require all three routes. If the local Lightning receiver is off, expand **Activate Lightning with Arkade** and review the disclosure before enabling it. The wallet waits for the active receiver’s stable LNURL before review. The service rejects incomplete claims before reservation. Linking these destinations publicly can reveal that they belong to one wallet.
 
 Use [the HTTPS wallet](https://daemon.satspath.com) for both types of claim. Local HTTP previews cannot submit credentials.
 
 - **Claim alias** registers `@daemon.satspath.com` using `POST /api/aliases/register`. Anyone can submit the name, domain and reviewed routes without an access code. The service stores each name independently of the four legacy daemon instances. Per Cloudflare location the public endpoint allows 600 requests per minute per shared IP and six attempts per minute per Lightning receiver.
-- **Founders · @satspath.com** registers `@satspath.com` through `POST /api/aliases/founders`. The confirmation sends the shared code in the authorization header and the reviewed routes as JSON. The wallet clears the field on submission. The service checks the origin and the private verifier and limits attempts to six per minute per client IP at each Cloudflare location. Anyone with the phrase can claim an available name. The code cannot replace a reserved destination. Root reservations use an independent registry. Existing records for `chello`, `mutinynet-ark` and `signet-onchain` are protected.
+- **SatsPath Founders · @satspath.com** registers `@satspath.com` through `POST /api/aliases/founders`. The confirmation sends the shared code in the authorization header and the reviewed routes as JSON. The wallet clears the field on submission. The service checks the origin and the private verifier and limits attempts to six per minute per client IP at each Cloudflare location. Anyone with the phrase can claim an available name. The code cannot replace a reserved destination. Root reservations use an independent registry. Existing records for `chello`, `mutinynet-ark` and `signet-onchain` are protected.
 
 In the records below, `<domain>` is the selected domain. The wallet rechecks wallet scope, network, operator, addresses and receiver, then requires a matching publication receipt. Wait 45 seconds after a timeout and retry with the same alias and destinations. A different destination is rejected. A removed published record requires operator intervention.
 

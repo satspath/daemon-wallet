@@ -5,7 +5,6 @@ import ButtonsOnBottom from '../../components/ButtonsOnBottom'
 import { NavigationContext, Pages } from '../../providers/navigation'
 import Padded from '../../components/Padded'
 import NewPassword from '../../components/NewPassword'
-import SignalField from '../../components/SignalField'
 import { FlowContext } from '../../providers/flow'
 import Content from '../../components/Content'
 import Header from '../../components/Header'
@@ -75,12 +74,10 @@ export default function InitPassword() {
       <Header text={t('init.createNewWallet')} back />
       <div className='dw-sub-plate-wrap'>
         <div className='dw-sub-plate' aria-hidden='true'>
-          <div className='dw-hero-plate__art'>
-            <SignalField variant='unlock' />
-          </div>
+          <div className='dw-hero-plate__art' />
           <div className='dw-sub-plate__scrim' />
           <div className='dw-sub-plate__brand'>
-            <BrandMark size={32} variant='light' />
+            <BrandMark size={32} />
             <span className='dw-sub-plate__label'>SatsPath</span>
           </div>
         </div>

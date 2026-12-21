@@ -6,7 +6,6 @@ import { WalletContext } from '../../providers/wallet'
 import { consoleError } from '../../lib/logs'
 import BrandMark from '../../components/BrandMark'
 import NeedsPassword from '../../components/NeedsPassword'
-import SignalField from '../../components/SignalField'
 import { NavigationContext, Pages } from '../../providers/navigation'
 import { useTranslation } from '../../providers/language'
 import './home-en-registro.css'
@@ -58,9 +57,8 @@ export default function Unlock() {
     <main className='dw-unlock-shell' aria-label={t('unlock.title')}>
       <div className='dw-unlock-panel'>
         <header className='dw-unlock-plate'>
-          <SignalField variant='unlock' />
           <div className='dw-unlock-plate__brand'>
-            <BrandMark size={36} variant='light' />
+            <BrandMark size={36} />
             SatsPath
           </div>
           <h1>Daemon Wallet</h1>

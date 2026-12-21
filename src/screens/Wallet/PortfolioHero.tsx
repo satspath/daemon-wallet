@@ -1,7 +1,6 @@
 import { forwardRef, useContext } from 'react'
 import { usePortfolioBalanceDisplay } from '../../hooks/usePortfolioBalanceDisplay'
 import { PrivacyAmount } from '../../components/PrivacyAmount'
-import SignalField from '../../components/SignalField'
 import { WalletContext } from '../../providers/wallet'
 import { ConfigContext } from '../../providers/config'
 import { BackupContext } from '@/providers/backup'
@@ -53,10 +52,7 @@ function PrivacyToggleIcon({ visible }: { visible: boolean }) {
   )
 }
 
-/**
- * Wide dark ink balance plate paired with SatsPath optical engraving art.
- * Left-aligned editorial Geist balance typography + explicit privacy toggle.
- */
+/** Dim the landscape behind long amounts and keep the privacy toggle in reach. */
 const PortfolioHero = forwardRef<HTMLDivElement, PortfolioHeroProps>(function PortfolioHero(
   { collapseProgress = 0 },
   ref,
@@ -86,14 +82,12 @@ const PortfolioHero = forwardRef<HTMLDivElement, PortfolioHeroProps>(function Po
 
   return (
     <section className='dw-hero-plate' aria-label={t('common.balance')}>
-      <div className='dw-hero-plate__art' aria-hidden='true'>
-        <SignalField variant='hero' />
-      </div>
+      <div className='dw-hero-plate__art' data-wide-amount={displayedLength > 10} aria-hidden='true' />
       <div className='dw-hero-plate__scrim' aria-hidden='true' />
 
       <div className='dw-hero-plate__content'>
         <div className='dw-hero-plate__meta'>
-          <span className='dw-hero-plate__eyebrow'>{t('common.balance')}</span>
+          <h1 className='dw-hero-plate__eyebrow'>{t('common.balance')}</h1>
           <button
             type='button'
             className='dw-hero-plate__privacy-btn'

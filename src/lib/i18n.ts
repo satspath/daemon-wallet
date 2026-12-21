@@ -82,7 +82,7 @@ export const translations = {
         'Could not confirm. Check the alias, wallet compatibility and code expiration. Verify the destinations before trying again.',
     },
     alias: {
-      cardDescription: 'Alias and public keys',
+      cardDescription: 'Receive payments with one name across Bitcoin, Lightning and Arkade.',
       claimAction: 'Claim alias',
       claimAnotherAction: 'Claim another',
       claimConfirmAction: 'Confirm and claim',
@@ -1499,7 +1499,7 @@ export const translations = {
         'No se pudo confirmar. Revisá el alias, la compatibilidad de la wallet y el vencimiento del código. Verificá los destinos antes de reintentar.',
     },
     alias: {
-      cardDescription: 'Alias y claves públicas',
+      cardDescription: 'Cobra con un solo nombre en Bitcoin, Lightning y Arkade.',
       claimAction: 'Reclamar alias',
       claimAnotherAction: 'Reclamar otro',
       claimConfirmAction: 'Confirmar y reclamar',
@@ -2936,7 +2936,7 @@ export const translations = {
         'Não foi possível confirmar. Confira o alias, a compatibilidade da carteira e a validade do código. Verifique os destinos antes de tentar novamente.',
     },
     alias: {
-      cardDescription: 'Apelido e chaves públicas',
+      cardDescription: 'Receba com um único nome em Bitcoin, Lightning e Arkade.',
       claimAction: 'Reivindicar apelido',
       claimAnotherAction: 'Registrar outro',
       claimConfirmAction: 'Confirmar e registrar',

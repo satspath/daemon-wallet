@@ -114,6 +114,7 @@ export enum Pages {
   WalletSwap,
   AliasCreate,
   AliasHome,
+  AliasFounders,
 }
 
 // Root pages - switches between these get no animation
@@ -176,6 +177,7 @@ export const pageComponent = (page: Pages): JSX.Element => {
       return <AppIntentScreen />
     case Pages.Init:
       return <Init />
+    case Pages.AliasFounders:
     case Pages.AliasCreate:
       return <AliasCreate />
     case Pages.AliasHome:

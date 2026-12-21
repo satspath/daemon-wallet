@@ -3,7 +3,8 @@ import LightningChoice from './LightningChoice'
 import { mainnetOffer } from '../lib/bolt12'
 import LinkWallet from './LinkWallet'
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import { Crown, AtSign, Check, Copy, KeyRound, ShieldAlert, X } from 'lucide-react'
+import FoundersButton from './FoundersButton'
+import { Check, Copy, KeyRound, ShieldAlert, X } from 'lucide-react'
 import NostrAliasCheck from './NostrAliasCheck'
 import AliasRails from './AliasRails'
 import { isEligibleRailsContext, isValidBlinkAddress } from '../lib/aliasRails'
@@ -723,12 +724,12 @@ export default function AliasPanel() {
       <section
         aria-label='SatsPath'
         data-testid='alias-panel'
-        className='dw-alias-panel w-full rounded-2xl border border-border px-4 py-3.5 lg:p-5'
+        className='dw-alias-panel w-full rounded-[1.25rem] border border-border p-4 lg:p-6'
       >
         <div className='flex flex-col gap-3 lg:gap-5'>
           <div className='flex min-w-0 items-center gap-3'>
-            <div className='flex size-9 shrink-0 items-center justify-center rounded-full border border-border bg-background text-foreground lg:size-11'>
-              <AtSign size={20} strokeWidth={1.75} aria-hidden />
+            <div className='flex size-10 shrink-0 items-center justify-center rounded-xl bg-[var(--dw-ink)] lg:size-12'>
+              <BrandMark size={26} variant='light' />
             </div>
             <div className='min-w-0 flex-1'>
               <h2 className='dw-section__title'>SatsPath</h2>
@@ -743,7 +744,7 @@ export default function AliasPanel() {
                   </p>
                 ))
               ) : (
-                <div role='status' className='mt-0.5 text-[13px] leading-snug text-muted-foreground'>
+                <div role='status' className='mt-1 text-[13px] leading-snug text-muted-foreground lg:text-sm'>
                   {pending ? (
                     <>
                       {pendingNames?.map((name) => (
@@ -782,11 +783,14 @@ export default function AliasPanel() {
           ) : null}
 
           <div className='grid grid-cols-2 gap-2 lg:gap-2.5'>
+            {activePilot && network === 'bitcoin' && !hasNetworkMismatch ? (
+              <FoundersButton onClick={() => openSheet('claim', true)} />
+            ) : null}
             <button
               type='button'
               data-testid='alias-open-claim'
               onClick={() => openSheet('claim')}
-              className='min-h-11 min-w-0 rounded-xl bg-primary px-2 py-2 text-center text-[13px] font-medium leading-tight text-primary-foreground transition-transform duration-150 active:scale-[0.98] lg:col-span-2 lg:text-sm motion-safe:hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] motion-reduce:transition-none motion-reduce:active:scale-100'
+              className='min-h-11 min-w-0 rounded-full bg-primary px-2 py-2 text-center text-[13px] font-medium leading-tight text-primary-foreground transition-transform duration-150 active:scale-[0.98] lg:col-span-2 lg:text-sm motion-safe:hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] motion-reduce:transition-none motion-reduce:active:scale-100'
             >
               {t('alias.claimAction')}
             </button>
@@ -794,23 +798,11 @@ export default function AliasPanel() {
               type='button'
               data-testid='alias-open-keys'
               onClick={() => openSheet('keys')}
-              className='inline-flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-xl border border-border bg-background px-2 py-2 text-center text-[13px] font-medium leading-tight text-foreground transition duration-150 hover:bg-muted/60 active:scale-[0.98] lg:col-span-2 lg:text-sm motion-safe:hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] motion-reduce:transition-none motion-reduce:active:scale-100'
+              className='inline-flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-full border border-border bg-background px-2 py-2 text-center text-[13px] font-medium leading-tight text-foreground transition duration-150 hover:bg-muted/60 active:scale-[0.98] lg:col-span-2 lg:text-sm motion-safe:hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] motion-reduce:transition-none motion-reduce:active:scale-100'
             >
               <KeyRound size={13} strokeWidth={1.75} aria-hidden className='shrink-0' />
               <span className='min-w-0'>{t('alias.keysAction')}</span>
             </button>
-            {activePilot && network === 'bitcoin' && !hasNetworkMismatch ? (
-              <button
-                type='button'
-                data-testid='alias-open-founders'
-                onClick={() => openSheet('claim', true)}
-                className='col-span-2 inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-border bg-background px-2 py-2 text-xs font-semibold text-foreground hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)]'
-              >
-                <Crown size={15} strokeWidth={1.75} aria-hidden />
-                <span>Founders</span>
-                <span className='font-mono text-muted-foreground'>@satspath.com</span>
-              </button>
-            ) : null}
             {isTesterAuthHost && svcWallet && current && network === 'bitcoin' && !hasNetworkMismatch ? (
               <LinkWallet
                 key={scopeKey + current.ark}
@@ -837,7 +829,7 @@ export default function AliasPanel() {
             <div className='flex min-w-0 items-center gap-2.5'>
               <BrandMark size={32} variant='auto' />
               <h2 className='truncate font-heading text-lg font-semibold tracking-[-0.02em] text-foreground'>
-                {t('alias.sheetTitle')}
+                {founder && activeTab === 'claim' ? 'SatsPath Founders' : t('alias.sheetTitle')}
               </h2>
             </div>
             <button

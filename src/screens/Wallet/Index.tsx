@@ -136,10 +136,7 @@ export default function Wallet() {
           maskedBalance={maskedPortfolioBalance}
         />
         <WalletStaggerContainer animate={shouldStagger} className='home-stack dw-home-stack' hold={bootAnimActive}>
-          <WalletStaggerChild
-            animate={shouldStagger}
-            className={shouldStagger && !bootAnimActive ? 'dw-hero-zone dw-hero-zone--enter' : 'dw-hero-zone'}
-          >
+          <WalletStaggerChild animate={shouldStagger} className='dw-hero-zone'>
             <div className='dw-hero-chassis'>
               <PortfolioHero ref={balanceRef} collapseProgress={balanceCollapseProgress} />
               <HomeQuickActions operatorUnavailable={operatorInfo.unreachable || Boolean(revalidatingOperator)} />

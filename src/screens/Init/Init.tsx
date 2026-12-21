@@ -3,7 +3,8 @@ import { generateMnemonic } from '@scure/bip39'
 import { wordlist } from '@scure/bip39/wordlists/english'
 import { PasskeyCancelled, PrfUnavailable, type ServiceWorkerWalletMode } from '@arkade-os/sdk'
 import Button from '../../components/Button'
-import { AtSign, ChevronDown, Fingerprint, Globe, KeyRound, LogIn, Plus, RotateCcw } from 'lucide-react'
+import FoundersButton from '../../components/FoundersButton'
+import { AtSign, ChevronDown, Fingerprint, Globe, KeyRound, LogIn, Moon, Plus, RotateCcw, Sun } from 'lucide-react'
 import { NavigationContext, Pages } from '../../providers/navigation'
 import { OperatorContext } from '../../providers/operator'
 import { operatorErrorText } from '../../lib/operator'
@@ -16,7 +17,6 @@ import { defaultPassword, isMainnet } from '../../lib/constants'
 import { isBiometricsSupported } from '../../lib/biometrics'
 import { createPasskeyWallet, loginWithPasskey, PasskeyNotConfirmed, type PasskeyWallet } from '../../lib/passkey'
 import { consoleError } from '../../lib/logs'
-import SignalField from '../../components/SignalField'
 import BrandMark from '../../components/BrandMark'
 import BoltOutlineIcon from '../../icons/BoltOutline'
 import GlobeOutlineIcon from '../../icons/GlobeOutline'
@@ -26,7 +26,7 @@ import { DevModeContext } from '../../providers/devMode'
 import Toggle from '../../components/Toggle'
 import { translate, useTranslation } from '../../providers/language'
 import { ConfigContext } from '../../providers/config'
-import { Language } from '../../lib/types'
+import { Language, Themes } from '../../lib/types'
 import { activateDocumentSurface } from '../../lib/documentSurface'
 import { AliasControlFailure, aliasServiceAvailable, signInWithAliasPasskey } from '../../lib/aliasControl'
 import { controlErrorText } from '../Alias/messages'
@@ -43,6 +43,28 @@ function BulletPoint({ icon, title, text }: { icon: ReactElement; title: string;
         <p className='dw-init-bullet__text'>{text}</p>
       </div>
     </li>
+  )
+}
+
+function WelcomeTheme() {
+  const { config, effectiveTheme, updateConfig } = useContext(ConfigContext)
+  const { t } = useTranslation()
+  const Icon = effectiveTheme === Themes.Dark ? Moon : Sun
+
+  return (
+    <div className='dw-init-theme'>
+      <Icon size={18} aria-hidden='true' />
+      <select
+        aria-label={t('settings.theme')}
+        title={t('settings.theme')}
+        value={config.theme}
+        onChange={(event) => updateConfig({ ...config, theme: event.target.value as Themes })}
+      >
+        <option value={Themes.Auto}>{t('settings.auto')}</option>
+        <option value={Themes.Light}>{t('settings.light')}</option>
+        <option value={Themes.Dark}>{t('settings.dark')}</option>
+      </select>
+    </div>
   )
 }
 
@@ -88,7 +110,15 @@ export default function Init() {
   const [hdRotation, setHdRotation] = useState(false)
   const passkeyAttempt = useRef(0)
 
-  useLayoutEffect(() => activateDocumentSurface({ className: 'dw-welcome-active', themeColor: '#050506' }), [])
+  const { effectiveTheme } = useContext(ConfigContext)
+  useLayoutEffect(
+    () =>
+      activateDocumentSurface({
+        className: 'dw-welcome-active',
+        themeColor: effectiveTheme === Themes.Dark ? '#12110f' : '#f6f1e6',
+      }),
+    [effectiveTheme],
+  )
 
   // A passkey result that lands after another setup started, or after Init unmounted, belongs to an abandoned
   // attempt; Connect's PRF branch drops any stored secret, so acting on it could delete that setup's words.
@@ -219,81 +249,90 @@ export default function Init() {
       <section className='dw-init-plate'>
         <header className='dw-init-bar'>
           <div className='dw-init-brand-row'>
-            <BrandMark size={40} variant='light' />
+            <BrandMark size={40} />
             <span>SatsPath</span>
           </div>
-          <WelcomeLanguage />
+          <div className='dw-init-preferences'>
+            <WelcomeTheme />
+            <WelcomeLanguage />
+          </div>
         </header>
-        <div className='dw-init-wave'>
-          <SignalField variant='init' />
-        </div>
-        <div className='dw-init-copy'>
-          {/* Triple-tap the welcome heading to toggle devMode (hidden gesture) */}
-          <h1 onClick={handleTap} data-testid='onboarding-devmode-tap' className='dw-init-heading'>
-            Daemon Wallet
-          </h1>
-          <p>{t('init.subtitle')}</p>
-        </div>
-        <div className='dw-init-actions'>
-          {error || passkeyError ? (
-            <div role='alert' className='dw-init-error'>
-              <ErrorMessage text={passkeyError} error={Boolean(passkeyError)} />
-              <ErrorMessage
-                error={error}
-                text={operatorErrorText(operatorInfo, t('init.operatorUnreachable'), t('errors.outdatedWallet'))}
-              />
-            </div>
-          ) : null}
-          {showAliases ? (
-            <>
-              <p className='dw-init-alias-tagline'>{t('ownAlias.tagline')}</p>
-              <Button
+        <div className='dw-init-landscape' aria-hidden='true' />
+        <div className='dw-init-intro'>
+          <div className='dw-init-copy'>
+            {/* Triple-tap the welcome heading to toggle devMode (hidden gesture) */}
+            <h1 onClick={handleTap} data-testid='onboarding-devmode-tap' className='dw-init-heading'>
+              Daemon Wallet
+            </h1>
+            <p>{t('init.subtitle')}</p>
+          </div>
+          <div className='dw-init-actions'>
+            {error || passkeyError ? (
+              <div role='alert' className='dw-init-error'>
+                <ErrorMessage text={passkeyError} error={Boolean(passkeyError)} />
+                <ErrorMessage
+                  error={error}
+                  text={operatorErrorText(operatorInfo, t('init.operatorUnreachable'), t('errors.outdatedWallet'))}
+                />
+              </div>
+            ) : null}
+            {showAliases ? (
+              <>
+                <p className='dw-init-alias-tagline'>{t('ownAlias.tagline')}</p>
+                <Button
+                  onClick={() => {
+                    abandonPasskeyAttempt()
+                    navigate(Pages.AliasCreate)
+                  }}
+                  icon={<AtSign size={18} aria-hidden='true' />}
+                  label={t('ownAlias.createAlias')}
+                  testId='create-alias'
+                />
+                <Button
+                  onClick={handleAliasSignIn}
+                  icon={<LogIn size={17} aria-hidden='true' />}
+                  label={t('ownAlias.haveAlias')}
+                  secondary
+                />
+                <FoundersButton
+                  onClick={() => {
+                    abandonPasskeyAttempt()
+                    navigate(Pages.AliasFounders)
+                  }}
+                />
+              </>
+            ) : null}
+            <Button
+              disabled={error || !operatorReady}
+              onClick={passkeyMode ? () => setPasskeyStep('intro') : handleNewWallet}
+              icon={<Plus size={18} aria-hidden='true' />}
+              label={t(passkeyMode ? 'init.createWithPasskey' : 'init.createWallet')}
+              clear={showAliases}
+            />
+            <Button
+              clear={showAliases}
+              secondary={!showAliases}
+              disabled={error}
+              onClick={passkeyMode ? handlePasskeyLogin : handleOldWallet}
+              icon={
+                passkeyMode ? <Fingerprint size={18} aria-hidden='true' /> : <RotateCcw size={17} aria-hidden='true' />
+              }
+              label={t(passkeyMode ? 'init.logInWithPasskey' : 'init.restoreWallet')}
+            />
+            {supportsPasskeys ? (
+              <button
+                type='button'
+                className='dw-init-passkey-link'
                 onClick={() => {
-                  abandonPasskeyAttempt()
-                  navigate(Pages.AliasCreate)
+                  setPasskeyError('')
+                  setShowPasskeyUI(!showPasskeyUI)
                 }}
-                icon={<AtSign size={18} aria-hidden='true' />}
-                label={t('ownAlias.createAlias')}
-                testId='create-alias'
-              />
-              <Button
-                onClick={handleAliasSignIn}
-                icon={<LogIn size={17} aria-hidden='true' />}
-                label={t('ownAlias.haveAlias')}
-                secondary
-              />
-            </>
-          ) : null}
-          <Button
-            disabled={error || !operatorReady}
-            onClick={passkeyMode ? () => setPasskeyStep('intro') : handleNewWallet}
-            icon={<Plus size={18} aria-hidden='true' />}
-            label={t(passkeyMode ? 'init.createWithPasskey' : 'init.createWallet')}
-            clear={showAliases}
-          />
-          <Button
-            clear={showAliases}
-            secondary={!showAliases}
-            disabled={error}
-            onClick={passkeyMode ? handlePasskeyLogin : handleOldWallet}
-            icon={
-              passkeyMode ? <Fingerprint size={18} aria-hidden='true' /> : <RotateCcw size={17} aria-hidden='true' />
-            }
-            label={t(passkeyMode ? 'init.logInWithPasskey' : 'init.restoreWallet')}
-          />
-          {supportsPasskeys ? (
-            <button
-              type='button'
-              className='dw-init-passkey-link'
-              onClick={() => {
-                setPasskeyError('')
-                setShowPasskeyUI(!showPasskeyUI)
-              }}
-            >
-              {passkeyMode ? <KeyRound size={17} aria-hidden='true' /> : <Fingerprint size={18} aria-hidden='true' />}
-              {t(passkeyMode ? 'init.orUseAMnemonic' : 'init.orUseAPasskey')}
-            </button>
-          ) : null}
+              >
+                {passkeyMode ? <KeyRound size={17} aria-hidden='true' /> : <Fingerprint size={18} aria-hidden='true' />}
+                {t(passkeyMode ? 'init.orUseAMnemonic' : 'init.orUseAPasskey')}
+              </button>
+            ) : null}
+          </div>
         </div>
       </section>
       <ul className='dw-init-bullets'>

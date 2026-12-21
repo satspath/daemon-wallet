@@ -1,57 +1,52 @@
-/*
- * SatsPath "En registro" scoped surface stylesheet.
- * Applies exclusively to Wallet home/dashboard, Unlock, Init screens, and SignalField.
- * Color system: Tinta #050506, Smoked glass #17191C, Engraved silver #A7A9A7,
- * Marfil #EEEAE2, Señal #FF273F (point/path/active only), #A9162A (text on ivory).
- */
-
-/* -------------------------------------------------------------------------- */
-/* Scoped surface tokens                                                      */
-/* -------------------------------------------------------------------------- */
-
+/* Papel uses the same mountain composition in daylight and at night.
+   The selected image is loaded by the surfaces that display it. */
 .dw-home-content,
 .dw-init-surface,
 .dw-init-sub-surface,
 .dw-unlock-shell {
-  --dw-ink: #050506;
-  --dw-smoke: #17191c;
-  --dw-silver: #a7a9a7;
-  --dw-ivory: #eeeae2;
-  --dw-signal: #ff273f;
-  --dw-signal-text: #a9162a;
-
-  /* Light mode (Marfil ground) */
-  --dw-plate-bg: #050506;
-  --dw-plate-rim: rgb(5 5 6 / 0.16);
-  --dw-plate-inner-rim: rgb(238 234 226 / 0.09);
-  --dw-plate-shadow: 0 1px 0 rgb(255 255 255 / 0.5), 0 14px 30px -20px rgb(5 5 6 / 0.55);
-
+  --dw-landscape: url('/brand/cordillera.jpg');
+  --dw-print: multiply;
+  --dw-serif: Georgia, 'Times New Roman', serif;
+  --dw-ink: #241e19;
+  --dw-text: #241e19;
+  --dw-contrast: #fffaf3;
+  --dw-muted: #61564a;
+  --dw-signal: #bd3721;
+  --dw-action-text: #9b2f20;
+  --dw-focus: #991d0f;
+  --dw-plate-bg: #faf5e9;
+  --dw-plate-rim: #bfb19b;
+  --dw-plate-shadow: 0 3px 0 #d4c8b6;
   --dw-surface: #f7f4ee;
   --dw-surface-hover: #efebe1;
-  --dw-rule: rgb(5 5 6 / 0.12);
-  --dw-rule-strong: rgb(5 5 6 / 0.22);
-  --dw-muted: #585b58;
-  --dw-action-text: #a9162a;
-  --dw-focus: #a9162a;
+  --dw-tint: #efe6d9;
+  --dw-rule: rgb(67 49 30 / 0.16);
+  --dw-rule-strong: #bcb1a1;
+  --dw-founders: #9f3023;
+  --dw-founders-hover: #822015;
+  --dw-founders-text: #fff9ef;
 }
 
-html.palette-dark .dw-home-content,
-html.palette-dark .dw-init-surface,
-html.palette-dark .dw-init-sub-surface,
-html.palette-dark .dw-unlock-shell {
-  /* Dark mode (Tinta ground with elevated smoked glass plates) */
-  --dw-plate-bg: #0d0f12;
-  --dw-plate-rim: rgb(238 234 226 / 0.16);
-  --dw-plate-inner-rim: rgb(238 234 226 / 0.07);
-  --dw-plate-shadow: 0 18px 40px -24px rgb(0 0 0 / 0.85);
-
-  --dw-surface: #111316;
-  --dw-surface-hover: #17191c;
-  --dw-rule: rgb(238 234 226 / 0.11);
-  --dw-rule-strong: rgb(238 234 226 / 0.2);
-  --dw-muted: #a7a9a7;
-  --dw-action-text: #eeeae2;
-  --dw-focus: #ff273f;
+html.palette-dark :is(.dw-home-content, .dw-init-surface, .dw-init-sub-surface, .dw-unlock-shell) {
+  --dw-landscape: url('/brand/cordillera-noche.jpg');
+  --dw-print: screen;
+  --dw-text: #f7ebd7;
+  --dw-contrast: #211a13;
+  --dw-muted: #c1b5a3;
+  --dw-signal: #ff764c;
+  --dw-action-text: #ffc598;
+  --dw-focus: #ffab79;
+  --dw-plate-bg: #171511;
+  --dw-plate-rim: #564431;
+  --dw-plate-shadow: 0 3px 0 #33291e;
+  --dw-surface: #191714;
+  --dw-surface-hover: #26221c;
+  --dw-tint: #30291f;
+  --dw-rule: rgb(232 204 164 / 0.16);
+  --dw-rule-strong: #65533e;
+  --dw-founders: #ff815b;
+  --dw-founders-hover: #ff9670;
+  --dw-founders-text: #29130a;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -72,36 +67,6 @@ html.palette-dark .dw-unlock-shell {
 .sf-root--hero {
   right: 0;
   left: 0;
-}
-
-/* Only draw on first arrival, after the boot screen has cleared. */
-@media (prefers-reduced-motion: no-preference) {
-  .dw-init-plate,
-  .dw-hero-zone--enter {
-    .sf-trace {
-      stroke-dasharray: 1;
-      animation: sf-draw 840ms cubic-bezier(0.35, 0, 0.25, 1) 100ms backwards;
-    }
-
-    .sf-terminal {
-      transform-box: fill-box;
-      transform-origin: center;
-      animation: sf-arrive 320ms var(--sp-ease) 820ms backwards;
-    }
-  }
-}
-
-@keyframes sf-draw {
-  from {
-    stroke-dashoffset: 1;
-  }
-}
-
-@keyframes sf-arrive {
-  from {
-    opacity: 0;
-    transform: scale(0.4);
-  }
 }
 
 .sf-signal-halo {
@@ -354,7 +319,7 @@ html.palette-dark .dw-unlock-shell {
 
 .wallet-home-content.dw-home-content > .content-shell > div.dw-home-padded {
   width: 100%;
-  max-width: 60rem;
+  max-width: calc(var(--sp-home-max) + 2.5rem);
   min-height: auto;
   margin-inline: auto;
   padding: 0 1rem calc(3.5rem + env(safe-area-inset-bottom, 0px)) !important;
@@ -383,7 +348,7 @@ html.palette-dark .dw-unlock-shell {
   position: relative;
   width: 100%;
   overflow: hidden;
-  border-radius: 1.5rem;
+  border-radius: 1rem;
   border: 1px solid var(--dw-plate-rim);
   background: var(--dw-plate-bg);
   box-shadow: var(--dw-plate-shadow);
@@ -402,8 +367,7 @@ html.palette-dark .dw-unlock-shell {
   align-items: center;
   overflow: hidden;
   background: var(--dw-plate-bg);
-  box-shadow: inset 0 1px 0 var(--dw-plate-inner-rim);
-  color: var(--dw-ivory);
+  color: var(--dw-text);
 }
 
 .dw-hero-plate__art {
@@ -414,9 +378,10 @@ html.palette-dark .dw-unlock-shell {
   pointer-events: none;
 }
 
-.dw-hero-plate .dw-hero-plate__art {
-  background: radial-gradient(ellipse at 85% 25%, var(--dw-smoke), transparent 63%);
-  mask-image: linear-gradient(black 65%, transparent);
+.dw-hero-plate__art,
+.dw-unlock-plate::before {
+  background: var(--dw-landscape) right 45% / 70% auto no-repeat;
+  mix-blend-mode: var(--dw-print);
 }
 
 .dw-hero-plate__scrim {
@@ -424,13 +389,27 @@ html.palette-dark .dw-unlock-shell {
   inset: 0;
   z-index: 1;
   pointer-events: none;
-  background: linear-gradient(
-    90deg,
-    var(--dw-plate-bg) 0%,
-    color-mix(in srgb, var(--dw-plate-bg) 96%, transparent) 36%,
-    color-mix(in srgb, var(--dw-plate-bg) 65%, transparent) 57%,
-    transparent 81%
-  );
+  background: linear-gradient(90deg, var(--dw-plate-bg) 25%, transparent 54%);
+}
+
+@media (max-width: 63.999rem) {
+  .dw-hero-plate .dw-hero-plate__art {
+    background-size: max(85%, 18.75rem) auto;
+    background-position: calc(100% + 1.75rem) 44%;
+  }
+
+  .dw-hero-plate__scrim {
+    background: linear-gradient(
+      90deg,
+      var(--dw-plate-bg) 26%,
+      color-mix(in srgb, var(--dw-plate-bg) 90%, transparent) 55%,
+      transparent 76%
+    );
+  }
+}
+
+.dw-hero-plate__art[data-wide-amount='true'] {
+  opacity: 0.24;
 }
 
 .dw-hero-plate__content {
@@ -441,7 +420,7 @@ html.palette-dark .dw-unlock-shell {
   align-items: flex-start;
   justify-content: center;
   width: 100%;
-  padding: 1.5rem 1.25rem;
+  padding: 1.5rem 1.375rem;
   gap: 0.625rem;
 }
 
@@ -454,12 +433,13 @@ html.palette-dark .dw-unlock-shell {
 
 .dw-hero-plate__eyebrow {
   font-family: var(--font-family-mono);
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   font-weight: 500;
   line-height: 1;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: var(--dw-silver);
+  margin: 0;
+  color: var(--dw-muted);
 }
 
 .dw-hero-plate__privacy-btn {
@@ -469,10 +449,10 @@ html.palette-dark .dw-unlock-shell {
   align-items: center;
   justify-content: center;
   position: relative;
-  border: 1px solid rgb(238 234 226 / 0.18);
-  border-radius: 7px;
-  background: rgb(23 25 28 / 0.72);
-  color: var(--dw-ivory);
+  border: 1px solid var(--dw-plate-rim);
+  border-radius: 50%;
+  background: var(--dw-tint);
+  color: var(--dw-text);
   cursor: pointer;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
@@ -501,8 +481,8 @@ html.palette-dark .dw-unlock-shell {
 
 @media (hover: hover) and (pointer: fine) {
   .dw-hero-plate__privacy-btn:hover {
-    border-color: rgb(238 234 226 / 0.42);
-    background: rgb(238 234 226 / 0.1);
+    border-color: var(--dw-muted);
+    background: var(--dw-surface-hover);
   }
 }
 
@@ -513,7 +493,7 @@ html.palette-dark .dw-unlock-shell {
   font-family: var(--font-family-mono);
   font-size: 0.6875rem;
   letter-spacing: 0.06em;
-  color: var(--dw-silver);
+  color: var(--dw-muted);
 }
 
 .dw-hero-plate__sync-dot {
@@ -555,12 +535,12 @@ html.palette-dark .dw-unlock-shell {
 .dw-hero-balance__amount {
   min-width: 0;
   max-width: 100%;
-  font-family: var(--font-family-sans);
+  font-family: var(--dw-serif);
   font-size: clamp(2rem, 8.8vw, 3.625rem);
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1.02;
   letter-spacing: -0.04em;
-  color: var(--dw-ivory);
+  color: var(--dw-text);
   font-variant-numeric: tabular-nums;
 }
 
@@ -590,7 +570,7 @@ html.palette-dark .dw-unlock-shell {
   font-weight: 500;
   line-height: 1;
   letter-spacing: 0.04em;
-  color: var(--dw-silver);
+  color: var(--dw-muted);
 }
 
 .dw-hero-balance__secondary {
@@ -606,7 +586,7 @@ html.palette-dark .dw-unlock-shell {
   line-height: 1.25;
   letter-spacing: 0.01em;
   font-variant-numeric: tabular-nums;
-  color: var(--dw-silver);
+  color: var(--dw-muted);
 }
 
 .dw-hero-balance__skeleton-wrap {
@@ -620,7 +600,7 @@ html.palette-dark .dw-unlock-shell {
   width: 10.5rem;
   height: clamp(1.875rem, 7vw, 3rem);
   border-radius: 8px;
-  background: rgb(238 234 226 / 0.1);
+  background: var(--dw-tint);
 }
 
 @media (min-width: 40rem) {
@@ -632,25 +612,15 @@ html.palette-dark .dw-unlock-shell {
     padding: 2.25rem 2.25rem 2rem;
     gap: 0.75rem;
   }
-
-  .dw-hero-plate__scrim {
-    background: linear-gradient(
-      90deg,
-      var(--dw-plate-bg) 0%,
-      color-mix(in srgb, var(--dw-plate-bg) 96%, transparent) 30%,
-      color-mix(in srgb, var(--dw-plate-bg) 56%, transparent) 48%,
-      transparent 70%
-    );
-  }
 }
 
 @media (min-width: 64rem) {
-  .dw-hero-plate {
-    min-height: 13.5rem;
+  .dw-hero-plate__content {
+    padding-block: 3rem;
   }
 
-  .dw-hero-plate__content {
-    padding: 2.5rem 2.25rem 2rem;
+  .dw-hero-balance__amount:not([class*='amount--']) {
+    font-size: 4.25rem;
   }
 
   .dw-hero-balance__secondary {
@@ -670,17 +640,17 @@ html.palette-dark .dw-unlock-shell {
   }
 }
 
-/* Glass controls share a single surface between the icon and its label on desktop. */
+/* Quick actions share a single surface between the icon and its label on desktop. */
 .dw-action-strip {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  padding: 0 0.5rem 1.25rem;
+  padding: 1rem 0.5rem 1.25rem;
 }
 
 .dw-action-strip__btn {
-  --face: linear-gradient(160deg, rgb(238 234 226 / 0.19), rgb(238 234 226 / 0.06) 65%), var(--dw-smoke);
-  --rim: rgb(238 234 226 / 0.2);
-  --icon: var(--dw-ivory);
+  --face: var(--dw-tint);
+  --rim: var(--dw-plate-rim);
+  --icon: var(--dw-text);
   position: relative;
   isolation: isolate;
   display: flex;
@@ -692,7 +662,7 @@ html.palette-dark .dw-unlock-shell {
   border: 0;
   border-radius: 0.75rem;
   background: transparent;
-  color: var(--dw-ivory);
+  color: var(--dw-text);
   font-family: var(--font-family-sans);
   cursor: pointer;
   touch-action: manipulation;
@@ -700,9 +670,9 @@ html.palette-dark .dw-unlock-shell {
 }
 
 .dw-action-strip__btn:is([data-action='receive'], [data-action='send']) {
-  --face: linear-gradient(160deg, #f7f4ee, var(--dw-ivory));
-  --rim: rgb(238 234 226 / 0.65);
-  --icon: var(--dw-ink);
+  --face: var(--dw-text);
+  --rim: var(--dw-text);
+  --icon: var(--dw-contrast);
 }
 
 .dw-action-strip__btn::before {
@@ -717,9 +687,6 @@ html.palette-dark .dw-unlock-shell {
   background:
     linear-gradient(110deg, transparent 40%, rgb(255 255 255 / 0.24), transparent 60%) 100% 0 / 300% 100%,
     var(--face);
-  box-shadow:
-    inset 0 1px 0 rgb(238 234 226 / 0.14),
-    0 3px 8px rgb(5 5 6 / 0.24);
 }
 
 .dw-action-strip__btn:active:enabled::before {
@@ -838,7 +805,7 @@ html.palette-dark .dw-unlock-shell {
 @media (min-width: 64rem) {
   .dw-action-strip {
     gap: 0.75rem;
-    padding: 0 2.25rem 2rem;
+    padding: 1rem 2.25rem 2rem;
   }
 
   .dw-action-strip__btn {
@@ -890,14 +857,27 @@ html.palette-dark .dw-unlock-shell {
 
   .dw-dashboard-grid {
     display: grid;
-    grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
-    gap: 1.625rem 2rem;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.55fr);
+    gap: 1.75rem;
     align-items: start;
   }
 
   .dw-slot--alias {
-    grid-column: 2;
+    grid-column: 1;
     grid-row: 1 / span 2;
+  }
+}
+
+.dw-founders {
+  background: var(--dw-founders);
+  border-color: var(--dw-founders);
+  color: var(--dw-founders-text);
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .dw-founders:hover {
+    background: var(--dw-founders-hover);
   }
 }
 
@@ -914,8 +894,8 @@ html.palette-dark .dw-unlock-shell {
   z-index: -1;
   top: 0;
   right: 0;
-  width: 44%;
-  height: 5rem;
+  width: 34%;
+  height: 4rem;
   background: repeating-radial-gradient(circle at 100% 0, var(--dw-rule) 0 1px, transparent 1.5px 6px);
   mask-image: radial-gradient(ellipse at 100% 0, black, transparent 72%);
   pointer-events: none;
@@ -937,12 +917,12 @@ html.palette-dark .dw-unlock-shell {
 
 .dw-section__title {
   margin: 0;
-  font-family: var(--font-family-sans);
-  font-size: 1.125rem;
-  font-weight: 600;
+  font-family: var(--dw-serif);
+  font-size: 1.35rem;
+  font-weight: 500;
   line-height: 1.25;
-  letter-spacing: -0.025em;
-  color: var(--fg);
+  letter-spacing: -0.035em;
+  color: var(--dw-text);
 }
 
 .dw-section__count {
@@ -999,7 +979,7 @@ html.palette-dark .dw-unlock-shell {
 .dw-ledger {
   width: 100%;
   overflow: hidden;
-  border-radius: 1rem;
+  border-radius: 1.25rem;
   border: 1px solid var(--dw-rule);
   background: var(--dw-surface);
 }
@@ -1209,52 +1189,80 @@ html.palette-dark .dw-unlock-shell {
   max-width: none;
 }
 
+html.dw-welcome-active,
+.dw-init-surface {
+  --dw-paper: #f6f1e6;
+}
+
+html.palette-dark.dw-welcome-active,
+html.palette-dark .dw-init-surface {
+  --dw-paper: #12110f;
+}
+
 .dw-init-surface {
   display: flex;
   flex-direction: column;
   height: 100%;
   overflow-y: auto;
+  color: var(--dw-text);
+  background: var(--dw-paper);
 }
 
 html.dw-welcome-active body::before {
-  background: #050506;
+  background: var(--dw-paper);
 }
 
 .dw-init-plate {
-  --gutter: max(1.25rem, env(safe-area-inset-left), env(safe-area-inset-right));
-  display: flex;
-  flex-direction: column;
+  --gutter: max(1.25rem, env(safe-area-inset-left), env(safe-area-inset-right), 6vw);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  grid-template-rows: auto 1fr;
   align-items: center;
   flex: 1 0 auto;
-  padding: clamp(1rem, 3dvh, 2rem) var(--gutter) clamp(1rem, 5dvh, 4rem);
-  background: radial-gradient(ellipse at 50% 28%, var(--dw-smoke), transparent 60%), var(--dw-ink);
-  color: var(--dw-ivory);
+  overflow: clip;
+  padding: max(1.5rem, env(safe-area-inset-top)) max(var(--gutter), (100% - 80rem) / 2) 0;
+  position: relative;
+  isolation: isolate;
+  background: var(--dw-paper);
 }
 
 .dw-init-bar {
+  grid-column: 1 / -1;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  width: min(100%, 88rem);
-  padding-inline: clamp(0rem, 4vw - 1.25rem, 3rem);
+  position: relative;
+  z-index: 1;
 }
 
 .dw-init-brand-row {
   display: flex;
   align-items: center;
   gap: 0.625rem;
-  font-size: 1.25rem;
+  font-family: var(--dw-serif);
+  font-size: 1.55rem;
   font-weight: 600;
   letter-spacing: -0.04em;
 }
 
+.dw-init-preferences {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.dw-init-theme,
 .dw-init-language {
   display: grid;
   align-items: center;
-  color-scheme: dark;
+  color-scheme: light;
   font-family: var(--font-family-sans);
 }
 
+html.palette-dark .dw-init-preferences > * {
+  color-scheme: dark;
+}
+
+.dw-init-theme > *,
 .dw-init-language > * {
   grid-area: 1 / 1;
 }
@@ -1268,10 +1276,15 @@ html.dw-welcome-active body::before {
   justify-self: end;
 }
 
-.dw-init-language select {
+.dw-init-theme svg {
+  justify-self: center;
+  pointer-events: none;
+}
+
+.dw-init-preferences select {
   appearance: none;
-  background: rgb(255 255 255 / 0.04);
-  border: 1px solid rgb(238 234 226 / 0.24);
+  background: transparent;
+  border: 1px solid var(--dw-rule-strong);
   border-radius: 2rem;
   min-height: 2.75rem;
   padding-inline: 2.5rem 2.125rem;
@@ -1280,69 +1293,96 @@ html.dw-welcome-active body::before {
   cursor: pointer;
 }
 
-.dw-init-wave {
-  position: relative;
-  container-type: size;
-  width: calc(100% + 2 * var(--gutter));
-  flex: 1 0 clamp(6rem, 30dvh, 15rem);
-  mask-image: linear-gradient(transparent, black 22%, black 74%, transparent);
+.dw-init-theme select {
+  width: 2.75rem;
+  padding: 0;
+  color: transparent;
 }
 
-.dw-init-wave .sf-root {
-  top: 50%;
-  height: min(100%, 51vw);
-  transform: translateY(-50%);
+.dw-init-preferences option {
+  background: var(--dw-paper);
+  color: var(--dw-text);
 }
 
-/* On wide, shallow screens keep the illuminated endpoint inside the frame. */
-@container (min-aspect-ratio: 5/1) {
-  .dw-init-wave .sf-root {
-    width: 470cqh;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    mask-image: linear-gradient(90deg, transparent, black 14%, black 86%, transparent);
+.dw-init-landscape {
+  pointer-events: none;
+  background: var(--dw-landscape) center / cover no-repeat;
+  mix-blend-mode: var(--dw-print);
+}
+
+@media (min-width: 56rem) {
+  .dw-init-landscape {
+    position: absolute;
+    inset: 0 -5vw 0 auto;
+    width: min(82vw, 90rem);
+    z-index: -1;
+    background-size: contain;
+    background-position: right center;
+    mask-image:
+      linear-gradient(transparent 5%, black 23%, black 75%, transparent 96%),
+      linear-gradient(90deg, transparent 8%, black 48%);
+    mask-composite: intersect;
   }
 }
 
-.dw-init-copy {
-  text-align: center;
+.dw-init-intro {
+  grid-column: 1;
+  grid-row: 2;
+  position: relative;
+  padding-block: clamp(3.25rem, 8svh, 7rem);
 }
 
 .dw-init-heading {
-  font-size: clamp(2rem, min(11vw, 10dvh), 6rem);
-  font-weight: 550;
-  line-height: 1.06;
-  letter-spacing: -0.065em;
+  max-width: 4.5em;
+  font-family: var(--dw-serif);
+  font-size: clamp(5.6rem, min(9vw, 14svh), 9rem);
+  font-weight: 400;
+  line-height: 0.88;
+  letter-spacing: -0.07em;
   cursor: default;
 }
 
 .dw-init-copy p {
-  margin-top: 0.75rem;
-  font-size: clamp(1rem, 1.5vw, 1.25rem);
+  margin-top: 1.5rem;
+  font-size: clamp(1.125rem, 1.6vw, 1.5rem);
   line-height: 1.4;
-  letter-spacing: -0.015em;
-  color: #bcbdbb;
+  letter-spacing: -0.025em;
+  color: var(--dw-muted);
 }
 
 .dw-init-actions {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  width: min(100%, 30rem);
-  margin-top: clamp(1.25rem, 3.5dvh, 2.5rem);
-  gap: 0.5rem 0.875rem;
+  width: min(100%, 29rem);
+  margin-top: clamp(1.25rem, 3.5svh, 2.5rem);
+  gap: 0.5rem 0.75rem;
+}
+
+.dw-init-actions .button {
+  min-height: 3.375rem;
+  height: auto;
+  border-radius: 999px;
 }
 
 .dw-init-actions .button.dark {
-  background: linear-gradient(#fff, var(--dw-ivory));
-  color: var(--dw-ink);
-  border-color: var(--dw-ivory);
+  background: var(--dw-text);
+  color: var(--dw-contrast);
+  border: 1px solid var(--dw-text);
 }
 
-.dw-init-actions .button.secondary {
-  background: linear-gradient(145deg, #292a2c, #111214);
-  color: var(--dw-ivory);
-  border-color: rgb(238 234 226 / 0.35);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08);
+.dw-init-actions .button.secondary,
+.dw-init-actions .button.clear {
+  background: var(--dw-paper);
+  color: var(--dw-text);
+  border-color: var(--dw-rule-strong);
+}
+
+.dw-init-alias-tagline {
+  grid-column: 1 / -1;
+  font-size: 0.9375rem;
+  line-height: 1.45;
+  color: var(--dw-muted);
+  text-wrap: balance;
 }
 
 .dw-init-error {
@@ -1353,7 +1393,8 @@ html.dw-welcome-active body::before {
 .dw-init-passkey-link {
   display: inline-flex;
   grid-column: 1 / -1;
-  justify-self: center;
+  justify-self: start;
+  margin-inline: -0.875rem;
   align-items: center;
   gap: 0.5rem;
   min-height: 44px;
@@ -1361,61 +1402,97 @@ html.dw-welcome-active body::before {
   border-radius: var(--sp-radius-control);
   font-size: 0.9375rem;
   font-weight: 500;
-  color: #cccac5;
+  color: var(--dw-muted);
   cursor: pointer;
   touch-action: manipulation;
 }
 
 .dw-init-plate :is(button, select):focus-visible {
-  outline: 2px solid var(--dw-ivory);
+  outline: 2px solid var(--dw-focus);
   outline-offset: 2px;
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .dw-init-language select:hover,
+  .dw-init-preferences select:hover {
+    border-color: var(--dw-text);
+  }
+
   .dw-init-passkey-link:hover,
-  .dw-init-actions .button.secondary:not(:disabled):hover {
-    background: rgb(238 234 226 / 0.13);
-    color: white;
+  .dw-init-actions .button:not(:disabled):hover {
+    background: var(--dw-tint);
+    color: var(--dw-text);
+  }
+
+  .dw-init-actions .button.dark:not(:disabled):hover {
+    background: color-mix(in srgb, var(--dw-text) 88%, var(--dw-contrast));
+    color: var(--dw-contrast);
+  }
+}
+
+/* The feature strip follows the native scroll container. No extra scroll distance. */
+@supports (animation-timeline: scroll()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .dw-init-bullets::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      height: 2px;
+      width: 100%;
+      background: linear-gradient(90deg, transparent, var(--dw-signal));
+      transform-origin: left;
+      transform: scaleX(0);
+      animation: dw-trace-progress linear both;
+      animation-timeline: scroll(nearest block);
+    }
+
+    @keyframes dw-trace-progress {
+      to {
+        transform: scaleX(1);
+      }
+    }
   }
 }
 
 .dw-init-bullets {
+  position: relative;
+  border-top: 1px solid var(--dw-rule-strong);
   display: grid;
   flex: none;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  width: min(100%, 80rem);
+  width: min(88%, 80rem);
   margin-inline: auto;
-  padding: clamp(1.5rem, 5dvh, 3.5rem) 1.25rem;
-  padding-bottom: max(clamp(1.5rem, 5dvh, 3.5rem), env(safe-area-inset-bottom));
+  padding-block: clamp(2rem, 5svh, 3.5rem) max(clamp(2rem, 5svh, 3.5rem), env(safe-area-inset-bottom));
+  color: var(--dw-text);
 }
 
 .dw-init-bullet {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 1rem;
-  padding-inline: clamp(1rem, 3vw, 3rem);
 }
 
 .dw-init-bullet + .dw-init-bullet {
   border-left: 1px solid var(--dw-rule);
+  padding-left: clamp(1rem, 3vw, 3rem);
 }
 
 .dw-init-bullet__icon {
   display: grid;
   place-items: center;
   flex: none;
-  width: 2.625rem;
-  height: 2.625rem;
+  width: 2.875rem;
+  height: 2.875rem;
   border-radius: 50%;
   border: 1px solid var(--dw-rule);
-  color: var(--fg);
+  color: var(--dw-action-text);
 }
 
 .dw-init-bullet__title {
-  font-size: 1.0625rem;
-  font-weight: 600;
-  letter-spacing: -0.025em;
+  font-family: var(--dw-serif);
+  font-size: 1.35rem;
+  font-weight: 500;
+  letter-spacing: -0.035em;
   line-height: 1.3;
 }
 
@@ -1430,32 +1507,68 @@ html.dw-welcome-active body::before {
 
 @media (max-width: 55.999rem) {
   .dw-init-plate {
-    padding-block: 1rem;
+    display: flex;
+    flex-direction: column;
+    padding: max(1rem, env(safe-area-inset-top)) var(--gutter) 1.5rem;
   }
 
-  .dw-init-wave {
-    flex-basis: clamp(6rem, 20dvh, 12rem);
+  .dw-init-bar {
+    width: 100%;
+  }
+
+  .dw-init-landscape {
+    flex: 1 0 auto;
+    width: calc(100% + 2 * var(--gutter));
+    height: clamp(9rem, 26svh, 18rem);
+    background-position: 60% 51%;
+    margin-bottom: 0.85rem;
+    mask-image: linear-gradient(transparent, black 16%, black 83%, transparent);
+  }
+
+  .dw-init-intro {
+    width: min(100%, 30rem);
+    text-align: center;
+    padding: 0;
+  }
+
+  .dw-init-heading {
+    max-width: none;
+    font-size: clamp(2.25rem, 12.3vw, 3.7rem);
+  }
+
+  .dw-init-copy p {
+    margin-top: 0.625rem;
+    font-size: 1.0625rem;
+  }
+
+  .dw-init-actions {
+    margin: 1.25rem auto 0;
+  }
+
+  .dw-init-passkey-link {
+    justify-self: center;
+    margin-inline: 0;
   }
 
   .dw-init-bullets {
-    width: min(100%, 32rem);
+    width: min(88%, 30rem);
     grid-template-columns: 1fr;
     padding-block: 0.75rem max(0.75rem, env(safe-area-inset-bottom));
   }
 
   .dw-init-bullet {
-    align-items: center;
-    padding: clamp(0.625rem, 1.6dvh, 1rem) 0;
+    padding-block: 1rem;
     gap: 0.875rem;
   }
 
   .dw-init-bullet + .dw-init-bullet {
     border-left: none;
+    padding-left: 0;
     border-top: 1px solid var(--dw-rule);
   }
 
   .dw-init-bullet__title {
-    font-size: 1rem;
+    font-size: 1.17rem;
   }
 
   .dw-init-bullet__text {
@@ -1469,12 +1582,16 @@ html.dw-welcome-active body::before {
     grid-template-columns: minmax(0, 1fr);
     row-gap: 0.25rem;
   }
+
+  .dw-init-actions .button {
+    min-height: 3rem;
+  }
 }
 
-@media (max-width: 22.5rem) {
+@media (max-width: 27rem) {
   .dw-init-brand-row {
+    font-size: 1.25rem;
     gap: 0.375rem;
-    font-size: 1.125rem;
   }
 
   .dw-init-language svg:first-child {
@@ -1482,33 +1599,18 @@ html.dw-welcome-active body::before {
   }
 
   .dw-init-language select {
-    padding-left: 0.875rem;
+    padding-left: 0.75rem;
   }
 }
 
-@media (max-height: 42rem) {
-  .dw-init-wave {
-    flex-basis: 5rem;
+@media (max-width: 22rem) {
+  .dw-init-brand-row {
+    font-size: 1.0625rem;
   }
 
-  .dw-init-bullets {
-    padding-block: 0.375rem max(0.375rem, env(safe-area-inset-bottom));
-  }
-
-  .dw-init-bullet {
-    padding-block: 0.375rem;
-  }
-
-  .dw-init-plate {
-    padding-block: 0.625rem;
-  }
-
-  .dw-init-copy p {
-    margin-top: 0.375rem;
-  }
-
-  .dw-init-actions {
-    margin-top: 0.75rem;
+  .dw-init-language select {
+    font-size: 0.8125rem;
+    padding-right: 1.875rem;
   }
 }
 
@@ -1581,9 +1683,13 @@ html.dw-welcome-active body::before {
   border-radius: 12px;
   border: 1px solid var(--dw-plate-rim);
   background: var(--dw-plate-bg);
-  box-shadow:
-    var(--dw-plate-shadow),
-    inset 0 1px 0 var(--dw-plate-inner-rim);
+  isolation: isolate;
+  box-shadow: var(--dw-plate-shadow);
+}
+
+.dw-sub-plate .dw-hero-plate__art {
+  background-size: auto 175%;
+  background-position: right 39%;
 }
 
 .dw-sub-plate__scrim {
@@ -1613,7 +1719,7 @@ html.dw-welcome-active body::before {
   font-weight: 500;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: var(--dw-silver);
+  color: var(--dw-muted);
 }
 
 .dw-init-connect-bg {
@@ -1692,15 +1798,19 @@ html.dw-welcome-active body::before {
   border: 1px solid var(--dw-plate-rim);
   background: var(--dw-plate-bg);
   box-shadow: var(--dw-plate-shadow);
-  color: var(--dw-ivory);
+  color: var(--dw-text);
   overflow: hidden;
 }
 
-.dw-unlock-plate .sf-root {
+.dw-unlock-plate::before {
+  content: '';
+  position: absolute;
+  inset: 0;
   z-index: -1;
-  top: 4%;
-  height: 84%;
-  mask-image: linear-gradient(90deg, transparent 20%, black 68%);
+  background-size: auto 100%;
+  background-position: 32% center;
+  mask-image: linear-gradient(100deg, transparent 14%, black 85%), linear-gradient(black 55%, transparent 93%);
+  mask-composite: intersect;
 }
 
 .dw-unlock-plate__brand {
@@ -1713,6 +1823,7 @@ html.dw-welcome-active body::before {
 }
 
 .dw-unlock-plate h1 {
+  font-family: var(--dw-serif);
   font-size: clamp(1.75rem, 8vw, 2.25rem);
   font-weight: 550;
   line-height: 1.1;
@@ -1729,20 +1840,11 @@ html.dw-welcome-active body::before {
     display: none;
   }
 
-  .dw-unlock-plate .sf-root {
+  .dw-unlock-plate::before {
     mask-image: linear-gradient(90deg, transparent 50%, black 85%);
   }
 
   .dw-unlock-panel > .content > .content-shell {
     padding-top: 1rem;
   }
-}
-
-/* Create Alias tagline on the welcome screen */
-.dw-init-alias-tagline {
-  margin: 0 0 0.25rem;
-  font-size: 0.875rem;
-  line-height: 1.4;
-  color: rgb(255 255 255 / 0.72);
-  text-align: center;
 }

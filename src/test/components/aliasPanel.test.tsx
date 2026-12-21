@@ -306,6 +306,12 @@ describe('AliasPanel', () => {
     })
   })
 
+  it('hides Founders if the operator and wallet networks disagree', () => {
+    setLocation('https:', 'daemon.satspath.com')
+    renderPanel({ network: 'bitcoin', operatorNetwork: 'signet' })
+    expect(screen.queryByTestId('alias-open-founders')).toBeNull()
+  })
+
   it('offers founders only on the pilot and keeps their invitation out of the body and storage', async () => {
     setLocation('https:', 'daemon.satspath.com')
     saveWalletToStorage({ pubkey: IDENTITY_PUBKEY, network: 'bitcoin', nextRollover: 0 })
@@ -324,7 +330,8 @@ describe('AliasPanel', () => {
       )
     vi.stubGlobal('fetch', fetchMock)
     renderPanel()
-    fireEvent.click(screen.getByTestId('alias-open-founders'))
+    fireEvent.click(screen.getByRole('button', { name: 'SatsPath Founders Claim @satspath.com' }))
+    expect(screen.getByRole('heading', { name: 'SatsPath Founders' })).toBeInTheDocument()
     expect(screen.getByTestId('alias-claim-domain')).toHaveTextContent(/^satspath\.com$/)
     expect(screen.getByTestId('alias-nostr-publication')).toHaveTextContent('Nostr')
     fireEvent.change(screen.getByTestId('alias-claim-name-input'), { target: { value: 'alice' } })

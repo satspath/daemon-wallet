@@ -1,5 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
+import { NavigationContext, Pages } from '@/providers/navigation'
+import { mockNavigationContextValue } from './mocks'
 import AliasCreate from '@/screens/Alias/Create'
 import { createAlias } from '@/lib/aliasControl'
 import { translations } from '@/lib/i18n'
@@ -10,6 +12,18 @@ vi.mock('@/lib/aliasControl', async (importOriginal) => ({
   checkAvailable: async () => true,
   createAlias: vi.fn(),
 }))
+
+it('opens the Founders shortcut on the root domain with a blank code and no submission', () => {
+  render(
+    <NavigationContext.Provider value={{ ...mockNavigationContextValue, screen: Pages.AliasFounders }}>
+      <AliasCreate />
+    </NavigationContext.Provider>,
+  )
+  expect(screen.getByRole('tab', { name: '@satspath.com' })).toHaveAttribute('aria-selected', 'true')
+  expect(screen.getByLabelText(translations.en.ownAlias.foundersLabel)).toHaveValue('')
+  expect(screen.getByTestId('alias-next')).toBeDisabled()
+  expect(createAlias).not.toHaveBeenCalled()
+})
 
 it('submits only the current founders input value and clears it after switching domains', async () => {
   render(<AliasCreate />)
