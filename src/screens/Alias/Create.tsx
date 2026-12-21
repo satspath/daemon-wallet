@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useState } from 'react'
+import { type ChangeEvent, useContext, useEffect, useMemo, useState } from 'react'
 import { Fingerprint } from 'lucide-react'
 import Button from '../../components/Button'
 import ButtonsOnBottom from '../../components/ButtonsOnBottom'
@@ -62,7 +62,10 @@ export default function AliasCreate() {
   const back = () => {
     setError('')
     if (step === 'review') return setStep('routes')
-    if (step === 'routes') return setStep('name')
+    if (step === 'routes') {
+      setFoundersCode('')
+      return setStep('name')
+    }
     navigate(Pages.Init)
   }
 
@@ -80,7 +83,10 @@ export default function AliasCreate() {
       navigate(Pages.AliasHome)
     } catch (e) {
       setError(controlErrorText(e instanceof AliasControlFailure ? e.code : 'failed', t))
-      if (e instanceof AliasControlFailure && (e.code === 'taken' || e.code === 'founders_code')) setStep('name')
+      if (e instanceof AliasControlFailure && (e.code === 'taken' || e.code === 'founders_code')) {
+        setFoundersCode('')
+        setStep('name')
+      }
     } finally {
       setClaiming(false)
     }
@@ -137,13 +143,19 @@ export default function AliasCreate() {
                   <SegmentedControl
                     options={[...ALIAS_DOMAINS]}
                     selected={domain}
-                    onChange={(v) => setDomain(v as AliasDomain)}
+                    onChange={(v) => {
+                      if (v !== domain) setFoundersCode('')
+                      setDomain(v as AliasDomain)
+                    }}
                     getLabel={(v) => '@' + v}
                   />
                 </div>
                 {needsCode ? (
                   <div className='own-alias-field'>
-                    <InputPassword label={t('ownAlias.foundersLabel')} onChange={(v: string) => setFoundersCode(v)} />
+                    <InputPassword
+                      label={t('ownAlias.foundersLabel')}
+                      onChange={(event: ChangeEvent<HTMLInputElement>) => setFoundersCode(event.currentTarget.value)}
+                    />
                     <TextSecondary wrap>{t('ownAlias.foundersHint')}</TextSecondary>
                   </div>
                 ) : null}
