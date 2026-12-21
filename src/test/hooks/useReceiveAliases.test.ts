@@ -314,6 +314,7 @@ it('keeps a single arkDisabled alias only in managementCandidates without DNS ch
     pending: false,
     pendingNames: [],
     managementCandidates: [alias],
+    arkDisabledAliases: [alias],
   })
   expect(result.current.issue).toBeUndefined()
   expect(resolveDisplayAlias).not.toHaveBeenCalled()
@@ -344,6 +345,7 @@ it('handles mixed active and arkDisabled siblings without verifying or reporting
   expect(result.current.aliases).toEqual([])
   expect(result.current.pendingNames).toEqual([alias])
   expect(result.current.managementCandidates).toEqual([alias, disabled])
+  expect(result.current.arkDisabledAliases).toEqual([disabled])
   expect(resolveDisplayAlias).toHaveBeenCalledTimes(1)
   expect(resolveDisplayAlias).toHaveBeenCalledWith(alias, expect.any(Function))
 
@@ -364,6 +366,7 @@ it('handles mixed active and arkDisabled siblings without verifying or reporting
   })
   await waitFor(() => expect(result.current.aliases).toEqual([alias, disabled]))
   expect(result.current.managementCandidates).toEqual([alias, disabled])
+  expect(result.current.arkDisabledAliases).toEqual([])
 })
 
 it('rejects malformed non-boolean arkDisabled values from the directory', async () => {

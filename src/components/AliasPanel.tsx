@@ -87,11 +87,12 @@ export default function AliasPanel() {
 
   const [isOpen, setIsOpen] = useState(false)
   const [activeTab, setActiveTab] = useState<AliasTab>('claim')
+  const [railsTarget, setRailsTarget] = useState<string>()
   const [railsBusy, setRailsBusy] = useState(false)
   const [railsGuardNotice, setRailsGuardNotice] = useState(false)
   const [showBlinkGuide, setShowBlinkGuide] = useState(false)
 
-  // Claim drafts stay local. The dashboard only shows independently verified names.
+  // Claim drafts stay local. Only independently verified names can be used for receiving.
   const [founder, setFounder] = useState(false)
   const [claimName, setClaimName] = useState('')
   const [claimStep, setClaimStep] = useState<ClaimStep>('input')
@@ -199,6 +200,7 @@ export default function AliasPanel() {
   const {
     aliases,
     managementCandidates = [],
+    arkDisabledAliases = [],
     pending,
     pendingNames,
     issue,
@@ -401,7 +403,8 @@ export default function AliasPanel() {
     }
   }, [])
 
-  const openSheet = (tab: AliasTab, useFounder = false) => {
+  const openSheet = (tab: AliasTab, useFounder = false, alias?: string) => {
+    setRailsTarget(alias)
     resetClaimFlow()
     setClaimName('')
     setFounder(useFounder && activePilot && network === 'bitcoin')
@@ -419,6 +422,12 @@ export default function AliasPanel() {
     target?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
     target?.focus({ preventScroll: true })
   }
+
+  useEffect(() => {
+    if (!isOpen || activeTab !== 'keys' || !railsTarget) return
+    const frame = requestAnimationFrame(scrollToRails)
+    return () => cancelAnimationFrame(frame)
+  }, [isOpen, activeTab, railsTarget])
 
   const handleClose = () => {
     if (railsBusy) {
@@ -754,6 +763,23 @@ export default function AliasPanel() {
               )}
             </div>
           </div>
+
+          {current && isEligibleRailsContext(network) && !hasNetworkMismatch && arkDisabledAliases.length > 0 ? (
+            <div className='flex flex-col gap-1 border-t border-border pt-2' data-testid='alias-ark-disabled'>
+              <h3 className='text-xs font-medium text-muted-foreground'>{t('alias.arkDisabled')}</h3>
+              {arkDisabledAliases.map((alias) => (
+                <button
+                  key={alias}
+                  type='button'
+                  className='flex min-h-11 items-center justify-between gap-3 rounded-lg text-left text-xs hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)]'
+                  onClick={() => openSheet('keys', false, alias)}
+                >
+                  <span className='font-mono break-all text-muted-foreground'>{alias}</span>
+                  <span className='shrink-0 font-medium text-foreground underline'>{t('alias.manage')}</span>
+                </button>
+              ))}
+            </div>
+          ) : null}
 
           <div className='grid grid-cols-2 gap-2 lg:gap-2.5'>
             <button
@@ -1179,6 +1205,7 @@ export default function AliasPanel() {
               <div ref={railsSectionRef}>
                 <AliasRails
                   candidates={managementCandidates}
+                  initialAlias={railsTarget}
                   wallet={svcWallet}
                   arkAddress={current?.ark}
                   network={network}
