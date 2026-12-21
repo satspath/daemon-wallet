@@ -56,6 +56,13 @@ export default defineConfig({
     assetsInlineLimit: (filePath) => (filePath.endsWith('.wasm') ? false : undefined),
     rollupOptions: {
       external: ['fs'],
+      // Keep framework and protocol code cacheable across wallet UI releases.
+      output: {
+        manualChunks(id) {
+          if (id.includes('/node_modules/@arkade-os/')) return 'arkade'
+          if (/\/node_modules\/(react|react-dom|framer-motion)\//.test(id)) return 'react'
+        },
+      },
     },
   },
   worker: {

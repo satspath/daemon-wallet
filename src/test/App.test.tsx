@@ -35,6 +35,7 @@ vi.mock('../lib/jsCapabilities', () => ({
 
 function renderApp({
   authState,
+  operator = mockOperatorContextValue,
   initialized,
   unlockWallet = vi.fn<(password: string) => Promise<void>>().mockResolvedValue(undefined),
   screen: screenOverride = Pages.Init,
@@ -44,6 +45,7 @@ function renderApp({
   dataReady,
   wallet = { nextRollover: 0, pubkey: 'stored-pubkey' },
 }: {
+  operator?: typeof mockOperatorContextValue
   authState: WalletAuthState
   initialized: boolean
   unlockWallet?: (password: string) => Promise<void>
@@ -58,7 +60,7 @@ function renderApp({
 
   render(
     <NavigationContext.Provider value={{ ...mockNavigationContextValue, navigate, screen: screenOverride }}>
-      <OperatorContext.Provider value={mockOperatorContextValue as any}>
+      <OperatorContext.Provider value={operator}>
         <ConfigContext.Provider value={{ ...mockConfigContextValue, configLoaded: true } as any}>
           <FlowContext.Provider value={{ ...mockFlowContextValue, ...flow } as any}>
             <OptionsContext.Provider
@@ -121,6 +123,24 @@ describe('App startup routing', () => {
 
     await waitFor(() => expect(unlockWallet).toHaveBeenCalledWith(defaultPassword))
     expect(navigate).not.toHaveBeenCalledWith(Pages.Unlock)
+  })
+
+  it('allows typing during the operator check but blocks both submit paths', async () => {
+    const { unlockWallet } = renderApp({
+      authState: 'locked',
+      initialized: false,
+      operator: {
+        ...mockOperatorContextValue,
+        operatorInfo: { ...mockOperatorContextValue.operatorInfo, signerPubkey: '', url: '' },
+      },
+    })
+    const input = (await screen.findByTestId('password')).querySelector('input')!
+    fireEvent.change(input, { target: { value: 'test' } })
+    fireEvent.keyUp(input, { key: 'Enter' })
+    const submit = screen.getByRole('button', { name: 'Unlock wallet' })
+    expect(submit).toBeDisabled()
+    fireEvent.click(submit)
+    expect(unlockWallet).not.toHaveBeenCalled()
   })
 
   it('shows unlock when authentication is required', async () => {

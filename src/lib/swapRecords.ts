@@ -48,7 +48,7 @@ import {
 } from '@arkade-os/swap/advanced'
 import { solverId, type DiscoveredMarket } from '@arkade-os/solver-discovery'
 import { consoleError } from './logs'
-import { assetSwapRepository, quoteSnapshotOf, type WalletAssetSwap } from './swapRepository'
+import { assetSwapRepository, readQuoteSnapshots, type WalletAssetSwap } from './swapRepository'
 import { txidOfArkTransaction } from './transactionHistory'
 
 /** What the history needs to render one Lightning send.
@@ -108,7 +108,7 @@ export const displayAssetOf = (id: AssetId): string => {
  * reconciliation still needs them, and the v2 record pins all three at accept —
  * which is the half of ts-sdk#680 the v2 record closed.
  */
-const offerViewOf = (record: OfferSwapRecord): WalletAssetSwap => ({
+const offerViewOf = (record: OfferSwapRecord, quote: WalletAssetSwap['quote']): WalletAssetSwap => ({
   id: record.id,
   fromAsset: displayAssetOf(record.give.asset),
   toAsset: displayAssetOf(record.take.asset),
@@ -126,7 +126,7 @@ const offerViewOf = (record: OfferSwapRecord): WalletAssetSwap => ({
   completedAt: record.completedAt === undefined ? undefined : record.completedAt * 1000,
   // Quote-time display facts the client does not own; absent for a restored or
   // pre-migration swap, and every consumer falls back per field.
-  quote: quoteSnapshotOf(record.id),
+  quote,
 })
 
 /** A v2 corridor record as the send-row builder reads it. Sends only: a receive
@@ -219,7 +219,9 @@ export const solverUsage = async (
  * of them. */
 export const offerSwaps = async (): Promise<WalletAssetSwap[]> => {
   const { offer } = splitRecords(await readRecords())
-  return offer.map(offerViewOf)
+  if (!offer.length) return []
+  const quotes = readQuoteSnapshots()
+  return offer.map((record) => offerViewOf(record, quotes[record.id]))
 }
 
 /** The Lightning sends, for the row builder. */
@@ -246,6 +248,8 @@ export interface LockupVtxo {
   /** The Arkade transaction that SPENT it. Not the one that created it. */
   arkTxId?: string
 }
+
+const LOCKUP_READ_CONCURRENCY = 4
 
 interface SwapIntent {
   groupId: string
@@ -328,8 +332,14 @@ export const swapRecordResolver = (read = readRecords, readLockupVtxos?: LockupV
         // Names nothing history keys on, so the lockup has to be read.
         if (!record.fundingTxid) unfunded.push([record.lockupPkScript, intent, isRfqSwapTerminal(record.state)])
       }
-      for (const [script, intent, ended] of unfunded) {
-        for (const txid of await lockupTxids(readLockupVtxos, script, ended)) next.set(txid, intent)
+      // Bound indexer traffic and apply results in record order, even when
+      // two lockups share a transaction and their reads finish out of order.
+      for (let i = 0; i < unfunded.length; i += LOCKUP_READ_CONCURRENCY) {
+        const batch = unfunded.slice(i, i + LOCKUP_READ_CONCURRENCY)
+        const results = await Promise.all(batch.map(([script, , ended]) => lockupTxids(readLockupVtxos, script, ended)))
+        results.forEach((txids, index) => {
+          for (const txid of txids) next.set(txid, batch[index][1])
+        })
       }
       intents = next
     },

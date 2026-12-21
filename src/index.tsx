@@ -34,7 +34,7 @@ reloadOnWorkerTakeover(navigator.serviceWorker, () => window.location.reload())
 
 // Initialize Sentry only in production and when DSN is provided
 const sentryDsn = import.meta.env.VITE_SENTRY_DSN
-if (shouldInitializeSentry(sentryDsn)) {
+if (sentryDsn && shouldInitializeSentry(sentryDsn)) {
   Sentry.init({
     dsn: sentryDsn,
     sendDefaultPii: false,

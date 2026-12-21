@@ -566,17 +566,17 @@ export const SwapsProvider = ({ children }: { children: ReactNode }) => {
     let stopServing = () => {}
     const controller = new AbortController()
 
-    // The first history load lives in `drive`, which runs only once the lock is
-    // granted — and while another tab holds it, that is never. Nor is the
-    // restore it waits on bounded: the first one after an upgrade scans the
-    // whole history against the indexer. Past the grace, load without it; the
-    // load in `drive` still runs whenever the restore lands.
-    const firstLoad = setTimeout(() => {
+    // A follower can read local history as soon as the lock grace expires.
+    // Only the driver needs the longer restore window (e.g. after an upgrade).
+    const loadLocalHistory = () => {
       if (!stopped && !dataReadyRef.current) reloadRef.current().catch(consoleError)
-    }, FIRST_LOAD_GRACE_MS)
+    }
+    let firstLoad = setTimeout(loadLocalHistory, LOCK_GRACE_MS)
 
     const drive = async () => {
       if (stopped) return
+      clearTimeout(firstLoad)
+      firstLoad = setTimeout(loadLocalHistory, FIRST_LOAD_GRACE_MS)
       // Per CLIENT, not per tab: a network switch builds a new one that replays.
       restoredRef.current = false
 
@@ -598,7 +598,7 @@ export const SwapsProvider = ({ children }: { children: ReactNode }) => {
           await client.ready
           restoredRef.current = true
         } finally {
-          await reloadRef.current().catch(consoleError)
+          if (!stopped) await reloadRef.current().catch(consoleError)
         }
         return client
       })()

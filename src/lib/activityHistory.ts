@@ -38,7 +38,7 @@ export interface ActivityHistoryOptions {
 
 export const mergeCashActivities = (activities: Activity[]): Activity[] => {
   const cash = activities.filter((activity) => activity.intent?.kind === 'arkade-cash')
-  const ids = new Set(cash.map((activity) => activity.id))
+  if (!cash.length) return activities
   const cashByTxid = new Map(cash.flatMap((row) => row.txs.map((tx) => [txidOfArkTransaction(tx), row] as const)))
   const ordinaryTxids = new Set(
     activities
@@ -50,7 +50,7 @@ export const mergeCashActivities = (activities: Activity[]): Activity[] => {
   return activities.flatMap((activity) => {
     if (activity.intent?.kind === 'arkade-cash') {
       const duplicated = activity.txs.some((tx) => ordinaryTxids.has(txidOfArkTransaction(tx)))
-      return ids.has(activity.id) && !duplicated ? [activity] : []
+      return duplicated ? [] : [activity]
     }
     const linked = activity.txs.map((tx) => cashByTxid.get(txidOfArkTransaction(tx))).find(Boolean)
     return [linked ? { ...activity, amount: linked.amount, intent: linked.intent } : activity]
@@ -118,12 +118,11 @@ const corridorFacts = (record: LnSendView | undefined) => ({
 const corridorSendTx = (
   activity: Activity,
   metadata: Record<string, TransactionActivityMetadata>,
-  lnSends: LnSendView[],
+  record: LnSendView | undefined,
   absorbedLnurlByTxid: Map<string, NonNullable<Tx['lnurl']>>,
 ): Tx | undefined => {
   const leg = activity.txs.find((tx) => tx.type === 'SENT')
   if (!leg) return undefined
-  const record = lnSends.find((view) => view.rfqId === rfqIdOf(activity))
   const fundingTxid = record?.fundingTxid ?? txidOfArkTransaction(leg)
   const base = arkTransactionToTx(leg, metadata[fundingTxid])
   const candidateLnurl =
@@ -299,16 +298,30 @@ export const activitiesToTxs = (activities: Activity[], options: ActivityHistory
   const { swaps, metadata, network, assetDisplay, lnSends = [], exits = [] } = options
   const rows: Tx[] = []
   const groupsOf = new Map<string, number>()
-  for (const tx of activities.flatMap((activity) => activity.txs)) {
-    const txid = txidOfArkTransaction(tx)
-    groupsOf.set(txid, (groupsOf.get(txid) ?? 0) + 1)
+  // Index once per snapshot. Preserve the first matching record, as Array.find did.
+  const swapsById = new Map<string, WalletAssetSwap>()
+  for (const swap of swaps) if (!swapsById.has(swap.id)) swapsById.set(swap.id, swap)
+  const sendsById = new Map<string, LnSendView>()
+  for (const send of lnSends) if (!sendsById.has(send.rfqId)) sendsById.set(send.rfqId, send)
+  const sendFor = (activity: Activity) => {
+    const id = rfqIdOf(activity)
+    return id === undefined ? undefined : sendsById.get(id)
+  }
+  const grouped = new Set<string>()
+  for (const activity of activities) {
+    const id = rfqIdOf(activity)
+    if (id !== undefined) grouped.add(id)
+    for (const tx of activity.txs) {
+      const txid = txidOfArkTransaction(tx)
+      groupsOf.set(txid, (groupsOf.get(txid) ?? 0) + 1)
+    }
   }
   const absorbedLnurlByTxid = new Map<string, NonNullable<Tx['lnurl']>>()
   const ambiguousLnurlTxids = new Set<string>()
   const lightningFundingTxids = new Set<string>()
   for (const activity of activities) {
     if (rfqSwapKindOf(activity) !== 'lightning_send') continue
-    const record = lnSends.find((view) => view.rfqId === rfqIdOf(activity))
+    const record = sendFor(activity)
     const leg = activity.txs.find((tx) => tx.type === 'SENT')
     const fundingTxid = record?.fundingTxid ?? (leg ? txidOfArkTransaction(leg) : undefined)
     if (fundingTxid) lightningFundingTxids.add(fundingTxid)
@@ -362,7 +375,7 @@ export const activitiesToTxs = (activities: Activity[], options: ActivityHistory
     }
     const swapKind = rfqSwapKindOf(activity)
     if (swapKind === 'lightning_send' || swapKind === 'onchain_send') {
-      const row = corridorSendTx(activity, metadata, lnSends, absorbedLnurlByTxid)
+      const row = corridorSendTx(activity, metadata, sendFor(activity), absorbedLnurlByTxid)
       if (row) {
         rows.push(row)
         continue
@@ -379,7 +392,7 @@ export const activitiesToTxs = (activities: Activity[], options: ActivityHistory
       }
     }
     const swapId = swapIdOf(activity)
-    const swap = swapId ? swaps.find((record) => record.id === swapId) : undefined
+    const swap = swapId ? swapsById.get(swapId) : undefined
     if (swap) {
       const members = activity.txs.map((tx) => arkTransactionToTx(tx))
       // a grouped row takes its metadata from the tx the group is anchored on
@@ -417,7 +430,6 @@ export const activitiesToTxs = (activities: Activity[], options: ActivityHistory
   // `ungroupedLnSendTx`. Keyed on the rfq id rather than the funding txid: that
   // is what the group carries, and a send whose funding tx IS in history is
   // grouped by it.
-  const grouped = new Set(activities.flatMap((activity) => rfqIdOf(activity) ?? []))
   for (const send of lnSends) {
     if (!grouped.has(send.rfqId)) rows.push(ungroupedLnSendTx(send, metadata))
   }

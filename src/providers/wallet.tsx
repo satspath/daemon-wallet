@@ -294,7 +294,7 @@ export const WalletProvider = ({ children }: { children: ReactNode }) => {
 
   const [wallet, setWallet] = useState(() => readWalletFromStorage() ?? defaultWallet)
   const satsPreview = useMemo(() => readLastSats(wallet.pubkey), [wallet.pubkey])
-  const [balance, setBalance] = useState(() => readLastSats(wallet.pubkey) ?? 0)
+  const [balance, setBalance] = useState(satsPreview ?? 0)
   const [availableBalance, setAvailableBalance] = useState(0)
   const walletLoaded = true
   const [initialized, setInitialized] = useState<boolean>(false)
@@ -313,10 +313,15 @@ export const WalletProvider = ({ children }: { children: ReactNode }) => {
   const [vtxoManager, setVtxoManager] = useState<IVtxoManager>()
 
   const hasLoadedOnce = useRef(false)
+  const reloadSequence = useRef(0)
+  const lastCommittedReload = useRef(0)
   // A passkey-unlocked wallet has no default password to test, so whether it is open is whether this session opened it.
   const openedThisSession = useRef(false)
-  const assetMetadataCache = useRef<Map<string, CachedAssetDetails>>(readAssetMetadataFromStorage() ?? new Map())
-  const assetMetadataFailures = useRef(readAssetMetadataFailuresFromStorage())
+  // useRef keeps the first value but still evaluates its argument on every render.
+  const assetMetadataCache = useRef(
+    useMemo(() => readAssetMetadataFromStorage() ?? new Map<string, CachedAssetDetails>(), []),
+  )
+  const assetMetadataFailures = useRef(useMemo(readAssetMetadataFailuresFromStorage, []))
   const assetMetadataFetches = useRef(new Set<string>())
   const assetMetadataPrefetchRunning = useRef<{
     pending?: { wallet: ServiceWorkerWallet; assetIds: Set<string> }
@@ -324,7 +329,7 @@ export const WalletProvider = ({ children }: { children: ReactNode }) => {
   // Every asset the UI can still be asked to name (see `referencedAssetIds`).
   // A ref because it gates persistence in `setCacheEntry`, not rendering.
   const referencedAssetIdsRef = useRef<Set<string>>(new Set())
-  const iconApprovalManager = useRef(new AssetIconApprovalManager()).current
+  const iconApprovalManager = useMemo(() => new AssetIconApprovalManager(), [])
 
   // Rows name assets through `assetMetadataCache`, which is a ref, so filling it
   // repaints nothing on its own. The metadata prefetch answers over the network
@@ -824,7 +829,13 @@ export const WalletProvider = ({ children }: { children: ReactNode }) => {
   const reloadWallet = async (swWallet = svcWallet) => {
     if (!swWallet) return
     const pubkeyAtStart = walletRef.current.pubkey
-    const stillThisWallet = () => walletRef.current.pubkey === pubkeyAtStart
+    const session = initAbortRef.current
+    const sequence = ++reloadSequence.current
+    // A slow history lookup must not overwrite a newer balance or outlive a lock/reset.
+    const stillThisWallet = () =>
+      walletRef.current.pubkey === pubkeyAtStart &&
+      session === initAbortRef.current &&
+      sequence >= lastCommittedReload.current
     const isFirstLoad = !hasLoadedOnce.current
     if (isFirstLoad && stillThisWallet()) {
       setLoadError(null)
@@ -832,31 +843,31 @@ export const WalletProvider = ({ children }: { children: ReactNode }) => {
     }
     try {
       if (isFirstLoad) setLoadingStatus(t('loading.fetchingCoins'))
-      const vtxos = await getVtxos(swWallet)
-      // Fetched apart from the set above, which must not learn about exits —
-      // see `getUnrolledVtxos`. Cheap: the worker answers both from its local
-      // repo, so this is a postMessage, not a request.
-      const unrolledVtxos = await getUnrolledVtxos(swWallet)
+      // Independent worker reads. Keep exits separate from spendable coins, and
+      // require all three results before using any part of the balance.
+      const [vtxos, unrolledVtxos, balance] = await Promise.all([
+        getVtxos(swWallet),
+        getUnrolledVtxos(swWallet),
+        getBalance(swWallet),
+      ])
+      if (!stillThisWallet()) return
       if (isFirstLoad) setLoadingStatus(t('loading.fetchingTransactions'))
-      const regularActivities = await getActivities(swWallet)
-      const vouchers = await cashActivities(swWallet, cashRecordsRef.current).catch((error) => {
-        consoleError(error, 'Failed to load Arkade Cash activity')
-        return []
-      })
+      const [regularActivities, vouchers, exits, lnSends, swapAssets] = await Promise.all([
+        getActivities(swWallet),
+        cashActivities(swWallet, cashRecordsRef.current).catch((error) => {
+          consoleError(error, 'Failed to load Arkade Cash activity')
+          return []
+        }),
+        resolveExits(unrolledVtxos, networkRef.current),
+        lnSendViews(),
+        readSwapRecordAssets(),
+      ])
+      if (!stillThisWallet()) return
       const activities = mergeCashActivities([...regularActivities, ...vouchers])
-      // Before the metadata snapshot below, not after: `resolveExits` persists
-      // what it learns, and the history memo reads a snapshot taken here, so a
-      // write that lands after this line stays invisible until the next reload.
-      const exits = await resolveExits(unrolledVtxos, networkRef.current)
+      // resolveExits persists dates that must be in this reload's metadata snapshot.
       const metadata = readAllTransactionActivityMetadata()
-      // Read, never resolved here: the swap client owns a send's outcome and
-      // has already written it (see providers/swaps), so this pass only picks
-      // up what the store says.
-      const lnSends = await lnSendViews()
       if (isFirstLoad) setLoadingStatus(t('loading.updatingBalance'))
-      const { total, available, assets, availableAssets, unrolled, boarding } = await getBalance(swWallet)
-      if (boarding?.loaded === false) setBalance(-1)
-      else setBalance(total - unrolled)
+      const { total, available, assets, availableAssets, unrolled, boarding } = balance
       // An exited coin is no longer Arkade money: it cannot be spent offchain,
       // no batch can lift it back, and this wallet has no path that moves it —
       // the sweep belongs to the exit tool. The SDK's `total` is right for what
@@ -875,11 +886,12 @@ export const WalletProvider = ({ children }: { children: ReactNode }) => {
       const referenced = referencedAssetIds({
         owned: ownedAssets,
         rows: activities.flatMap((activity) =>
-          activity.txs.flatMap((tx) => (arkTransactionToTx(tx).assets ?? []).map((asset) => asset.assetId)),
+          activity.txs.flatMap((tx) => (tx.assets ?? []).map((asset) => asset.assetId)),
         ),
-        swaps: await readSwapRecordAssets(),
+        swaps: swapAssets,
       })
-      if (!stillThisWallet()) return
+      lastCommittedReload.current = sequence
+      setBalance(boarding?.loaded === false ? -1 : total - unrolled)
       referencedAssetIdsRef.current = referenced
       if (isFirstLoad && referenced.size > 0) setLoadingStatus(t('loading.loadingAssetMetadata'))
       if (boarding?.loaded !== false && pubkeyAtStart) saveLastSats(pubkeyAtStart, total - unrolled)
@@ -898,6 +910,7 @@ export const WalletProvider = ({ children }: { children: ReactNode }) => {
           consoleError(error, 'Failed to inspect pending voucher')
           return undefined
         })
+        if (!stillThisWallet()) return
         if (report && !cashRecordsRef.current.some((record) => record.id === report.cashId)) {
           await saveCash({
             id: report.cashId,
@@ -913,6 +926,7 @@ export const WalletProvider = ({ children }: { children: ReactNode }) => {
           })
         }
       }
+      if (!stillThisWallet()) return
       if (!hasLoadedOnce.current) {
         hasLoadedOnce.current = true
         setDataReady(true)
@@ -1404,6 +1418,7 @@ export const WalletProvider = ({ children }: { children: ReactNode }) => {
     }
 
     let identity: Identity
+    let secret: Uint8Array
     let pubkey: string
     let walletMode: ServiceWorkerWalletMode
 
@@ -1419,18 +1434,18 @@ export const WalletProvider = ({ children }: { children: ReactNode }) => {
         requested: credentials.walletMode,
         persisted: config.walletMode,
       })
-      initialiseNostrBackup(deriveNostrKeyFromMnemonic(credentials.mnemonic, isMainnet(network)))
-      updateConfig({ ...config, pubkey, walletMode })
+      secret = deriveNostrKeyFromMnemonic(credentials.mnemonic, isMainnet(network))
     } else if (credentials.privateKey) {
       identity = SingleKey.fromPrivateKey(credentials.privateKey)
       pubkey = hex.encode(secp256k1.getPublicKey(credentials.privateKey))
       walletMode = 'static'
-      initialiseNostrBackup(credentials.privateKey)
-      updateConfig({ ...config, pubkey, walletMode })
+      secret = credentials.privateKey
     } else {
       throw new Error('Either mnemonic or privateKey must be provided')
     }
 
+    initialiseNostrBackup(secret)
+    updateConfig({ ...config, pubkey, walletMode })
     const didInit = await initSvcWorkerWallet({
       identity,
       walletPubkey: pubkey,
@@ -1442,9 +1457,6 @@ export const WalletProvider = ({ children }: { children: ReactNode }) => {
     })
     if (!didInit) return
     cashStoreRef.current = undefined
-    const secret = credentials.mnemonic
-      ? deriveNostrKeyFromMnemonic(credentials.mnemonic, isMainnet(network))
-      : credentials.privateKey!
     cashStoreRef.current = encryptedSecretStorage(secret)
     const keyId = hex.encode(secret)
     let loadFailed = false

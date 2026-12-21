@@ -4,9 +4,11 @@ import { PasskeyCancelled } from '@arkade-os/sdk'
 import Unlock from '../../screens/Wallet/Unlock'
 import { NavigationContext } from '../../providers/navigation'
 import { FlowContext } from '../../providers/flow'
+import { OperatorContext } from '../../providers/operator'
 import { WalletContext } from '../../providers/wallet'
 import { DevModeContext } from '../../providers/devMode'
 import {
+  mockOperatorContextValue,
   mockNavigationContextValue,
   mockFlowContextValue,
   mockWalletContextValue,
@@ -29,7 +31,9 @@ function renderUnlock(wallet: Record<string, unknown>, unlockWithPasskey = vi.fn
               } as any
             }
           >
-            <Unlock />
+            <OperatorContext.Provider value={mockOperatorContextValue}>
+              <Unlock />
+            </OperatorContext.Provider>
           </WalletContext.Provider>
         </FlowContext.Provider>
       </NavigationContext.Provider>

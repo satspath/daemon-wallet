@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 const stored: object[] = []
 
 vi.mock('../../lib/swapRepository', () => ({
+  readQuoteSnapshots: vi.fn(() => ({ first: { fromTicker: 'BTC' }, second: { toTicker: 'USD' } })),
   assetSwapRepository: {
     getSwapRecordsPage: async () => ({ items: stored }),
   },
@@ -9,8 +10,8 @@ vi.mock('../../lib/swapRepository', () => ({
 
 import { solverId, type DiscoveredMarket } from '@arkade-os/solver-discovery'
 import type { Swap } from '@arkade-os/swap/advanced'
-import { candidateUsage, lnSendViews, solverUsage } from '../../lib/swapRecords'
-import { assetSwapRepository } from '../../lib/swapRepository'
+import { candidateUsage, lnSendViews, offerSwaps, solverUsage } from '../../lib/swapRecords'
+import { assetSwapRepository, readQuoteSnapshots } from '../../lib/swapRepository'
 
 // Plain JSON, as the store hands it back.
 const send = (market: { kind: string; backend: string }) => ({
@@ -36,6 +37,14 @@ const send = (market: { kind: string; backend: string }) => ({
   fundingTxid: 'aa'.repeat(32),
   createdAt: 1_000,
   updatedAt: 1_000,
+})
+
+it('reads the quote snapshot store once for the full offer list', async () => {
+  const offer = { ...send({ kind: 'restored', backend: 'rfq' }), family: 'offer', offerHex: '0100' }
+  stored.splice(0, stored.length, { ...offer, id: 'first' }, { ...offer, id: 'second' })
+  const rows = await offerSwaps()
+  expect(rows.map((row) => row.quote)).toEqual([{ fromTicker: 'BTC' }, { toTicker: 'USD' }])
+  expect(readQuoteSnapshots).toHaveBeenCalledOnce()
 })
 
 describe('lnSendViews', () => {
