@@ -179,21 +179,30 @@ async function verifyAssertion(cred, assertion, challenge, origins, rpId) {
 // ---------------------------------------------------------------------------
 // Service
 
-const json = (status, body) =>
-  new Response(JSON.stringify(body), {
+export const aliasJson = (status, body) =>
+  Response.json(body, {
     status,
-    headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+    headers: {
+      'cache-control': 'no-store',
+      'content-security-policy': "default-src 'none'; frame-ancestors 'none'",
+      'cross-origin-resource-policy': 'same-origin',
+      'referrer-policy': 'no-referrer',
+      'x-content-type-options': 'nosniff',
+    },
   })
 
-const err = (status, code) => json(status, { error: code })
+const err = (status, code) => aliasJson(status, { error: code })
 
-const parseAlias = (alias) => {
+export const parseAlias = (alias) => {
   if (typeof alias !== 'string') return null
   const at = alias.indexOf('@')
   const name = alias.slice(0, at)
   const domain = alias.slice(at + 1)
   return at > 0 && NAME_RE.test(name) && DOMAINS.includes(domain) ? { name, domain, alias } : null
 }
+
+export const registrationTarget = ({ name, domain }) =>
+  typeof name === 'string' && typeof domain === 'string' ? parseAlias(`${name}@${domain}`) : null
 
 const publicRecord = (rec) => ({ alias: rec.alias, routes: rec.routes, revision: rec.revision, updatedAt: rec.updatedAt })
 
@@ -216,25 +225,25 @@ export function createAliasService({ store, origins, rpId, foundersCode, reserve
     const nonce = b64url.encode(crypto.getRandomValues(new Uint8Array(24)))
     const expiresAt = now() + NONCE_TTL_MS
     await store.put('nonce:' + nonce, { expiresAt })
-    return json(200, { nonce, expiresAt })
+    return aliasJson(200, { nonce, expiresAt })
   }
 
   async function available(url) {
     const target = parseAlias(url.searchParams.get('alias'))
     if (!target) return err(400, 'invalid_alias')
-    return json(200, { alias: target.alias, available: !(await isTaken(target.alias)) })
+    return aliasJson(200, { alias: target.alias, available: !(await isTaken(target.alias)) })
   }
 
   async function lookup(alias) {
     const target = parseAlias(alias)
     if (!target) return err(400, 'invalid_alias')
     const rec = await store.get('alias:' + target.alias)
-    return rec ? json(200, publicRecord(rec)) : err(404, 'not_found')
+    return rec ? aliasJson(200, publicRecord(rec)) : err(404, 'not_found')
   }
 
   async function register(body) {
     const { name, domain, routes, nonce, credential, clientDataJSON, authenticatorData, foundersCode: code } = body
-    const target = parseAlias(`${name}@${domain}`)
+    const target = registrationTarget(body)
     if (!target) return err(400, 'invalid_alias')
     if (!validateRoutes(routes)) return err(400, 'invalid_routes')
     if (domain === FOUNDERS_DOMAIN && (!foundersCode || code !== foundersCode)) return err(401, 'founders_code')
@@ -286,7 +295,7 @@ export function createAliasService({ store, origins, rpId, foundersCode, reserve
     }
     await store.put('alias:' + target.alias, rec)
     await store.put('cred:' + credential.id, { alias: target.alias })
-    return json(201, publicRecord(rec))
+    return aliasJson(201, publicRecord(rec))
   }
 
   async function update(body) {
@@ -311,7 +320,7 @@ export function createAliasService({ store, origins, rpId, foundersCode, reserve
       credential: { ...rec.credential, signCount: ceremony.signCount },
     }
     await store.put('alias:' + target.alias, next)
-    return json(200, publicRecord(next))
+    return aliasJson(200, publicRecord(next))
   }
 
   async function login(body) {
@@ -325,7 +334,7 @@ export function createAliasService({ store, origins, rpId, foundersCode, reserve
     const ceremony = await verifyAssertion(rec.credential, assertion, expected, origins, rpId)
     if (!ceremony) return err(403, 'forbidden')
     await store.put('alias:' + rec.alias, { ...rec, credential: { ...rec.credential, signCount: ceremony.signCount } })
-    return json(200, publicRecord(rec))
+    return aliasJson(200, publicRecord(rec))
   }
 
   /** Returns a Response for /api/aliases/v2/* paths, or null for anything else. */

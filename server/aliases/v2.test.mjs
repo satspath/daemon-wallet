@@ -1,9 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { b64url, challengeFor, createAliasService, memoryStore, validateRoutes } from './v2.mjs'
+import { AliasV2, handleAliasV2 } from './v2-worker.mjs'
 
 const ORIGIN = 'https://daemon.satspath.com'
 const RP_ID = 'daemon.satspath.com'
+const testCode = crypto.randomUUID()
 const enc = new TextEncoder()
 const sha = async (b) => new Uint8Array(await crypto.subtle.digest('SHA-256', b))
 const cat = (...p) => {
@@ -70,8 +72,9 @@ async function makeAuthenticator({ rpId = RP_ID, origin = ORIGIN } = {}) {
   }
 }
 
-function setup() {
-  const service = createAliasService({ store: memoryStore(), origins: [ORIGIN], rpId: RP_ID, foundersCode: 'sesame' })
+function setup(
+  service = createAliasService({ store: memoryStore(), origins: [ORIGIN], rpId: RP_ID, foundersCode: testCode }),
+) {
   const call = async (method, path, body) => {
     const res = await service.handle(
       new Request('https://daemon.satspath.com' + path, {
@@ -112,8 +115,9 @@ test('registers an alias with only an on-chain route, then reports it taken', as
 test('the founders domain requires the code', async () => {
   const s = setup()
   const auth = await makeAuthenticator()
+  assert.equal((await s.register(auth, { domain: ['satspath.com'] })).body.error, 'invalid_alias')
   assert.equal((await s.register(auth, { domain: 'satspath.com' })).status, 401)
-  assert.equal((await s.register(auth, { domain: 'satspath.com', foundersCode: 'sesame' })).status, 201)
+  assert.equal((await s.register(auth, { domain: 'satspath.com', foundersCode: testCode })).status, 201)
 })
 
 test('a registration bound to other routes is rejected', async () => {
@@ -201,4 +205,157 @@ test('route validation', () => {
   assert.equal(validateRoutes({ onchain: { addresses: ['tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx'] } }), false)
   assert.equal(validateRoutes({ onchain: { addresses: ROUTES.onchain.addresses, descriptor: 'x' } }), false, 'no extra fields')
   assert.equal(validateRoutes({ keys: 'nsec1...' }), false)
+})
+
+// Construct a fresh object on every dispatch. Only the transaction store survives.
+function worker() {
+  let rows = new Map()
+  let alarm = null
+  const storage = {
+    failWritesTo: null,
+    async transaction(run) {
+      const pending = structuredClone(rows)
+      const result = await run({
+        get: (key) => pending.get(key),
+        put: (key, value) => {
+          if (key === storage.failWritesTo) throw new Error('write failed')
+          pending.set(key, value)
+        },
+        delete: (keys) => [keys].flat().forEach((key) => pending.delete(key)),
+        getAlarm: () => alarm,
+        setAlarm: (time) => {
+          alarm = time
+        },
+        list: ({ prefix, limit }) =>
+          [...pending]
+            .filter(([key]) => key.startsWith(prefix))
+            .sort()
+            .slice(0, limit),
+      })
+      rows = pending
+      return result
+    },
+  }
+  const env = {
+    FOUNDERS_CODE: crypto.randomUUID(),
+    ALIAS_V2_LIMIT: { limit: () => ({ success: true }) },
+    ALIAS_V2: {
+      idFromName: (name) => name,
+      get: (id) => {
+        assert.equal(id, 'registry')
+        return { fetch: (url, init) => new AliasV2({ storage }, env).fetch(new Request(url, init)) }
+      },
+    },
+  }
+  const legacy = {
+    slot: (_, name) => ({ get: () => (name === 'existing' ? { live: true } : null) }),
+    isProtectedName: (name) => name === 'chello',
+  }
+  const handle = (request) => handleAliasV2(request, env, legacy)
+  return { ...setup({ handle }), env, legacy, storage, alarm: () => alarm, rows: () => rows }
+}
+
+test('Worker persists passkey control and only accepts the bound founders secret', async () => {
+  const s = worker()
+  const owner = await makeAuthenticator()
+  const domain = 'satspath.com'
+  const alias = 'truja@' + domain
+  const foundersCode = s.env.FOUNDERS_CODE
+  delete s.env.FOUNDERS_CODE
+  assert.equal((await s.register(owner, { domain, foundersCode })).status, 401)
+  s.env.FOUNDERS_CODE = foundersCode
+  assert.equal((await s.register(owner, { domain, foundersCode: crypto.randomUUID() })).status, 401)
+  assert.equal((await s.register(owner, { domain, foundersCode })).status, 201)
+  assert.equal((await s.update(owner, alias, BOTH, 1)).status, 200)
+  const nonce = await s.nonce()
+  const assertion = await owner.get(await challengeFor('login', nonce, {}))
+  const login = () => s.call('POST', '/api/aliases/v2/login', { nonce, assertion })
+  assert.deepEqual((await login()).body.routes, BOTH)
+  assert.equal((await login()).body.error, 'expired_challenge')
+  const lookup = await s.call('GET', '/api/aliases/v2/alias/' + alias)
+  assert.equal(lookup.body.revision, 2)
+  assert.equal(lookup.body.credential, undefined)
+  assert.ok(!JSON.stringify([...s.rows()]).includes(foundersCode))
+})
+
+test('A failed credential index write rolls back the alias claim', async () => {
+  const s = worker()
+  const auth = await makeAuthenticator()
+  s.storage.failWritesTo = 'cred:' + auth.id
+  assert.equal((await s.register(auth)).status, 503)
+  assert.equal(s.rows().has('alias:truja@' + RP_ID), false)
+  s.storage.failWritesTo = null
+  assert.equal((await s.register(auth)).status, 201)
+})
+
+test('Worker checks the passkey RP ID and origin independently of the HTTP origin', async () => {
+  const s = worker()
+  assert.equal((await s.register(await makeAuthenticator({ rpId: 'satspath.com' }))).status, 400)
+  assert.equal((await s.register(await makeAuthenticator({ origin: 'https://satspath.com' }))).status, 400)
+})
+
+test('Worker denies protected or existing aliases and fails closed if the directory is down', async () => {
+  const s = worker()
+  for (const name of ['chello', 'existing']) {
+    const check = await s.call('GET', '/api/aliases/v2/available?alias=' + name + '@' + RP_ID)
+    assert.equal(check.body.available, false)
+    assert.equal((await s.register(await makeAuthenticator(), { name })).status, 409)
+  }
+  s.legacy.slot = () => {
+    throw new Error('offline')
+  }
+  assert.equal((await s.register(await makeAuthenticator())).status, 503)
+})
+
+test('Worker checks host, POST origin, body size and rate before touching storage', async () => {
+  const s = worker()
+  const challenge = (host, origin) =>
+    s.service.handle(new Request(host + '/api/aliases/v2/challenge', { method: 'POST', headers: { origin } }))
+  assert.equal((await challenge('https://satspath.com', ORIGIN)).status, 404)
+  assert.equal((await challenge(ORIGIN, 'https://satspath.com')).status, 403)
+  assert.equal((await s.call('POST', '/api/aliases/v2/update', { data: 'x'.repeat(16384) })).status, 413)
+  s.env.ALIAS_V2_LIMIT.limit = () => ({ success: false })
+  assert.equal((await challenge(ORIGIN, ORIGIN)).status, 429)
+  delete s.env.ALIAS_V2
+  s.env.ALIAS_V2_LIMIT.limit = () => ({ success: true })
+  assert.equal((await challenge(ORIGIN, ORIGIN)).status, 503)
+  assert.equal(s.rows().size, 0)
+})
+
+test('Worker alarm removes expired challenges and schedules the next live one', async () => {
+  const s = worker()
+  const nonce = await s.nonce()
+  const expiresAt = s.rows().get('nonce:' + nonce).expiresAt
+  assert.equal(s.alarm(), expiresAt)
+  const past = Date.now() - 1000
+  s.rows().set('nonce:old', { expiresAt: past })
+  s.rows().set('expiry:' + past + ':nonce:old', 'nonce:old')
+  await new AliasV2({ storage: s.storage }, s.env).alarm()
+  assert.equal(s.rows().size, 2)
+  assert.ok(s.rows().has('nonce:' + nonce))
+  assert.equal(s.alarm(), expiresAt)
+})
+
+test('Worker applies the same JSON policy to service responses and edge errors', async () => {
+  const s = worker()
+  const post = (path) =>
+    s.service.handle(
+      new Request(ORIGIN + '/api/aliases/v2/' + path, {
+        method: 'POST',
+        headers: { origin: ORIGIN },
+      }),
+    )
+  for (const [path, status] of [
+    ['challenge', 200],
+    ['challenge?extra=1', 400],
+  ]) {
+    const response = await post(path)
+    assert.equal(response.status, status)
+    assert.equal(response.headers.get('cache-control'), 'no-store')
+    assert.equal(response.headers.get('x-content-type-options'), 'nosniff')
+    assert.equal(response.headers.get('cross-origin-resource-policy'), 'same-origin')
+    assert.equal(response.headers.get('referrer-policy'), 'no-referrer')
+    assert.equal(response.headers.get('content-security-policy'), "default-src 'none'; frame-ancestors 'none'")
+    assert.equal(response.headers.has('access-control-allow-origin'), false)
+  }
 })

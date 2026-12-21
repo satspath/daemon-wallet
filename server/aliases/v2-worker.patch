@@ -1,0 +1,42 @@
+--- a/worker.mjs
++++ b/worker.mjs
+@@ -1,3 +1,4 @@
++import { handleAliasV2 } from "./v2-worker.mjs";
+ import { walletAsset } from "./wallet-assets.mjs";
+ import {
+   isProtectedName,
+@@ -361,6 +362,8 @@
+           root ? FOUNDERS : DAEMON,
+         );
+       if (root) return jsonErr(404, "Not found");
++      if (path.startsWith("/api/aliases/v2/"))
++        return handleAliasV2(request, env, { slot, isProtectedName });
+       if (path === "/api/aliases/invoice") return handleHostedInvoice(request, env);
+       if(path==='/api/aliases/transfer')return transfer(request,env,{slot,readRoutes,arkKey,checkProviderBinding})
+       if (path === "/api/aliases/rails")
+--- a/index.mjs
++++ b/index.mjs
+@@ -1,3 +1,4 @@
++export { AliasV2 } from "./v2-worker.mjs";
+ import {
+   shouldScheduleLnProfileMigration,
+   prepareTransferLnProfile,
+--- a/wrangler.toml
++++ b/wrangler.toml
+@@ -41,3 +41,16 @@
+ name="TRANSFER_LIMIT"
+ namespace_id="49175"
+ simple={limit=120,period=60}
++
++[[durable_objects.bindings]]
++name = "ALIAS_V2"
++class_name = "AliasV2"
++
++[[migrations]]
++tag = "alias-v2"
++new_sqlite_classes = ["AliasV2"]
++
++[[ratelimits]]
++name = "ALIAS_V2_LIMIT"
++namespace_id = "49176"
++simple = { limit = 60, period = 60 }

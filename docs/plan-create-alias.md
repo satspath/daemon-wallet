@@ -38,7 +38,8 @@ Decidido: el alias se controla con **passkey**. Implementado y probable en local
 | Pieza | Archivo | Estado |
 | --- | --- | --- |
 | Modelo y validación (descriptor → 20 direcciones, LN Address/LNURL, Ark, BIP-21) | `src/lib/externalAlias.ts` | Hecho, 18 tests |
-| Servicio v2 con verificación WebAuthn (ES256/RS256), nonces de un uso, revisiones | `server/aliases/v2.mjs` | Hecho, 9 tests (`node --test server/aliases/v2.test.mjs`) |
+| Servicio v2 con verificación WebAuthn (ES256/RS256), nonces de un uso, revisiones | `server/aliases/v2.mjs` | Hecho (`node --test server/aliases/v2.test.mjs`) |
+| Adaptador para el Worker, Durable Object y límite por IP | `server/aliases/v2-worker.mjs`, `v2-worker.patch` | [Despliegue privado pendiente](satspath.md#passkey-aliases-v2) |
 | Mock local del servicio | `plugins/vite-plugin-alias-mock.ts` | Hecho (código Founders local: `founders`) |
 | Cliente passkey + sesión local | `src/lib/aliasControl.ts` | Hecho |
 | Pantallas Create Alias / panel del alias / editar rutas | `src/screens/Alias/` | Hecho |
@@ -46,7 +47,7 @@ Decidido: el alias se controla con **passkey**. Implementado y probable en local
 
 Pendiente:
 
-- Integrar `v2.mjs` en el Worker privado (almacenamiento en Durable Objects, rate limits) y publicar
+- Aplicar y verificar el parche en el Worker privado. Coordinar las reservas con el registro anterior y publicar
   TXT BIP-353, LUD-16 del alias y perfil firmado + Nostr a partir de las rutas v2.
 - Fase 5 (lado pagador): resolver perfiles sin Ark y elegir dirección de `address_list`.
 - Test Playwright del flujo completo (necesita autenticador virtual de WebAuthn).
@@ -89,7 +90,7 @@ Pendiente:
 
 El código del Worker no está en este repo; aquí solo viven módulos y patches (`server/aliases/`).
 
-- `server/aliases/external-register.mjs` + `external-register.patch` + tests:
+- `server/aliases/v2.mjs` + `v2-worker.mjs` + `v2-worker.patch` + tests:
   - `POST /api/aliases/v2/register`: nombre, dominio, rutas (cualquier subconjunto no vacío),
     registro de la llave de control (passkey). Sin exigir Ark ni LNURL de arkade.money.
   - `POST /api/aliases/v2/update`: cambio de rutas firmado por la llave de control
