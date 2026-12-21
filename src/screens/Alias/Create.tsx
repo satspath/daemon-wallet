@@ -1,0 +1,229 @@
+import { useContext, useEffect, useMemo, useState } from 'react'
+import { Fingerprint } from 'lucide-react'
+import Button from '../../components/Button'
+import ButtonsOnBottom from '../../components/ButtonsOnBottom'
+import Content from '../../components/Content'
+import Header from '../../components/Header'
+import Input from '../../components/Input'
+import InputPassword from '../../components/InputPassword'
+import Padded from '../../components/Padded'
+import SegmentedControl from '../../components/SegmentedControl'
+import { TextSecondary } from '../../components/Text'
+import { NavigationContext, Pages } from '../../providers/navigation'
+import { useTranslation } from '../../providers/language'
+import { ALIAS_DOMAINS, FOUNDERS_DOMAIN, isAliasName, publicRoutes, type AliasDomain } from '../../lib/externalAlias'
+import { AliasControlFailure, aliasServiceAvailable, checkAvailable, createAlias } from '../../lib/aliasControl'
+import RoutesForm, { parseDraft, type RoutesDraft } from './RoutesForm'
+import { controlErrorText } from './messages'
+import '../Wallet/home-en-registro.css'
+import './alias.css'
+
+type Step = 'name' | 'routes' | 'review'
+type Availability = 'idle' | 'checking' | 'available' | 'taken' | 'unknown'
+
+export default function AliasCreate() {
+  const { navigate } = useContext(NavigationContext)
+  const { t } = useTranslation()
+  const [step, setStep] = useState<Step>('name')
+  const [name, setName] = useState('')
+  const [domain, setDomain] = useState<AliasDomain>('daemon.satspath.com')
+  const [foundersCode, setFoundersCode] = useState('')
+  const [availability, setAvailability] = useState<Availability>('idle')
+  const [draft, setDraft] = useState<RoutesDraft>({ onchain: '', lightning: '' })
+  const [showRouteErrors, setShowRouteErrors] = useState(false)
+  const [claiming, setClaiming] = useState(false)
+  const [error, setError] = useState('')
+
+  const alias = `${name}@${domain}`
+  const validName = isAliasName(name)
+  const parsed = useMemo(() => parseDraft(draft), [draft])
+  const live = aliasServiceAvailable()
+
+  // Debounced availability check; nothing is sent while the name is invalid.
+  useEffect(() => {
+    if (!validName || !live) return setAvailability('idle')
+    setAvailability('checking')
+    let stale = false
+    const timer = setTimeout(() => {
+      checkAvailable(alias)
+        .then((ok) => !stale && setAvailability(ok ? 'available' : 'taken'))
+        .catch(() => !stale && setAvailability('unknown'))
+    }, 400)
+    return () => {
+      stale = true
+      clearTimeout(timer)
+    }
+  }, [alias, validName, live])
+
+  const needsCode = domain === FOUNDERS_DOMAIN
+  const nameReady =
+    validName && availability !== 'taken' && availability !== 'checking' && (!needsCode || !!foundersCode)
+
+  const back = () => {
+    setError('')
+    if (step === 'review') return setStep('routes')
+    if (step === 'routes') return setStep('name')
+    navigate(Pages.Init)
+  }
+
+  const nextFromRoutes = () => {
+    setShowRouteErrors(true)
+    if (parsed.routes) setStep('review')
+  }
+
+  const claim = async () => {
+    if (!parsed.routes) return
+    setError('')
+    setClaiming(true)
+    try {
+      await createAlias({ name, domain, routes: parsed.routes, foundersCode: needsCode ? foundersCode : undefined })
+      navigate(Pages.AliasHome)
+    } catch (e) {
+      setError(controlErrorText(e instanceof AliasControlFailure ? e.code : 'failed', t))
+      if (e instanceof AliasControlFailure && (e.code === 'taken' || e.code === 'founders_code')) setStep('name')
+    } finally {
+      setClaiming(false)
+    }
+  }
+
+  const nameStatus =
+    !name || validName
+      ? availability === 'checking'
+        ? t('ownAlias.checking')
+        : availability === 'available'
+          ? t('ownAlias.available', { alias })
+          : availability === 'taken'
+            ? t('ownAlias.taken', { alias })
+            : undefined
+      : undefined
+
+  const published = parsed.routes ? publicRoutes(parsed.routes) : undefined
+
+  return (
+    <div className='dw-init-sub-surface own-alias'>
+      <Header
+        text={
+          step === 'name'
+            ? t('ownAlias.nameTitle')
+            : step === 'routes'
+              ? t('ownAlias.routesTitle')
+              : t('ownAlias.reviewTitle')
+        }
+        back={back}
+      />
+      <Content noRefresh>
+        <Padded>
+          <div className='own-alias-body'>
+            {!live ? <p className='own-alias-note'>{t('ownAlias.errPreviewHost')}</p> : null}
+            {step === 'name' ? (
+              <>
+                <Input
+                  focus
+                  label={t('ownAlias.nameLabel')}
+                  value={name}
+                  maxLength={63}
+                  onChange={(v: string) => setName(v.trim().toLowerCase())}
+                  error={name && !validName ? t('ownAlias.errInvalidName') : undefined}
+                  right={<span className='own-alias-suffix'>@{domain}</span>}
+                  testId='alias-name'
+                />
+                {nameStatus ? (
+                  <p className={'own-alias-status own-alias-status--' + availability} aria-live='polite'>
+                    {nameStatus}
+                  </p>
+                ) : null}
+                <div className='own-alias-field'>
+                  <TextSecondary>{t('ownAlias.domainLabel')}</TextSecondary>
+                  <SegmentedControl
+                    options={[...ALIAS_DOMAINS]}
+                    selected={domain}
+                    onChange={(v) => setDomain(v as AliasDomain)}
+                    getLabel={(v) => '@' + v}
+                  />
+                </div>
+                {needsCode ? (
+                  <div className='own-alias-field'>
+                    <InputPassword label={t('ownAlias.foundersLabel')} onChange={(v: string) => setFoundersCode(v)} />
+                    <TextSecondary wrap>{t('ownAlias.foundersHint')}</TextSecondary>
+                  </div>
+                ) : null}
+              </>
+            ) : null}
+
+            {step === 'routes' ? (
+              <>
+                <TextSecondary wrap>{t('ownAlias.routesHint')}</TextSecondary>
+                <RoutesForm draft={draft} onChange={setDraft} showErrors={showRouteErrors} />
+              </>
+            ) : null}
+
+            {step === 'review' && published ? (
+              <div className='own-alias-review'>
+                <p className='own-alias-review__alias'>{alias}</p>
+                <dl>
+                  <dt>{t('ownAlias.onchainTitle')}</dt>
+                  <dd>
+                    {published.onchain ? (
+                      <>
+                        <code>{published.onchain.addresses[0]}</code>
+                        {published.onchain.addresses.length > 1 ? (
+                          <span className='own-alias-muted'>
+                            {' '}
+                            {t('ownAlias.addressOf', { index: 1, count: published.onchain.addresses.length })}
+                          </span>
+                        ) : null}
+                      </>
+                    ) : (
+                      <span className='own-alias-muted'>{t('ownAlias.notSet')}</span>
+                    )}
+                  </dd>
+                  <dt>{t('ownAlias.lightningTitle')}</dt>
+                  <dd>
+                    {published.lightning ? (
+                      <code>{published.lightning.address ?? published.lightning.lnurl}</code>
+                    ) : (
+                      <span className='own-alias-muted'>{t('ownAlias.notSet')}</span>
+                    )}
+                  </dd>
+                  <dt>{t('ownAlias.arkTitle')}</dt>
+                  <dd>
+                    <span className='own-alias-muted'>{t('ownAlias.comingSoon')}</span>
+                  </dd>
+                </dl>
+                <p className='own-alias-warning'>{t('ownAlias.reviewPublic', { alias })}</p>
+                <p className='own-alias-note'>{t('ownAlias.reviewControl')}</p>
+              </div>
+            ) : null}
+
+            {error ? (
+              <p role='alert' className='own-alias-error'>
+                {error}
+              </p>
+            ) : null}
+          </div>
+        </Padded>
+      </Content>
+      <ButtonsOnBottom>
+        {step === 'name' ? (
+          <Button
+            label={t('ownAlias.continue')}
+            disabled={!nameReady}
+            onClick={() => setStep('routes')}
+            testId='alias-next'
+          />
+        ) : step === 'routes' ? (
+          <Button label={t('ownAlias.continue')} onClick={nextFromRoutes} testId='alias-next' />
+        ) : (
+          <Button
+            label={claiming ? t('ownAlias.waitingPasskey') : t('ownAlias.claim')}
+            icon={<Fingerprint size={18} aria-hidden='true' />}
+            loading={claiming}
+            disabled={claiming || !live}
+            onClick={claim}
+            testId='alias-claim'
+          />
+        )}
+      </ButtonsOnBottom>
+    </div>
+  )
+}
