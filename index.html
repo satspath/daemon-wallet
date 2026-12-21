@@ -58,6 +58,7 @@
   </head>
   <body>
     <noscript>
+      <style>.startup { display: none !important }</style>
       <div
         style="
           display: flex;
@@ -85,6 +86,32 @@
       </div>
     </noscript>
     <div id="root"></div>
+    <!-- Remain usable if the main module is delayed, missing or fails before React mounts. -->
+    <style>
+      #root:not(:empty) ~ .startup { display: none }
+      .startup {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 1rem;
+        background: #eeeae2;
+        color: #050506;
+        font: 600 1rem system-ui, sans-serif;
+      }
+      .palette-dark .startup { background: #050506; color: #eeeae2 }
+      .startup a {
+        color: inherit;
+        padding: 0.875rem;
+        animation: startup-retry 0s 8s backwards;
+      }
+      @keyframes startup-retry { from { visibility: hidden } }
+    </style>
+    <div class="startup" role="status">
+      <strong>Daemon Wallet</strong>
+      <a href="" lang="es">Reintentar / Retry</a>
+    </div>
     <script type="module" src="/src/index.tsx"></script>
   </body>
 </html>

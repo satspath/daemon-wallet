@@ -27,9 +27,11 @@ export const isInAppBrowser = (): boolean => {
   // Generic Android WebView marker
   if (/; wv\)/.test(ua)) return true
 
-  // Generic iOS WebView — real browsers always include "Safari" in the UA,
-  // but WKWebView inside apps omits it
-  if (/iPhone|iPad|iPod/.test(ua) && /AppleWebKit/.test(ua) && !/Safari/.test(ua)) return true
+  // Both home-screen web apps and embedded WKWebViews can omit Safari.
+  // Keep explicit in-app markers above this narrower fallback.
+  if (/iPhone|iPad|iPod/.test(ua) && /AppleWebKit/.test(ua) && !/Safari/.test(ua)) {
+    return !navigator.standalone && !window.matchMedia('(display-mode: standalone)').matches
+  }
 
   return false
 }

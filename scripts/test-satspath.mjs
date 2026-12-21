@@ -1027,6 +1027,28 @@ async function run() {
         console.log(`PASS screenshot saved: ${screenshotPath}`)
       }
 
+      // A home-screen launch on iOS omits Safari, just like an embedded WKWebView.
+      // Use only a locked fixture in this disposable context. Never unlock or register a credential.
+      await appPage.setViewportSize({ width: 390, height: 844 })
+      await appPage.addInitScript(() => {
+        Object.defineProperty(navigator, 'standalone', { value: true })
+        Object.defineProperty(navigator, 'userAgent', {
+          value: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148',
+        })
+        localStorage.setItem('wallet', JSON.stringify({ pubkey: 'locked-fixture', passkeyPrf: true, nextRollover: 0 }))
+      })
+      await appPage.reload({ waitUntil: 'domcontentloaded' })
+      await appPage.getByRole('button', { name: 'Unlock wallet', exact: true }).waitFor({ timeout: 15_000 })
+      assert.equal(await appPage.locator('.startup').isVisible(), false)
+      assert.deepEqual(appPageErrors, [])
+      assert.deepEqual(appCspViolations, [])
+      console.log('PASS installed iPhone profile: stored wallet reaches unlock')
+
+      // A missing entry bundle must not strand the user on a blank page.
+      await appPage.route('**/assets/index-*.js', (route) => route.abort('failed'))
+      await appPage.reload({ waitUntil: 'domcontentloaded' })
+      await appPage.locator('.startup a').waitFor({ state: 'visible', timeout: 12_000 })
+      console.log('PASS failed bundle: startup retry visible')
       await appContext.close()
       console.log('PASS built app: offline and onboarding marks centered in light/dark on phone and desktop')
     } else {

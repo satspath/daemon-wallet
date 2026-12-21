@@ -1,3 +1,4 @@
+import LoadingLogo from '../../components/LoadingLogo'
 import { useContext, useState } from 'react'
 import { PasskeyCancelled } from '@arkade-os/sdk'
 import { WalletContext } from '../../providers/wallet'
@@ -48,9 +49,8 @@ export default function Unlock() {
     }
   }
 
-  // While unlocking, render nothing — the boot animation from App.tsx
-  // covers this loading state visually.
-  if (unlocking) return null
+  // The passkey/password check can outlast the initial boot overlay.
+  if (unlocking) return <LoadingLogo text={t('common.loading')} />
 
   return (
     <div className='dw-unlock-shell'>
