@@ -62,24 +62,17 @@ function smoothPath(points: Point[]): string {
 function buildHeroGeometry(): SignalFieldGeometry {
   const width = 960
   const height = 300
-  const threadCount = 30
-  const echoCount = 10
-  const samples = 42
+  const threadCount = 40
+  const echoCount = 14
+  const samples = 40
 
+  // A twisted fan of lines with a narrow crossover and a wide, illuminated edge.
   const samplePoint = (t: number, u: number): Point => {
-    const xBase = 175 + t * 845
-    const xShear = u * 26 * Math.sin(t * Math.PI * 1.45 + 0.35)
-    const spineY =
-      166 -
-      58 * Math.sin((t - 0.14) * Math.PI * 1.18) +
-      20 * Math.sin(t * Math.PI * 2.35 - 0.72) +
-      10 * Math.cos(t * Math.PI * 0.9)
-    // Ribbon folds softly like woven silk crossing a contour plane
-    const ribbonHalfHeight = 58 + 56 * Math.sin(t * Math.PI * 1.08 + 0.1) + 34 * t * t
-    const fold = Math.sin(t * Math.PI * 1.55 + u * 0.56 - 0.25)
-    const ridge = 14 * Math.sin(t * Math.PI * 2.8 + u * 1.95)
-    const y = spineY + u * ribbonHalfHeight * (0.62 + 0.38 * fold) + ridge * (0.35 + 0.65 * Math.abs(u))
-    return { x: xBase + xShear, y }
+    const phase = t * Math.PI * 2
+    const x = 150 + 880 * t + 44 * u * Math.sin(phase - 0.7)
+    const spine = 151 + 75 * Math.cos(phase - 2.12 + u * 0.84)
+    const fold = 95 * u * Math.sin(phase * 1.32 - 0.7 + 0.38 * u)
+    return { x, y: spine + fold }
   }
 
   const primary: EngravedThread[] = []
@@ -94,8 +87,8 @@ function buildHeroGeometry(): SignalFieldGeometry {
     primary.push({
       id: `hp-${i}`,
       d: smoothPath(points),
-      opacity: 0.12 + 0.38 * Math.pow(centerBias, 1.35),
-      strokeWidth: 0.55 + 0.38 * centerBias,
+      opacity: 0.17 + 0.52 * centerBias,
+      strokeWidth: 0.72 + 0.36 * centerBias,
     })
   }
 
@@ -107,25 +100,23 @@ function buildHeroGeometry(): SignalFieldGeometry {
     const points: Point[] = []
     for (let s = 0; s <= samples; s++) {
       const t = s / samples
-      const x = 235 + t * 790 + u * 18 * Math.cos(t * Math.PI * 1.3)
-      const spineY = 128 + 46 * Math.sin(t * Math.PI * 1.32 + 0.45) - 18 * Math.cos(t * Math.PI * 2.05)
-      const halfSpan = 34 + 38 * Math.sin(t * Math.PI * 0.95 + 0.5)
-      const y = spineY + u * halfSpan * Math.cos(t * Math.PI * 1.15 - u * 0.42)
+      const x = 215 + t * 820
+      const y = 168 + 65 * Math.sin(t * Math.PI * 2.6 + 1.25 + u * 0.95) + u * 28
       points.push({ x, y })
     }
     echo.push({
       id: `he-${i}`,
       d: smoothPath(points),
-      opacity: 0.08 + 0.08 * (1 - Math.abs(u)),
-      strokeWidth: 0.5,
+      opacity: 0.1 + 0.17 * (1 - Math.abs(u)),
+      strokeWidth: 0.8,
       echo: true,
     })
   }
 
   // Single vivid Señal path running along a privileged ribbon thread to a lit terminal point
-  const signalU = 0.09
+  const signalU = 0.15
   const signalStart = 5
-  const signalEnd = 33
+  const signalEnd = 32
   const signalPoints: Point[] = []
   for (let s = signalStart; s <= signalEnd; s++) {
     signalPoints.push(samplePoint(s / samples, signalU))

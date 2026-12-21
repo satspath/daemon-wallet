@@ -26,13 +26,6 @@
   --dw-plate-inner-rim: rgb(238 234 226 / 0.09);
   --dw-plate-shadow: 0 1px 0 rgb(255 255 255 / 0.5), 0 14px 30px -20px rgb(5 5 6 / 0.55);
 
-  --dw-strip-bg: #f6f3ec;
-  --dw-strip-hover: #ece7dc;
-  --dw-strip-fg: #050506;
-  --dw-strip-icon: #050506;
-  --dw-strip-rule: rgb(5 5 6 / 0.13);
-  --dw-strip-active-bar: #a9162a;
-
   --dw-surface: #f7f4ee;
   --dw-surface-hover: #efebe1;
   --dw-rule: rgb(5 5 6 / 0.12);
@@ -51,13 +44,6 @@ html.palette-dark .dw-unlock-shell {
   --dw-plate-rim: rgb(238 234 226 / 0.16);
   --dw-plate-inner-rim: rgb(238 234 226 / 0.07);
   --dw-plate-shadow: 0 18px 40px -24px rgb(0 0 0 / 0.85);
-
-  --dw-strip-bg: #17191c;
-  --dw-strip-hover: #1f2226;
-  --dw-strip-fg: #eeeae2;
-  --dw-strip-icon: #eeeae2;
-  --dw-strip-rule: rgb(238 234 226 / 0.12);
-  --dw-strip-active-bar: #ff273f;
 
   --dw-surface: #111316;
   --dw-surface-hover: #17191c;
@@ -357,7 +343,7 @@ html.palette-dark .dw-unlock-shell {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Home page shell & 6-column optical grid                                    */
+/* Home page shell and dashboard grid                                         */
 /* -------------------------------------------------------------------------- */
 
 .wallet-home-content.dw-home-content > .content-shell {
@@ -389,12 +375,15 @@ html.palette-dark .dw-unlock-shell {
   width: 100%;
 }
 
-/* Unified chassis locking the dark ink plate and contrasting action strip */
+.dw-hero-zone > [role='status']:empty {
+  display: none;
+}
+
 .dw-hero-chassis {
   position: relative;
   width: 100%;
   overflow: hidden;
-  border-radius: 16px;
+  border-radius: 1.5rem;
   border: 1px solid var(--dw-plate-rim);
   background: var(--dw-plate-bg);
   box-shadow: var(--dw-plate-shadow);
@@ -406,8 +395,9 @@ html.palette-dark .dw-unlock-shell {
 
 .dw-hero-plate {
   position: relative;
+  isolation: isolate;
   width: 100%;
-  min-height: 11.75rem;
+  min-height: 10.5rem;
   display: flex;
   align-items: center;
   overflow: hidden;
@@ -424,7 +414,11 @@ html.palette-dark .dw-unlock-shell {
   pointer-events: none;
 }
 
-/* Readability scrim: deep plate ink on left, completely open across right */
+.dw-hero-plate .dw-hero-plate__art {
+  background: radial-gradient(ellipse at 85% 25%, var(--dw-smoke), transparent 63%);
+  mask-image: linear-gradient(black 65%, transparent);
+}
+
 .dw-hero-plate__scrim {
   position: absolute;
   inset: 0;
@@ -433,9 +427,9 @@ html.palette-dark .dw-unlock-shell {
   background: linear-gradient(
     90deg,
     var(--dw-plate-bg) 0%,
-    color-mix(in srgb, var(--dw-plate-bg) 93%, transparent) 28%,
-    color-mix(in srgb, var(--dw-plate-bg) 52%, transparent) 54%,
-    transparent 76%
+    color-mix(in srgb, var(--dw-plate-bg) 96%, transparent) 36%,
+    color-mix(in srgb, var(--dw-plate-bg) 65%, transparent) 57%,
+    transparent 81%
   );
 }
 
@@ -631,7 +625,7 @@ html.palette-dark .dw-unlock-shell {
 
 @media (min-width: 40rem) {
   .dw-hero-plate {
-    min-height: 14.25rem;
+    min-height: 12rem;
   }
 
   .dw-hero-plate__content {
@@ -652,11 +646,11 @@ html.palette-dark .dw-unlock-shell {
 
 @media (min-width: 64rem) {
   .dw-hero-plate {
-    min-height: 15.75rem;
+    min-height: 13.5rem;
   }
 
   .dw-hero-plate__content {
-    padding: 2.5rem 2.5rem 2.25rem;
+    padding: 2.5rem 2.25rem 2rem;
   }
 
   .dw-hero-balance__secondary {
@@ -676,97 +670,90 @@ html.palette-dark .dw-unlock-shell {
   }
 }
 
-/* -------------------------------------------------------------------------- */
-/* Integrated contrasting action strip                                        */
-/* -------------------------------------------------------------------------- */
-
+/* Glass controls share a single surface between the icon and its label on desktop. */
 .dw-action-strip {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  width: 100%;
-  background: var(--dw-strip-bg);
-  border-top: 1px solid var(--dw-strip-rule);
+  padding: 0 0.5rem 1.25rem;
 }
 
 .dw-action-strip__btn {
+  --face: linear-gradient(160deg, rgb(238 234 226 / 0.19), rgb(238 234 226 / 0.06) 65%), var(--dw-smoke);
+  --rim: rgb(238 234 226 / 0.2);
+  --icon: var(--dw-ivory);
   position: relative;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 0.375rem;
+  gap: 0.5rem;
   min-width: 0;
-  min-height: 4.25rem;
-  padding: 0.625rem 0.25rem;
+  padding: 0;
   border: 0;
-  border-radius: 0;
+  border-radius: 0.75rem;
   background: transparent;
-  color: var(--dw-strip-fg);
+  color: var(--dw-ivory);
   font-family: var(--font-family-sans);
   cursor: pointer;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
-  transition:
-    background-color 140ms ease,
-    color 140ms ease,
-    transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 
-.dw-action-strip__btn + .dw-action-strip__btn {
-  border-left: 1px solid var(--dw-strip-rule);
+.dw-action-strip__btn:is([data-action='receive'], [data-action='send']) {
+  --face: linear-gradient(160deg, #f7f4ee, var(--dw-ivory));
+  --rim: rgb(238 234 226 / 0.65);
+  --icon: var(--dw-ink);
 }
 
-.dw-action-strip__btn::after {
+.dw-action-strip__btn::before {
   content: '';
   position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  height: 2px;
-  background: var(--dw-strip-active-bar);
-  transform: scaleX(0);
-  transform-origin: center;
-  transition: transform 180ms cubic-bezier(0.23, 1, 0.32, 1);
+  z-index: -1;
+  top: 0;
+  width: 3rem;
+  height: 3rem;
+  border: 1px solid var(--rim);
+  border-radius: 999px;
+  background:
+    linear-gradient(110deg, transparent 40%, rgb(255 255 255 / 0.24), transparent 60%) 100% 0 / 300% 100%,
+    var(--face);
+  box-shadow:
+    inset 0 1px 0 rgb(238 234 226 / 0.14),
+    0 3px 8px rgb(5 5 6 / 0.24);
 }
 
-.dw-action-strip__btn:active:not(:disabled) {
-  background: var(--dw-strip-hover);
-  transform: scale(0.985);
+.dw-action-strip__btn:active:enabled::before {
+  filter: brightness(0.85);
 }
 
-.dw-action-strip__btn:active:not(:disabled)::after {
-  transform: scaleX(1);
-}
-
-.dw-action-strip__btn:disabled,
-.dw-action-strip__btn--disabled {
-  opacity: 0.38;
+.dw-action-strip__btn:disabled {
+  opacity: 0.42;
   cursor: not-allowed;
 }
 
 .dw-action-strip__btn:focus-visible {
-  outline: 2px solid var(--dw-focus);
-  outline-offset: -2px;
-  z-index: 1;
+  outline: 2px solid var(--dw-signal);
+  outline-offset: 3px;
 }
 
 .dw-action-strip__icon {
-  display: inline-flex;
-  width: 1.25rem;
-  height: 1.25rem;
-  align-items: center;
-  justify-content: center;
-  color: var(--dw-strip-icon);
+  display: grid;
+  place-items: center;
+  height: 3rem;
+  color: var(--icon);
   flex-shrink: 0;
 }
 
+.dw-action-strip__icon svg {
+  width: 1.375rem;
+  height: 1.375rem;
+}
+
 .dw-action-strip__label {
-  font-family: var(--font-family-sans);
   font-size: 0.75rem;
   font-weight: 500;
-  line-height: 1.15;
+  line-height: 1.2;
   letter-spacing: -0.01em;
-  color: var(--dw-strip-fg);
   max-width: 100%;
   text-align: center;
   white-space: normal;
@@ -774,19 +761,14 @@ html.palette-dark .dw-unlock-shell {
   text-wrap: balance;
 }
 
-@media (hover: hover) and (pointer: fine) {
-  .dw-action-strip__btn:not(:disabled):hover {
-    background: var(--dw-strip-hover);
-  }
-
-  .dw-action-strip__btn:not(:disabled):hover::after {
-    transform: scaleX(1);
-  }
-}
-
 @media (prefers-reduced-motion: no-preference) {
+  .dw-action-strip__btn,
   .dw-action-strip__icon {
-    transition: transform 220ms var(--sp-ease);
+    transition: transform 240ms var(--sp-ease);
+  }
+
+  .dw-action-strip__btn::before {
+    transition: background-position 580ms var(--sp-ease);
   }
 
   .dw-action-strip__btn[data-action='receive'] {
@@ -809,20 +791,43 @@ html.palette-dark .dw-unlock-shell {
     transform: var(--icon-motion);
   }
 
+  .dw-action-strip__btn:focus-visible::before {
+    background-position: 0 0;
+  }
+
   @media (hover: hover) and (pointer: fine) {
+    .dw-action-strip__btn:hover:enabled {
+      transform: translateY(-3px);
+    }
+
+    .dw-action-strip__btn:hover:enabled::before {
+      background-position: 0 0;
+    }
+
     .dw-action-strip__btn:hover:enabled .dw-action-strip__icon {
       transform: var(--icon-motion);
     }
+
+    .dw-hero-plate .dw-hero-plate__art {
+      transform-origin: right center;
+      transition: transform 850ms var(--sp-ease);
+    }
+
+    .dw-hero-chassis:hover .dw-hero-plate__art {
+      transform: scale(1.045);
+    }
+  }
+
+  .dw-action-strip__btn:active:enabled {
+    transform: scale(0.96);
+    transition-duration: 90ms;
   }
 }
 
 @media (max-width: 23rem) {
   .dw-action-strip {
     grid-template-columns: 1fr 1fr 1.3fr 1fr;
-  }
-
-  .dw-action-strip__btn {
-    padding-inline: 0.125rem;
+    padding-inline: 0.25rem;
   }
 
   .dw-action-strip__label {
@@ -830,44 +835,42 @@ html.palette-dark .dw-unlock-shell {
   }
 }
 
-@media (min-width: 40rem) {
+@media (min-width: 64rem) {
+  .dw-action-strip {
+    gap: 0.75rem;
+    padding: 0 2.25rem 2rem;
+  }
+
   .dw-action-strip__btn {
     flex-direction: row;
-    gap: 0.625rem;
-    min-height: 3.75rem;
-    padding: 0.5rem 0.75rem;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 3.125rem;
+    padding: 0.5rem;
+    border-radius: 999px;
+    color: var(--icon);
+  }
+
+  .dw-action-strip__btn::before {
+    inset: 0;
+    width: auto;
+    height: auto;
+  }
+
+  .dw-action-strip__icon {
+    height: auto;
   }
 
   .dw-action-strip__label {
     font-size: 0.875rem;
-    font-weight: 500;
     letter-spacing: -0.015em;
-    text-align: left;
   }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .dw-action-strip__btn,
-  .dw-action-strip__btn::after {
-    transition: none;
-  }
-
-  .dw-action-strip__btn:active:not(:disabled) {
-    transform: none;
-  }
-}
-
-/* -------------------------------------------------------------------------- */
-/* Two-column optical dashboard grid                                          */
-/* DOM follows mobile reading order: Alias -> Assets -> Activity              */
-/* Desktop 6-column split: Assets (cols 1-3) | Alias (cols 4-6)               */
-/*                         Activity spans all 6 columns below                 */
-/* -------------------------------------------------------------------------- */
 
 .dw-dashboard-grid {
   display: flex;
   flex-direction: column;
-  gap: 1.75rem;
+  gap: 1.25rem;
   width: 100%;
 }
 
@@ -887,32 +890,36 @@ html.palette-dark .dw-unlock-shell {
 
   .dw-dashboard-grid {
     display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    grid-auto-rows: min-content;
-    column-gap: 2rem;
-    row-gap: 2rem;
+    grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+    gap: 1.625rem 2rem;
     align-items: start;
   }
 
-  .dw-slot--assets {
-    grid-column: 1 / span 3;
-    grid-row: 1;
-  }
-
   .dw-slot--alias {
-    grid-column: 4 / span 3;
-    grid-row: 1;
-  }
-
-  .dw-slot--activity {
-    grid-column: 1 / -1;
-    grid-row: 2;
+    grid-column: 2;
+    grid-row: 1 / span 2;
   }
 }
 
-/* -------------------------------------------------------------------------- */
-/* Titled ruled dashboard sections & ledger surfaces                          */
-/* -------------------------------------------------------------------------- */
+.dw-alias-panel {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: var(--dw-surface);
+}
+
+.dw-alias-panel::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  right: 0;
+  width: 44%;
+  height: 5rem;
+  background: repeating-radial-gradient(circle at 100% 0, var(--dw-rule) 0 1px, transparent 1.5px 6px);
+  mask-image: radial-gradient(ellipse at 100% 0, black, transparent 72%);
+  pointer-events: none;
+}
 
 .dw-section {
   display: flex;
@@ -925,31 +932,29 @@ html.palette-dark .dw-unlock-shell {
 .dw-section__head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  padding-bottom: 0.5rem;
-  border-bottom: 1px solid var(--dw-rule-strong);
+  gap: 0.625rem;
 }
 
 .dw-section__title {
   margin: 0;
-  font-family: var(--font-family-mono);
-  font-size: 0.6875rem;
-  font-weight: 500;
-  line-height: 1.2;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--dw-muted);
+  font-family: var(--font-family-sans);
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.025em;
+  color: var(--fg);
 }
 
 .dw-section__count {
+  padding: 0.25rem 0.4375rem;
+  border-radius: 999px;
+  background: var(--dw-rule);
   font-family: var(--font-family-mono);
   font-size: 0.6875rem;
   font-weight: 500;
   line-height: 1;
-  letter-spacing: 0.06em;
   font-variant-numeric: tabular-nums;
-  color: var(--dw-muted);
+  color: var(--fg);
 }
 
 .dw-section__action {
@@ -957,18 +962,16 @@ html.palette-dark .dw-unlock-shell {
   align-items: center;
   gap: 0.25rem;
   padding: 0.25rem 0;
-  margin: -0.25rem 0;
-  min-height: 1.75rem;
+  margin: -0.625rem 0 -0.625rem auto;
+  min-height: 2.75rem;
   border: 0;
   border-radius: 4px;
   background: transparent;
   color: var(--dw-action-text);
-  font-family: var(--font-family-mono);
-  font-size: 0.6875rem;
+  font-family: var(--font-family-sans);
+  font-size: 0.8125rem;
   font-weight: 500;
-  line-height: 1;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  line-height: 1.25;
   cursor: pointer;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
@@ -996,7 +999,7 @@ html.palette-dark .dw-unlock-shell {
 .dw-ledger {
   width: 100%;
   overflow: hidden;
-  border-radius: 12px;
+  border-radius: 1rem;
   border: 1px solid var(--dw-rule);
   background: var(--dw-surface);
 }
@@ -1006,27 +1009,23 @@ html.palette-dark .dw-unlock-shell {
 }
 
 .dw-ledger--empty {
-  padding: 1.75rem 1.25rem;
+  padding: 1.25rem 1rem;
 }
 
 .dw-empty-state {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 0.75rem;
-  min-height: 7.5rem;
-  text-align: center;
+  gap: 0.875rem;
 }
 
 .dw-empty-state__icon {
-  display: inline-flex;
-  width: 2.375rem;
-  height: 2.375rem;
-  align-items: center;
-  justify-content: center;
-  border-radius: 10px;
-  border: 1px solid var(--dw-rule-strong);
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 50%;
+  border: 1px dashed var(--dw-rule-strong);
   background: var(--bg);
   color: var(--dw-muted);
 }
@@ -1035,7 +1034,6 @@ html.palette-dark .dw-unlock-shell {
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
-  max-width: 16rem;
 }
 
 .dw-empty-state__title {
@@ -1062,8 +1060,11 @@ html.palette-dark .dw-unlock-shell {
   border-radius: 0;
   background: transparent;
   box-shadow: none;
+  position: relative;
+  flex-wrap: wrap;
+  gap: 0.125rem 0.5rem;
   min-height: 4.25rem;
-  padding: 0.875rem 1rem;
+  padding: 0.875rem 2.25rem 0.875rem 1rem;
   transition: background-color 140ms ease;
 }
 
@@ -1088,7 +1089,8 @@ html.palette-dark .dw-unlock-shell {
 .dw-home-content .dw-ledger .asset-card__value {
   flex: 0 1 auto;
   min-width: 0;
-  max-width: 52%;
+  max-width: 100%;
+  margin-left: auto;
   font-family: var(--font-family-mono);
   font-size: 0.875rem;
   font-weight: 500;
@@ -1102,6 +1104,18 @@ html.palette-dark .dw-unlock-shell {
   text-overflow: clip;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+.dw-home-content .dw-ledger .asset-card--interactive::after {
+  content: '';
+  position: absolute;
+  right: 1.125rem;
+  width: 0.4375rem;
+  height: 0.4375rem;
+  border-top: 1.5px solid currentColor;
+  border-right: 1.5px solid currentColor;
+  transform: rotate(45deg);
+  color: var(--dw-muted);
 }
 
 .dw-home-content .dw-ledger .asset-card--interactive:active {
@@ -1118,6 +1132,29 @@ html.palette-dark .dw-unlock-shell {
   .dw-home-content .dw-ledger .asset-card--interactive:hover {
     background: var(--dw-surface-hover);
     box-shadow: none;
+  }
+}
+
+@media (max-width: 23rem) {
+  .dw-home-content .dw-ledger .asset-card {
+    padding-inline: 0.75rem 1.75rem;
+  }
+
+  .dw-home-content .dw-ledger .asset-card__identity {
+    gap: 0.5rem;
+  }
+
+  .dw-home-content .dw-ledger .asset-card--interactive::after {
+    right: 0.875rem;
+  }
+
+  .dw-ledger--activity {
+    padding-inline: 0.75rem;
+  }
+
+  .dw-home-content .dw-ledger--activity .activity-row--static,
+  .dw-home-content .dw-ledger--activity .activity-row__left {
+    gap: 0.5rem;
   }
 }
 
