@@ -13,8 +13,24 @@
   gap: 0.5rem;
 }
 
+/* Give each domain its natural width before sharing the remaining space. */
+.own-alias-field .sp-segmented__tab {
+  flex: 1 1 auto;
+}
+
+@media (max-width: 23rem) {
+  .own-alias-field .sp-segmented {
+    flex-direction: column;
+    border-radius: var(--sp-radius-card);
+  }
+
+  .own-alias-field .sp-segmented__tab {
+    border-radius: var(--sp-radius-control);
+  }
+}
+
 .own-alias-suffix {
-  color: var(--neutral-600, #8a8a8f);
+  color: var(--dw-muted);
   font-size: 0.875rem;
   white-space: nowrap;
   padding-right: 0.75rem;
@@ -26,14 +42,14 @@
   margin: 0;
 }
 .own-alias-status--available {
-  color: var(--green, #22c55e);
+  color: var(--success);
 }
 .own-alias-status--taken {
-  color: var(--red, #ef4444);
+  color: var(--danger);
 }
 
 .own-alias-error {
-  color: var(--red, #ef4444);
+  color: var(--danger);
   font-size: 0.875rem;
   margin: 0;
 }
@@ -48,11 +64,11 @@
   background: color-mix(in srgb, currentColor 6%, transparent);
 }
 .own-alias-warning {
-  background: color-mix(in srgb, #f59e0b 14%, transparent);
+  background: color-mix(in srgb, var(--warning) 14%, transparent);
 }
 
 .own-alias-muted {
-  color: var(--neutral-600, #8a8a8f);
+  color: var(--dw-muted);
   font-size: 0.8125rem;
 }
 .own-alias-center {
@@ -72,7 +88,9 @@
   gap: 0.5rem;
   padding: 0.875rem;
   border-radius: 1rem;
-  border: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+  border: 1px solid var(--dw-plate-rim);
+  background: var(--dw-plate-bg);
+  box-shadow: var(--dw-plate-shadow);
 }
 .own-alias-route--disabled {
   opacity: 0.6;
@@ -83,10 +101,12 @@
   gap: 0.5rem;
 }
 .own-alias-route__head h2 {
-  font-size: 0.9375rem;
-  font-weight: 600;
+  font-size: 1.25rem;
+  font-weight: 500;
   margin: 0;
   flex: 1;
+  font-family: var(--dw-serif);
+  letter-spacing: -0.025em;
 }
 .own-alias-route__icon {
   display: inline-flex;
@@ -118,7 +138,7 @@ dl.own-alias-review {
 }
 .own-alias-review dt {
   font-size: 0.8125rem;
-  color: var(--neutral-600, #8a8a8f);
+  color: var(--dw-muted);
 }
 .own-alias-review dd {
   margin: 0;
@@ -166,7 +186,7 @@ dl.own-alias-review {
   align-self: flex-start;
   background: none;
   border: 0;
-  color: var(--red, #ef4444);
+  color: var(--danger);
   font-size: 0.875rem;
   cursor: pointer;
   padding: 0;

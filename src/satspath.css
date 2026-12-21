@@ -1,15 +1,4 @@
-/*
- * SatsPath "En registro" — Global visual foundation & navigation shell
- * Daemon Wallet (Arkade fork)
- *
- * Brand tokens:
- *   Tinta #050506 · Smoked glass #17191C · Engraved silver #A7A9A7
- *   Marfil #EEEAE2 · Señal #FF273F (point/path/active only) · #A9162A (text on ivory)
- *
- * Imported after index.css so unlayered rules refine shared primitives and
- * layout without duplicating or rewriting legacy feature stylesheets.
- */
-
+/* Papel — shared layout, navigation, controls and overlays. */
 :root {
   /* Optical grid & layout cadence (6-column Swiss rhythm) */
   --sp-grid-cols: 6;
@@ -19,29 +8,22 @@
   --sp-masthead-h: 4rem;
   --sp-dock-h: 3.5rem;
 
-  /* Surface hierarchy (ivory ground) */
-  --sp-surface: color-mix(in srgb, #ffffff 42%, var(--brand-ivory));
-  --sp-surface-raised: color-mix(in srgb, #ffffff 68%, var(--brand-ivory));
-  --sp-surface-muted: color-mix(in srgb, var(--brand-ink) 4.5%, var(--brand-ivory));
-  --sp-surface-sheet: color-mix(in srgb, #ffffff 52%, var(--brand-ivory));
-  --sp-glass-bg: color-mix(in srgb, var(--brand-ivory) 88%, transparent);
-  --sp-hover: color-mix(in srgb, var(--brand-ink) 5%, transparent);
-  --sp-active: color-mix(in srgb, var(--brand-ink) 8%, transparent);
-
-  /* Ink hierarchy */
-  --sp-muted: #585b58;
-  --sp-subtle: #666966;
-  --sp-placeholder: color-mix(in srgb, var(--brand-ink) 40%, transparent);
-
-  /* Hairline rules */
-  --sp-rule: rgb(5 5 6 / 0.1);
-  --sp-rule-strong: rgb(5 5 6 / 0.18);
-
-  /* Señal — sparse point/path/active accent */
-  --sp-signal: var(--brand-red);
-  --sp-signal-text: var(--brand-red-text);
-  --sp-signal-soft: color-mix(in srgb, var(--brand-red) 9%, transparent);
-  --sp-signal-border: color-mix(in srgb, var(--brand-red-text) 28%, transparent);
+  --sp-surface: var(--dw-surface);
+  --sp-surface-raised: var(--dw-contrast);
+  --sp-surface-muted: var(--dw-tint);
+  --sp-surface-sheet: var(--dw-plate-bg);
+  --sp-glass-bg: color-mix(in srgb, var(--bg) 92%, transparent);
+  --sp-hover: color-mix(in srgb, var(--fg) 6%, transparent);
+  --sp-active: color-mix(in srgb, var(--fg) 10%, transparent);
+  --sp-muted: var(--dw-muted);
+  --sp-subtle: var(--neutral-600);
+  --sp-placeholder: var(--neutral-500);
+  --sp-rule: var(--dw-rule);
+  --sp-rule-strong: var(--dw-rule-strong);
+  --sp-signal: var(--dw-signal);
+  --sp-signal-text: var(--dw-action-text);
+  --sp-signal-soft: color-mix(in srgb, var(--sp-signal) 10%, transparent);
+  --sp-signal-border: color-mix(in srgb, var(--sp-signal-text) 32%, transparent);
 
   /* Restrained radii (10–16px) */
   --sp-radius-chip: 8px;
@@ -52,53 +34,29 @@
   --sp-radius-sheet: 16px;
 
   /* Modal & sheet scrim */
-  --sp-scrim: rgb(5 5 6 / 0.5);
+  --sp-scrim: rgb(36 30 25 / 0.5);
 
   /* Subdued scrollbar tokens (sheets & modals) */
-  --sp-scrollbar-thumb: rgb(5 5 6 / 0.22);
-  --sp-scrollbar-thumb-hover: rgb(5 5 6 / 0.38);
+  --sp-scrollbar-thumb: color-mix(in srgb, var(--fg) 22%, transparent);
+  --sp-scrollbar-thumb-hover: color-mix(in srgb, var(--fg) 38%, transparent);
   --sp-scrollbar-track: transparent;
 
   /* Motion */
   --sp-ease: cubic-bezier(0.22, 1, 0.36, 1);
-
-  /* Keep legacy divider var aligned with En registro hairlines */
-  --header-divider: var(--sp-rule);
-  --sheet-bg: var(--sp-surface-sheet);
-  --control-secondary-bg: var(--sp-surface);
-  --control-secondary-ring: var(--sp-rule-strong);
 }
 
 html.palette-dark {
-  /* Surface hierarchy (ink ground + smoked glass) */
-  --sp-surface: var(--brand-smoke);
-  --sp-surface-raised: color-mix(in srgb, var(--brand-ivory) 5%, var(--brand-smoke));
-  --sp-surface-muted: color-mix(in srgb, var(--brand-ivory) 3.5%, var(--brand-ink));
-  --sp-surface-sheet: var(--brand-smoke);
-  --sp-glass-bg: color-mix(in srgb, var(--brand-ink) 88%, transparent);
-  --sp-hover: color-mix(in srgb, var(--brand-ivory) 6%, transparent);
-  --sp-active: color-mix(in srgb, var(--brand-ivory) 10%, transparent);
+  --sp-scrim: rgb(10 8 6 / 0.68);
+}
 
-  /* Ink hierarchy */
-  --sp-muted: var(--brand-etched);
-  --sp-subtle: color-mix(in srgb, var(--brand-etched) 82%, var(--brand-ink));
-  --sp-placeholder: color-mix(in srgb, var(--brand-etched) 62%, transparent);
-
-  /* Hairline rules */
-  --sp-rule: rgb(238 234 226 / 0.11);
-  --sp-rule-strong: rgb(238 234 226 / 0.2);
-
-  /* Señal — sparse point/path/active accent */
-  --sp-signal: var(--brand-red);
-  --sp-signal-text: var(--brand-red);
-  --sp-signal-soft: color-mix(in srgb, var(--brand-red) 14%, transparent);
-  --sp-signal-border: color-mix(in srgb, var(--brand-red) 34%, transparent);
-
-  --sp-scrim: rgb(5 5 6 / 0.68);
-  --sp-scrollbar-thumb: rgb(167 169 167 / 0.28);
-  --sp-scrollbar-thumb-hover: rgb(167 169 167 / 0.48);
-  --sp-scrollbar-track: transparent;
-  --rsbs-bg: var(--brand-smoke);
+/* Match the specificity of the legacy dark controls in index.css. */
+:root,
+html.palette-dark {
+  --header-divider: var(--sp-rule);
+  --sheet-bg: var(--sp-surface-sheet);
+  --rsbs-bg: var(--sp-surface-sheet);
+  --control-secondary-bg: var(--sp-surface);
+  --control-secondary-ring: var(--sp-rule-strong);
 }
 
 /* Base typography & crisp selection */
@@ -381,10 +339,10 @@ hr {
 
   .desktop-wallet-brand__name {
     color: var(--fg);
-    font-family: var(--font-family-sans);
-    font-size: 0.9375rem;
+    font-family: var(--dw-serif);
+    font-size: 1.25rem;
     font-weight: 600;
-    letter-spacing: -0.025em;
+    letter-spacing: -0.035em;
     line-height: 1;
   }
 
@@ -520,7 +478,8 @@ hr {
     padding-bottom: 1.5rem;
   }
 
-  .desktop-wallet-main .header {
+  .desktop-wallet-main .header,
+  .desktop-wallet-main .sp-receive-topbar {
     width: min(var(--sp-detail-max), calc(100% - 3rem));
     min-height: 4.5rem;
     margin-inline: auto;
@@ -533,7 +492,8 @@ hr {
     padding-top: 0.5rem;
   }
 
-  .desktop-wallet-main .sp-header__inner {
+  .desktop-wallet-main .sp-header__inner,
+  .desktop-wallet-main .sp-receive-topbar {
     padding-inline: 0;
   }
 
@@ -542,10 +502,9 @@ hr {
   }
 
   .desktop-wallet-main--root .title {
-    flex: 1;
     text-align: left;
-    font-size: 1.625rem;
-    font-weight: 600;
+    font-size: 2rem;
+    font-weight: 500;
     letter-spacing: -0.03em;
     line-height: 1.15;
   }
@@ -584,9 +543,10 @@ hr {
   display: flex;
   width: 100%;
   align-items: center;
-  justify-content: space-between;
   gap: 0.5rem;
-  padding-inline: 0.5rem;
+  padding-inline: 0.75rem;
+  isolation: isolate;
+  background-color: var(--bg);
 }
 
 .sp-header__left,
@@ -601,8 +561,34 @@ hr {
   justify-content: flex-start;
 }
 
+/* The engraving uses only the space left over after the title and actions.
+   A long translation can shrink it all the way to zero. */
+.sp-header__inner::after,
+.sp-receive-topbar::after {
+  content: '';
+  flex: 1 1 0;
+  height: 3.5rem;
+  min-width: 0;
+  max-width: 12rem;
+  margin-left: auto;
+  background: var(--dw-landscape) center 42% / 100% auto no-repeat;
+  mix-blend-mode: var(--dw-print);
+  mask-image: radial-gradient(ellipse 52% 70%, black 48%, transparent);
+  pointer-events: none;
+}
+
+.header:has(+ .dw-sub-plate-wrap) .sp-header__inner::after {
+  background: none;
+}
+
 .sp-header__right {
+  order: 1;
   justify-content: flex-end;
+}
+
+.sp-header__right:has(.sp-header__aux--empty),
+.sp-header__left:not(:has(button)) {
+  display: none;
 }
 
 .sp-header__back,
@@ -614,7 +600,7 @@ hr {
   justify-content: center;
   padding: 0;
   border: 0;
-  border-radius: var(--sp-radius-control);
+  border-radius: 999px;
   background: transparent;
   color: var(--fg);
   cursor: pointer;
@@ -626,14 +612,10 @@ hr {
     transform 150ms var(--sp-ease);
 }
 
-.sp-header__aux {
-  width: auto;
-  padding-inline: 0.5rem;
-}
-
-.sp-header__aux--empty {
-  pointer-events: none;
-  cursor: default;
+.sp-header__back,
+.sp-header__aux:has(.sp-header__aux-icon) {
+  border: 1px solid var(--sp-rule);
+  background: var(--sp-surface);
 }
 
 .sp-header__back:focus-visible,
@@ -661,7 +643,7 @@ hr {
   min-height: 2rem;
   padding: 0 0.625rem;
   border: 1px solid var(--sp-rule-strong);
-  border-radius: var(--sp-radius-chip);
+  border-radius: 999px;
   background: var(--sp-surface);
   color: var(--fg);
   font-family: var(--font-family-mono);
@@ -681,16 +663,14 @@ hr {
 
 .title {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  text-align: center;
+  text-align: left;
   color: var(--fg);
-  font-family: var(--font-family-sans);
-  font-size: 1.0625rem;
-  font-weight: 600;
-  letter-spacing: -0.025em;
-  line-height: 1.25;
+  font-family: var(--dw-serif);
+  font-size: clamp(1.375rem, 6vw, 1.75rem);
+  font-weight: 500;
+  letter-spacing: -0.035em;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
 }
 
 /* ==========================================================================
@@ -705,7 +685,7 @@ hr {
   justify-content: center;
   padding: 0 1.25rem;
   border: 1px solid transparent;
-  border-radius: var(--sp-radius-button);
+  border-radius: 999px;
   box-shadow: none;
   cursor: pointer;
   font-family: var(--font-family-sans);
@@ -767,10 +747,10 @@ hr {
 }
 
 .button.red {
-  background: var(--brand-red-text);
-  border-color: var(--brand-red-text);
+  background: var(--danger);
+  border-color: var(--danger);
   box-shadow: none;
-  color: var(--brand-ivory);
+  color: var(--dw-contrast);
 }
 
 html.palette-dark .button.red {
@@ -912,7 +892,7 @@ html.palette-dark .button.red {
 .sp-field-label {
   color: var(--sp-muted) !important;
   font-family: var(--font-family-mono) !important;
-  font-size: 0.6875rem !important;
+  font-size: 0.75rem !important;
   font-weight: 500 !important;
   letter-spacing: 0.08em !important;
   line-height: 1.25 !important;
@@ -922,7 +902,7 @@ html.palette-dark .button.red {
 .sp-field-meta {
   color: var(--sp-muted) !important;
   font-family: var(--font-family-mono) !important;
-  font-size: 0.6875rem !important;
+  font-size: 0.75rem !important;
   font-weight: 400 !important;
   letter-spacing: 0.04em !important;
   line-height: 1.3 !important;
@@ -963,7 +943,7 @@ html.palette-dark .button.red {
 }
 
 html.palette-dark .input-shell {
-  background: var(--brand-smoke) !important;
+  background: var(--sp-surface) !important;
   border-color: var(--sp-rule-strong);
   box-shadow: none;
 }
@@ -998,22 +978,21 @@ html.palette-dark .input-container--error .input-shell:focus-within {
 
 .settings-section-label {
   padding: 0 0.125rem;
-  color: var(--sp-muted);
-  font-family: var(--font-family-mono);
-  font-size: 0.6875rem;
+  color: var(--fg);
+  font-family: var(--dw-serif);
+  font-size: 1.375rem;
   font-weight: 500;
-  letter-spacing: 0.1em;
-  line-height: 1.25;
-  text-transform: uppercase;
+  letter-spacing: -0.035em;
+  line-height: 1.2;
 }
 
 .settings-row-group,
 html.palette-dark .settings-row-group {
   overflow: hidden;
-  border: 1px solid var(--sp-rule);
+  border: 1px solid var(--dw-plate-rim);
   border-radius: var(--sp-radius-card);
-  background: var(--sp-surface);
-  box-shadow: none;
+  background: var(--dw-plate-bg);
+  box-shadow: var(--dw-plate-shadow);
 }
 
 .settings-row-group--plain,
@@ -1164,7 +1143,7 @@ html.palette-dark .settings-row--danger .settings-row__icon {
   gap: 0.1875rem;
   padding: 0.1875rem;
   border: 1px solid var(--sp-rule-strong);
-  border-radius: var(--sp-radius-button);
+  border-radius: 999px;
   background: var(--sp-surface-muted);
 }
 
@@ -1177,7 +1156,7 @@ html.palette-dark .settings-row--danger .settings-row__icon {
   justify-content: center;
   padding: 0.4375rem 0.5rem;
   border: 0;
-  border-radius: 9px;
+  border-radius: 999px;
   background: transparent;
   color: var(--sp-muted);
   cursor: pointer;
@@ -1228,10 +1207,10 @@ html.palette-dark .settings-row--danger .settings-row__icon {
 .table--receipt,
 html.palette-dark .table--receipt {
   overflow: hidden;
-  border: 1px solid var(--sp-rule);
+  border: 1px solid var(--dw-plate-rim);
   border-radius: var(--sp-radius-card);
-  background: var(--sp-surface);
-  box-shadow: none;
+  background: var(--dw-plate-bg);
+  box-shadow: var(--dw-plate-shadow);
 }
 
 .table--receipt .focusable:focus-visible .table-row {

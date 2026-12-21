@@ -128,11 +128,11 @@ body::before {
    beyond the dynamic viewport. */
 html.wallet-success-surface-active,
 html.wallet-success-surface-active body {
-  background-color: var(--brand-ink);
+  background-color: var(--bg);
 }
 
 html.wallet-success-surface-active body::before {
-  background-color: var(--brand-ink);
+  background-color: var(--bg);
 }
 
 body {
@@ -1824,7 +1824,7 @@ html.palette-dark .input-shell:focus-within {
 
 .send-form .input-container > div:first-child > div:first-child p,
 .send-asset-field > p {
-  color: color-mix(in srgb, var(--fg) 52%, transparent) !important;
+  color: var(--dw-muted) !important;
   font-size: 0.8125rem !important;
   line-height: 1.125rem !important;
 }
@@ -1835,11 +1835,11 @@ html.palette-dark .input-shell:focus-within {
 }
 
 .send-form .input::placeholder {
-  color: color-mix(in srgb, var(--fg) 36%, transparent);
+  color: var(--sp-placeholder);
 }
 
 .send-form .input-shell p {
-  color: color-mix(in srgb, var(--fg) 54%, transparent) !important;
+  color: var(--dw-muted) !important;
 }
 
 .send-form .input-shell [role='button'] {
@@ -4150,15 +4150,25 @@ a.asset-detail-fact:focus-visible {
   padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px)
     env(safe-area-inset-left, 0px);
   border: 0;
-  background:
-    radial-gradient(circle at 50% 34%, color-mix(in srgb, var(--brand-red) 14%, transparent), transparent 36%),
-    linear-gradient(180deg, var(--brand-smoke), var(--brand-ink));
-  color: var(--brand-ivory);
+  background: var(--bg);
+  color: var(--fg);
   font: inherit;
   text-align: center;
   cursor: pointer;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
+}
+
+/* Keep the printed landscape clear of the confirmation text and controls. */
+.wallet-success-splash::before {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: clamp(0px, 50svh - 9rem, 19rem);
+  background: var(--dw-landscape) center 43% / auto 145% no-repeat;
+  mix-blend-mode: var(--dw-print);
+  mask-image: radial-gradient(ellipse min(45rem, 85%) 100% at 50% 100%, black 55%, transparent);
+  pointer-events: none;
 }
 
 .wallet-success-splash__mark {
@@ -4172,7 +4182,7 @@ a.asset-detail-fact:focus-visible {
 .wallet-success-splash__mark svg {
   width: 7.25rem;
   height: auto;
-  filter: drop-shadow(0 18px 26px color-mix(in srgb, black 22%, transparent));
+  filter: drop-shadow(0 3px 0 var(--dw-rule));
 }
 
 .wallet-success-splash__mark svg path {
@@ -4306,7 +4316,7 @@ a.asset-detail-fact:focus-visible {
 }
 
 .wallet-success-splash__copy small {
-  color: color-mix(in srgb, var(--brand-ivory) 76%, transparent);
+  color: var(--dw-muted);
   font-size: var(--text-sm);
   font-weight: 400;
   line-height: var(--text-sm-line);

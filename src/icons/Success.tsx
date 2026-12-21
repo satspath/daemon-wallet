@@ -8,13 +8,13 @@ export default function SuccessIcon({ small }: { small?: boolean }) {
         width='112'
         height='112'
         rx='28'
-        fill='var(--brand-smoke, #17191C)'
-        stroke='var(--brand-red, #FF273F)'
+        fill='var(--dw-plate-bg)'
+        stroke='var(--dw-signal)'
         strokeWidth='3'
       />
       <path
         d='M40 65.5L56.5 82L89 47'
-        stroke='var(--brand-ivory, #EEEAE2)'
+        stroke='var(--fg)'
         strokeWidth='8'
         strokeLinecap='round'
         strokeLinejoin='round'

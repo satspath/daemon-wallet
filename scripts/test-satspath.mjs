@@ -1049,6 +1049,17 @@ async function run() {
       await appPage.reload({ waitUntil: 'domcontentloaded' })
       await restore.click()
       await appPage.getByTestId('header-title-restore-wallet').waitFor({ timeout: 10_000 })
+      // A deferred page must use the same paper, controls and system bar as welcome.
+      for (const dark of [true, false]) {
+        await appPage.emulateMedia({ colorScheme: dark ? 'dark' : 'light' })
+        const paper = dark ? '#12110f' : '#f6f1e6'
+        await appPage.waitForFunction((color) => document.querySelector('meta[name="theme-color"]').content === color, paper)
+        const surface = await appPage.evaluate(() => {
+          const background = (selector) => getComputedStyle(document.querySelector(selector)).backgroundColor
+          return ['body', '.header', '.buttons-on-bottom'].map(background)
+        })
+        assert.deepEqual(surface, Array(3).fill(dark ? 'rgb(18, 17, 15)' : 'rgb(246, 241, 230)'))
+      }
       await appPage.getByTestId('header-back-btn').click()
       await restore.waitFor({ timeout: 10_000 })
       console.log('PASS deferred restore screen and recovery from a failed chunk')

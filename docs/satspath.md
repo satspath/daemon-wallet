@@ -36,6 +36,8 @@ The SDK receives no spending credentials. Standard handoffs use `createWalletAda
 
 Use the sun or moon menu beside the language selector on the welcome screen, or open **Settings → Theme** in the wallet. Both controls share one preference. **Auto** follows system changes. **Light** and **Dark** persist across reloads. The two landscape engravings ship with the app and use the same layout.
 
+Papel colors and type live in `src/tokens.css`. The root palette applies to wallet screens, sheets and confirmation overlays, including elements mounted outside the page. Shared controls use `src/satspath.css` and the Tailwind aliases in `src/app.css`. Keep the QR itself on white in both modes. If changing the first-paint colors in `index.html`, update the matching colors in the config provider and web manifest, then run `pnpm csp:fix` and `pnpm csp:check`.
+
 ## Claim and receive on the mainnet pilot
 
 [Wallet, payments and daemon overview in Spanish](./daemon-wallet-architecture.svg) · [Editable technical diagram in Mermaid](./daemon-wallet-architecture.mmd)
