@@ -1,0 +1,303 @@
+.dw-preview,
+.page {
+  --sun-accent: #d32b3c;
+  --sun-action: #d62b3b;
+  --sun-soft: #ffebeb;
+  --sun-green: #08795b;
+  --sun-mint: #ddf8ee;
+  --sun-border: #151a2912;
+  --sun-shadow: 0 4px 15px #31191904, 0 1px 3px #31191904;
+}
+.palette-dark:is(.dw-preview),
+.palette-dark .page {
+  --sun-accent: #ff8490;
+  --sun-soft: #462730;
+  --sun-green: #65dfb5;
+  --sun-mint: #12392f;
+  --sun-border: #ffffff15;
+}
+.dw-theme-button,
+.dw-quick button,
+.dw-taps button,
+.dw-section-top button,
+.dw-sun-label button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  color: inherit;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  touch-action: manipulation;
+}
+.dw-theme-button {
+  width: 44px;
+  height: 44px;
+  background: var(--sp-surface);
+  border-radius: 50%;
+  border: 1px solid var(--sun-border);
+}
+.dw-sun-card {
+  width: 100%;
+  position: relative;
+  isolation: isolate;
+  color: #fff;
+  padding: 17px 22px 26px;
+  border-radius: 26px;
+  min-height: 166px;
+  background:
+    radial-gradient(90% 125% at 95% 0%, #ff9961 0%, transparent 76%),
+    linear-gradient(118deg, #d51839 0%, #ef2b3b 45%, #ff5040 83%, #ff6c42);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  font: 500 14px/1.45 var(--font-family-sans);
+  box-shadow: 0 9px 22px -11px #f92e404d;
+  container-type: inline-size;
+}
+.dw-sun-card::before {
+  content: '';
+  position: absolute;
+  inset: -30% -30% -29% -5%;
+  z-index: -2;
+  background: repeating-radial-gradient(
+    ellipse at 95% 103%,
+    transparent 0 10px,
+    #fff4dd55 10.5px 11px,
+    transparent 11.5px 14px
+  );
+  transform: rotate(-14deg);
+  mask-image: linear-gradient(95deg, transparent 20%, #0009 65%, #000 100%);
+}
+.dw-btc-art {
+  position: absolute;
+  z-index: -1;
+  right: 0;
+  top: 0;
+  height: 100%;
+  width: 41%;
+  pointer-events: none;
+  overflow: visible;
+}
+.dw-btc-float {
+  filter: drop-shadow(4px 12px 8px #a9131259);
+  transform-origin: 55% 45%;
+}
+.dw-sun-label {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  font-weight: 540;
+  letter-spacing: -0.01em;
+}
+.dw-sun-label button {
+  width: 44px;
+  height: 44px;
+  color: #fff;
+}
+.dw-sun-figures {
+  max-width: 67%;
+}
+.dw-sun-total {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  font-weight: 650;
+  font-size: clamp(30px, 13cqw, 50px);
+  line-height: 1.1;
+  letter-spacing: -0.057em;
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.dw-sun-total span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dw-sun-total small {
+  font-size: clamp(16px, 5.6cqw, 21px);
+  letter-spacing: -0.03em;
+  font-weight: 510;
+}
+.dw-sun-secondary {
+  margin-top: 9px;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 490;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+.dw-sun-card--compact .dw-sun-total {
+  font-size: clamp(22px, 8.4cqw, 34px);
+}
+.dw-sun-card--compact .dw-sun-figures {
+  max-width: 81%;
+}
+.dw-sun-card--compact .dw-btc-art {
+  right: -9%;
+  opacity: 0.38;
+}
+.dw-sun-sync {
+  font-size: 12px;
+  line-height: 1.3;
+  margin-top: 8px;
+}
+.dw-taps {
+  margin: 21px -5px 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.dw-taps button,
+.dw-people button {
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 560;
+  letter-spacing: -0.02em;
+  min-width: 0;
+  line-height: 1.3;
+}
+.dw-taps button span {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 20px;
+  color: var(--sun-accent);
+  background: var(--sun-soft);
+}
+.dw-taps button:disabled,
+.dw-people button:disabled {
+  opacity: 0.46;
+  cursor: default;
+}
+.dw-quick {
+  margin-top: 21px;
+}
+.dw-section-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 44px;
+  margin-bottom: 9px;
+}
+.dw-section-top h2 {
+  font: 650 19px/1.22 var(--font-family-sans);
+  letter-spacing: -0.042em;
+  color: var(--fg);
+}
+.dw-section-top button {
+  font-size: 13px;
+  color: var(--sun-accent);
+  gap: 2px;
+  font-weight: 580;
+  letter-spacing: -0.015em;
+  min-height: 44px;
+}
+.dw-people {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  margin: 0 -8px;
+  gap: 2px;
+}
+.dw-people button {
+  font-weight: 500;
+  gap: 7px;
+}
+.dw-people button > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+.dw-face {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 50%;
+  width: min(13.5vw, 54px);
+  aspect-ratio: 1;
+  background: #ffdab9;
+  color: #73231b;
+  font-size: 17px;
+  font-weight: 650;
+}
+.dw-people button:nth-child(2) .dw-face {
+  background: #cee5ff;
+  color: #13407d;
+}
+.dw-people button:nth-child(3) .dw-face {
+  background: #e9dafa;
+  color: #533976;
+}
+.dw-people button:nth-child(4) .dw-face {
+  background: #b8ebd4;
+  color: #0d634f;
+}
+.dw-people button .dw-face.dw-face-add {
+  border: 1.6px dashed color-mix(in srgb, var(--sun-accent) 54%, transparent);
+  background: var(--sun-soft);
+  color: var(--sun-accent);
+}
+.dw-taps button:focus-visible,
+.dw-quick button:focus-visible,
+.dw-theme-button:focus-visible {
+  outline: 2px solid var(--sun-accent);
+  outline-offset: 3px;
+  border-radius: 12px;
+}
+.dw-sun-label button:focus-visible {
+  outline: 2px solid white;
+  border-radius: 50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dw-btc-float {
+    animation: btc-arrive 0.64s cubic-bezier(0.2, 0.76, 0.18, 1) both;
+  }
+  @keyframes btc-arrive {
+    from {
+      opacity: 0;
+      transform: translate(6px, 14px) scale(0.92) rotate(-10deg);
+    }
+  }
+  .dw-taps button span,
+  .dw-face,
+  .dw-theme-button {
+    transition:
+      transform 0.2s ease,
+      box-shadow 0.2s ease;
+  }
+  .dw-taps button:enabled:hover span,
+  .dw-people button:enabled:hover .dw-face {
+    transform: translateY(-3px);
+    box-shadow: 0 5px 12px #9c233816;
+  }
+  .dw-taps button:enabled:active span,
+  .dw-people button:enabled:active .dw-face,
+  .dw-theme-button:active {
+    transform: scale(0.93);
+  }
+}
+@media (max-width: 360px) {
+  .dw-sun-card {
+    padding-inline: 17px;
+    min-height: 148px;
+    padding-block: 11px 21px;
+  }
+  .dw-taps button span {
+    width: 50px;
+    height: 50px;
+    border-radius: 17px;
+  }
+  .dw-taps button,
+  .dw-people button {
+    font-size: 12px;
+  }
+  .dw-section-top h2 {
+    font-size: 17px;
+  }
+}

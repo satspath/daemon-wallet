@@ -1,6 +1,5 @@
 import { useIsMobile } from '@/hooks/use-mobile'
 import { WalletSearch } from '@/components/mobile/WalletTools'
-import MobileNavigation from '@/components/mobile/MobileNavigation'
 import { useContext, useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import Content from '../../components/Content'
@@ -33,7 +32,6 @@ export default function Activity() {
 
   return (
     <>
-      <MobileNavigation active='activity' />
       <Header text={t('wallet.activity')} back />
       <Content>
         <Padded>

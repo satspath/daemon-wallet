@@ -1,4 +1,3 @@
-import MobileNavigation from '@/components/mobile/MobileNavigation'
 import { parseSatspathQr, satspathQrPrefix, type SatspathQr } from '../../../lib/satspathQr'
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, ChevronUp, ShieldCheck } from 'lucide-react'
@@ -1676,7 +1675,6 @@ export default function SendForm() {
         className='send-form sp-send-form'
         style={{ display: 'flex', flexDirection: 'column', height: '100%' }}
       >
-        {!processing ? <MobileNavigation active='send' /> : null}
         <Header text={t('send.title')} back={appIntent?.status === 'send' ? leaveAppSend : true} />
         <Content>
           <Padded>

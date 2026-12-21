@@ -8,7 +8,7 @@ import ErrorMessage from './Error'
 import Header from './Header'
 import Padded from './Padded'
 import { QRCanvas, frameLoop, frontalCamera } from 'qr/dom.js'
-import { useRef, useEffect, useState } from 'react'
+import { useRef, useEffect, useState, type ReactNode } from 'react'
 import { extractError } from '../lib/error'
 import { cameraErrorText, queryCameraPermission } from '../lib/camera'
 import { useTranslation } from '../providers/language'
@@ -21,7 +21,7 @@ const videoStyle: React.CSSProperties = {
 
 interface ScannerProps {
   walletScan?: boolean
-  setSmall?: (value: boolean) => void
+  readerPicker?: ReactNode
   close: () => void
   label: string
   onData: (arg0: string) => void
@@ -31,6 +31,7 @@ interface ScannerProps {
 }
 
 export default function Scanner({ close, label, onData, onError, walletScan }: ScannerProps) {
+  const { t } = useTranslation()
   const [currentImplementation, setCurrentImplementation] = useState<'qr' | 'qrmini' | 'mills'>('qr')
 
   const handleSwitch = () => {
@@ -39,19 +40,28 @@ export default function Scanner({ close, label, onData, onError, walletScan }: S
     )
   }
 
-  const frame = walletScan
-    ? { walletScan, setSmall: (value: boolean) => setCurrentImplementation(value ? 'qrmini' : 'qr') }
-    : {}
+  const readers = { qr: t('mobile.normal'), qrmini: t('mobile.small'), mills: t('mobile.alternate') }
+  const readerPicker = walletScan ? (
+    <Segments
+      label={label}
+      options={Object.values(readers)}
+      value={readers[currentImplementation]}
+      onSelect={(option) =>
+        setCurrentImplementation(option === readers.qr ? 'qr' : option === readers.qrmini ? 'qrmini' : 'mills')
+      }
+    />
+  ) : null
+  const frame = { walletScan, readerPicker }
   return currentImplementation === 'qr' ? (
     <ScannerQr {...frame} close={close} label={label} onData={onData} onError={onError} onSwitch={handleSwitch} />
   ) : currentImplementation === 'qrmini' ? (
     <ScannerQrMini {...frame} close={close} label={label} onData={onData} onError={onError} onSwitch={handleSwitch} />
   ) : (
-    <ScannerMills close={close} label={label} onData={onData} onError={onError} onSwitch={handleSwitch} />
+    <ScannerMills {...frame} close={close} label={label} onData={onData} onError={onError} onSwitch={handleSwitch} />
   )
 }
 
-function ScannerMills({ close, label, onData, onError, onSwitch }: ScannerProps) {
+function ScannerMills({ readerPicker, walletScan, close, label, onData, onError, onSwitch }: ScannerProps) {
   const { t } = useTranslation()
   const [error, setError] = useState(false)
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -112,11 +122,25 @@ function ScannerMills({ close, label, onData, onError, onSwitch }: ScannerProps)
 
   return (
     <>
-      <Header auxFunc={handleSwitch} auxText='M' text={label} back={handleClose} />
+      <Header
+        auxFunc={walletScan ? undefined : handleSwitch}
+        auxText={walletScan ? undefined : 'M'}
+        text={label}
+        back={handleClose}
+      />
       <Content>
         <Padded>
+          {readerPicker}
           <ErrorMessage error={error} text={t('scanner.cameraError')} />
-          <video style={videoStyle} ref={videoRef} />
+          <video className={walletScan ? 'dw-camera w-full' : undefined} style={videoStyle} ref={videoRef} />
+          {walletScan ? (
+            <ScanAlternatives
+              onData={(data) => {
+                stopScan()
+                onData(data)
+              }}
+            />
+          ) : null}
         </Padded>
       </Content>
       <ButtonsOnBottom>
@@ -128,7 +152,7 @@ function ScannerMills({ close, label, onData, onError, onSwitch }: ScannerProps)
 
 function ScannerQr({
   walletScan,
-  setSmall,
+  readerPicker,
   calculateScanRegion,
   close,
   label,
@@ -199,17 +223,15 @@ function ScannerQr({
 
   return (
     <>
-      <Header auxFunc={handleSwitch} auxText={calculateScanRegion ? 'q' : 'Q'} text={label} back={handleClose} />
+      <Header
+        auxFunc={walletScan ? undefined : handleSwitch}
+        auxText={walletScan ? undefined : calculateScanRegion ? 'q' : 'Q'}
+        text={label}
+        back={handleClose}
+      />
       <Content>
         <Padded>
-          {setSmall ? (
-            <Segments
-              label={label}
-              options={[t('mobile.normal'), t('mobile.small')]}
-              value={t(calculateScanRegion ? 'mobile.small' : 'mobile.normal')}
-              onSelect={(option) => setSmall(option === t('mobile.small'))}
-            />
-          ) : null}
+          {readerPicker}
           {walletScan && error ? (
             <div className='dw-wave dw-camera-error' role='alert' data-testid='error-message'>
               <CameraOff aria-hidden size={32} strokeWidth={1.6} />

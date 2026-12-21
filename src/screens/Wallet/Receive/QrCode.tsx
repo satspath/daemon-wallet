@@ -1,5 +1,4 @@
 import { useIsMobile } from '@/hooks/use-mobile'
-import MobileNavigation from '@/components/mobile/MobileNavigation'
 import { useAliasQr } from '../../../hooks/useAliasQr'
 import BrandMark from '../../../components/BrandMark'
 import { qrSats, satspathQrPrefix } from '../../../lib/satspathQr'
@@ -950,7 +949,6 @@ export default function ReceiveQRCode() {
 
   return (
     <>
-      {!showKeys ? <MobileNavigation active='receive' /> : null}
       <div className='sp-receive-topbar'>
         <button
           type='button'

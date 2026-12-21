@@ -1,4 +1,9 @@
-import { ReactNode, useContext, useState } from 'react'
+import { QuickPeople, WalletActions, type ActionKey } from '../../components/mobile/HomeParts'
+import { useIsMobile } from '../../hooks/use-mobile'
+import { readContacts } from '../../lib/contacts'
+import { SettingsOptions } from '../../lib/types'
+import { OptionsContext } from '../../providers/options'
+import { ReactNode, useContext, useMemo, useState } from 'react'
 import SwapComingSoonSheet from '../../components/SwapComingSoonSheet'
 import { SwapsContext } from '../../providers/swaps'
 import { emptyRecvInfo, emptySendInfo, FlowContext } from '../../providers/flow'
@@ -9,10 +14,10 @@ import { useTranslation } from '../../providers/language'
 import './home-en-registro.css'
 
 interface HomeAction {
-  key: string
+  key: ActionKey
   icon: ReactNode
   label: string
-  onClick?: () => void
+  onClick: () => void
   testId: string
   disabled?: boolean
 }
@@ -109,75 +114,103 @@ export default function HomeQuickActions({ operatorUnavailable }: { operatorUnav
   const [swapSheetOpen, setSwapSheetOpen] = useState(false)
   const { t } = useTranslation()
 
-  const actions: HomeAction[] = [
-    {
+  const mobile = useIsMobile()
+  const { setOption } = useContext(OptionsContext)
+  const contacts = useMemo(() => (mobile && !homeBusy ? readContacts() : []), [mobile, homeBusy])
+
+  const actions: Record<ActionKey, HomeAction> = {
+    receive: {
       key: 'receive',
       icon: <ReceiveLineIcon />,
       label: t('wallet.receive'),
       onClick: () => {
+        hapticLight()
         setRecvInfo(emptyRecvInfo)
         navigate(Pages.ReceiveQRCode)
       },
       testId: 'home-action-receive',
       disabled: paymentsUnavailable,
     },
-    {
+    send: {
       key: 'send',
       icon: <SendLineIcon />,
       label: t('wallet.send'),
       onClick: () => {
+        hapticLight()
         setSendInfo(emptySendInfo)
         navigate(Pages.SendForm)
       },
       testId: 'home-action-send',
       disabled: paymentsUnavailable,
     },
-    {
+    swap: {
       key: 'swap',
       icon: <SwapLineIcon />,
-      label: t('wallet.swap'),
+      label: mobile ? t('mobile.exchange') : t('wallet.swap'),
       onClick: () => {
+        hapticLight()
         if (swapAvailable) navigate(Pages.WalletSwap)
         else setSwapSheetOpen(true)
       },
       testId: 'home-action-swap',
       disabled: paymentsUnavailable,
     },
-    {
+    scan: {
       key: 'scan',
       icon: <ScanLineIcon />,
       label: t('wallet.scan'),
       onClick: () => {
+        hapticLight()
         navigate(Pages.WalletScan)
       },
       testId: 'home-action-scan',
       disabled: homeBusy,
     },
-  ]
+  }
 
   return (
     <>
-      <div className='dw-action-strip' role='toolbar' aria-label={t('wallet.walletActions')}>
-        {actions.map((action) => (
-          <button
-            key={action.key}
-            type='button'
-            className={`dw-action-strip__btn${action.disabled ? ' dw-action-strip__btn--disabled' : ''}`}
-            data-action={action.key}
-            data-testid={action.testId}
-            disabled={action.disabled}
-            aria-disabled={action.disabled}
-            onClick={() => {
-              if (action.disabled) return
+      {mobile ? (
+        <>
+          <WalletActions items={actions} label={t('wallet.walletActions')} />
+          <QuickPeople
+            people={contacts}
+            heading={t('mobile.quick')}
+            all={t('contacts.title')}
+            more={t('mobile.other')}
+            disabled={paymentsUnavailable}
+            onMore={actions.send.onClick}
+            onAll={() => {
               hapticLight()
-              action.onClick?.()
+              setOption(SettingsOptions.Contacts)
+              navigate(Pages.Settings)
             }}
-          >
-            <span className='dw-action-strip__icon'>{action.icon}</span>
-            <span className='dw-action-strip__label'>{action.label}</span>
-          </button>
-        ))}
-      </div>
+            onPick={(address) => {
+              hapticLight()
+              setSendInfo({ ...emptySendInfo, recipient: address })
+              navigate(Pages.SendForm)
+            }}
+          />
+        </>
+      ) : (
+        <div className='dw-action-strip' role='toolbar' aria-label={t('wallet.walletActions')}>
+          {Object.values(actions).map((action) => (
+            <button
+              key={action.key}
+              type='button'
+              className={`dw-action-strip__btn${action.disabled ? ' dw-action-strip__btn--disabled' : ''}`}
+              data-action={action.key}
+              data-testid={action.testId}
+              disabled={action.disabled}
+              aria-disabled={action.disabled}
+              onClick={action.onClick}
+            >
+              <span className='dw-action-strip__icon'>{action.icon}</span>
+              <span className='dw-action-strip__label'>{action.label}</span>
+            </button>
+          ))}
+        </div>
+      )}
       <SwapComingSoonSheet isOpen={swapSheetOpen} onClose={() => setSwapSheetOpen(false)} />
     </>
   )

@@ -210,9 +210,9 @@ You will also see any lint errors in the console.
 
 ### Mobile design review
 
-Open [the mobile demo](http://localhost:3002/mobile.html) on the Vite development server to review the seven Spanish screens, including light and dark themes. This entry uses in-memory examples, does not start the wallet or request camera access, and is excluded from the production build. Its QR codes cannot receive payments.
+Open [the mobile demo](http://localhost:3002/mobile.html) on the Vite development server to explore the Spanish interface in light or dark mode. Tap a sample contact, enter an amount, review the fee and simulate a payment. Reload to reset the example balance and history. The demo never starts a wallet or requests camera access. Its QR codes cannot receive payments. Vite excludes this entry from production builds.
 
-In the wallet, the mobile toolbar links the payment, activity, contacts, swap and security screens. Tap the brand to return home. The available receive formats follow the active wallet and asset. Activity supports name, network and satoshi searches, with amount matching disabled when balances are hidden. Favorite contacts are stored with the address book. Scanning a QR from a local image or entering an address uses the existing scan handler.
+The mobile home shows the configured balance, four actions and up to four saved contacts, with favorites first. Selecting a contact opens the regular send form with the destination filled in. The bottom bar switches between home, activity, contacts and settings. Payment flows use their own back controls. Activity supports name, network and satoshi searches, with amount matching disabled when balances are hidden. Scanning a QR from a local image or entering an address uses the existing scan handler.
 
 ### `pnpm run build`
 

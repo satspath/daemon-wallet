@@ -1,4 +1,3 @@
-import MobileNavigation from '@/components/mobile/MobileNavigation'
 import { useContext, useState } from 'react'
 import { ContactDirectory } from '@/components/mobile/ContactDirectory'
 import { ArrowLeft, Users } from 'lucide-react'
@@ -140,7 +139,6 @@ export default function Contacts() {
 
   return (
     <>
-      <MobileNavigation active='contacts' />
       <Header text={t('contacts.title')} back />
       <Content>
         <Padded>
@@ -208,6 +206,11 @@ export default function Contacts() {
             ) : (
               <>
                 <section className='settings-section'>
+                  <div className='contact-section-head'>
+                    <p className='settings-section-label'>{t('contacts.saved')}</p>
+                    <span className='contact-count'>{countLabel}</span>
+                  </div>
+                  <Button label={t('contacts.addNew')} secondary onClick={() => openNew()} />
                   {contacts.length ? (
                     <ContactDirectory
                       people={contacts}
@@ -231,11 +234,6 @@ export default function Contacts() {
                     </div>
                   )}
                   <ErrorMessage error={!editing && Boolean(error)} text={error} />
-                  <div className='contact-section-head'>
-                    <p className='settings-section-label'>{t('contacts.saved')}</p>
-                    <span className='contact-count'>{countLabel}</span>
-                  </div>
-                  <Button label={t('contacts.addNew')} secondary onClick={() => openNew()} />
                 </section>
                 <section className='settings-section'>
                   <p className='settings-section-label'>{t('contacts.recents')}</p>

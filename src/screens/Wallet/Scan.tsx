@@ -1,4 +1,3 @@
-import MobileNavigation from '@/components/mobile/MobileNavigation'
 import { useContext, useRef } from 'react'
 import { ArkNote } from '@arkade-os/sdk'
 import { isArkNote } from '@/lib/arknote'
@@ -51,11 +50,10 @@ export default function WalletScan() {
     }
   }
 
-  const sendOverlayStyle = { ...overlayStyle, position: 'fixed' as const, zIndex: 20 }
+  const sendOverlayStyle = { ...overlayStyle, background: 'var(--bg)', position: 'fixed' as const, zIndex: 20 }
 
   const scanner = (
     <>
-      <MobileNavigation active='scan' />
       <Scanner
         walletScan
         close={() => {

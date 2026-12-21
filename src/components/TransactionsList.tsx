@@ -267,7 +267,13 @@ const TransactionLine = ({
   )
 
   return (
-    <div className={`activity-row ${isFirst ? 'activity-row--first' : ''} activity-row--${mode}`} onClick={onClick}>
+    <div
+      data-direction={
+        iconTone === 'default' && !swap && !tx.preconfirmed ? (prefix === '+' ? 'received' : 'sent') : undefined
+      }
+      className={`activity-row ${isFirst ? 'activity-row--first' : ''} activity-row--${mode}`}
+      onClick={onClick}
+    >
       <Left />
       <Right />
     </div>

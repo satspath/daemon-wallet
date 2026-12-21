@@ -1,3 +1,5 @@
+import { BalanceCard } from '../../components/mobile/HomeParts'
+import { useIsMobile } from '../../hooks/use-mobile'
 import { forwardRef, useContext } from 'react'
 import { usePortfolioBalanceDisplay } from '../../hooks/usePortfolioBalanceDisplay'
 import { PrivacyAmount } from '../../components/PrivacyAmount'
@@ -63,6 +65,7 @@ const PortfolioHero = forwardRef<HTMLDivElement, PortfolioHeroProps>(function Po
 ) {
   const { balance, maskedBalance, unit, secondaryBalance, secondaryUnit, maskedSecondary, showSecondary } =
     usePortfolioBalanceDisplay()
+  const mobile = useIsMobile()
   const { syncing } = useContext(WalletContext)
   const { config } = useContext(ConfigContext)
   const { backupAndUpdateConfig } = useContext(BackupContext)
@@ -83,6 +86,22 @@ const PortfolioHero = forwardRef<HTMLDivElement, PortfolioHeroProps>(function Po
     hapticLight()
     backupAndUpdateConfig({ ...config, showBalance: !showBalance })
   }
+
+  if (mobile)
+    return (
+      <BalanceCard
+        ref={ref}
+        title={t('mobile.balance')}
+        amount={balance}
+        unit={unit}
+        visible={showBalance}
+        secondary={showSecondary ? [secondaryBalance, secondaryUnit].filter(Boolean).join(' ') : undefined}
+        toggleLabel={showBalance ? t('components.hideBalances') : t('components.showBalances')}
+        toggle={handleTogglePrivacy}
+        collapse={clampedProgress}
+        sync={syncing ? t('wallet.syncing') : undefined}
+      />
+    )
 
   return (
     <section className='dw-hero-plate' aria-label={t('common.balance')}>

@@ -1,4 +1,3 @@
-import MobileNavigation from '@/components/mobile/MobileNavigation'
 import Header from './Header'
 import { options } from '../../providers/options'
 import Content from '../../components/Content'
@@ -24,8 +23,7 @@ export default function SettingsMenu() {
 
   return (
     <>
-      <MobileNavigation active='security' />
-      <Header text={t(mobile ? 'settings.security' : 'settings.title')} backFunc={() => navigate(Pages.Wallet)} />
+      <Header text={t('settings.title')} backFunc={() => navigate(Pages.Wallet)} />
       <Content>
         <Padded>
           <FlexCol gap='1.5rem' className='settings-page sp-settings'>
@@ -42,22 +40,23 @@ export default function SettingsMenu() {
                   <p className='settings-section-label'>{t('mobile.access')}</p>
                   <Menu rows={options.filter((o) => access.includes(o.option))} styled />
                 </section>
-                <section className='settings-section'>
-                  <p className='settings-section-label'>{t('mobile.sensitive')}</p>
-                  <Menu rows={securityRows.filter((o) => o.option === SettingsOptions.Reset)} styled />
-                </section>
               </>
             ) : null}
             <section className='settings-section'>
               <p className='settings-section-label'>{t('settings.general')}</p>
               <Menu rows={displayRows} styled />
             </section>
-            {!mobile ? (
+            {mobile ? (
+              <section className='settings-section'>
+                <p className='settings-section-label'>{t('mobile.sensitive')}</p>
+                <Menu rows={securityRows.filter((o) => o.option === SettingsOptions.Reset)} styled />
+              </section>
+            ) : (
               <section className='settings-section'>
                 <p className='settings-section-label'>{t('settings.security')}</p>
                 <Menu rows={securityRows} styled />
               </section>
-            ) : null}
+            )}
           </FlexCol>
         </Padded>
       </Content>

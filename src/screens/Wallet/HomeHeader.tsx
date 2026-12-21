@@ -1,4 +1,10 @@
-import { forwardRef } from 'react'
+import { ThemeButton } from '../../components/mobile/HomeParts'
+import { Themes } from '../../lib/types'
+import { BackupContext } from '../../providers/backup'
+import { ConfigContext } from '../../providers/config'
+import { useTranslation } from '../../providers/language'
+import { useIsMobile } from '../../hooks/use-mobile'
+import { forwardRef, useContext } from 'react'
 import LogoIcon from '../../icons/Logo'
 import { PrivacyAmount, maskedFiat } from '../../components/PrivacyAmount'
 import './home-en-registro.css'
@@ -18,6 +24,11 @@ const HomeHeader = forwardRef<HTMLDivElement, HomeHeaderProps>(function HomeHead
   { balance, balanceProgress = 0, balanceUnit, logoVisible = true, maskedBalance = maskedFiat() },
   ref,
 ) {
+  const mobile = useIsMobile()
+  const { t } = useTranslation()
+  const { effectiveTheme, config } = useContext(ConfigContext)
+  const { backupAndUpdateConfig } = useContext(BackupContext)
+  const dark = effectiveTheme === Themes.Dark
   const clampedBalanceProgress = Math.max(0, Math.min(1, balanceProgress))
   const wordmarkOpacity = Math.max(0, 1 - clampedBalanceProgress * 2.2)
 
@@ -41,6 +52,13 @@ const HomeHeader = forwardRef<HTMLDivElement, HomeHeaderProps>(function HomeHead
             <span className='dw-home-header__sub'>SatsPath</span>
           </div>
         </div>
+        {mobile && clampedBalanceProgress < 0.2 ? (
+          <ThemeButton
+            dark={dark}
+            label={t(dark ? 'mobile.light' : 'mobile.dark')}
+            onClick={() => backupAndUpdateConfig({ ...config, theme: dark ? Themes.Light : Themes.Dark })}
+          />
+        ) : null}
         {balance ? (
           <div
             className='dw-home-header__sticky-balance'

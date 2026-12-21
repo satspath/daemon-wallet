@@ -1,5 +1,4 @@
 import { useIsMobile } from '@/hooks/use-mobile'
-import MobileNavigation from '@/components/mobile/MobileNavigation'
 import { paidAlias } from '../../../lib/satspathHistory'
 import { useContext, useEffect, useRef, useState } from 'react'
 import { ShieldCheck } from 'lucide-react'
@@ -791,7 +790,6 @@ export default function SendDetails() {
 
   return (
     <>
-      {!sending ? <MobileNavigation active='send' /> : null}
       <Header text={t(mobile ? 'mobile.review' : 'send.signTransaction')} back />
       <Content>
         {sending ? (

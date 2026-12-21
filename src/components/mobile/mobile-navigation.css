@@ -1,54 +1,20 @@
-/* Only wallet pages with the action header replace the bottom dock. Keep the
-   existing .content scrollport for the virtualized history and pull-to-refresh. */
-@media (max-width: 767px) and (min-height: 550px) {
-  .page .desktop-wallet-shell:has(~ main .dw-tools) {
-    display: none;
-  }
-  .page main:has(.dw-tools) {
-    background: var(--brand-ink);
-  }
-  /* The scanner overlay sets an inline background. */
-  .page div:has(> .dw-tools) {
-    background: var(--brand-ink) !important;
-  }
-  .page .dw-tools ~ :is(.header, .sp-receive-topbar, .content, .buttons-on-bottom) {
-    margin-inline: 8px;
-    width: calc(100% - 16px);
-    background: var(--bg);
-  }
-  .page .dw-tools ~ :is(.header, .sp-receive-topbar) {
-    flex: none;
-    border: 0;
-    border-radius: 25px 25px 0 0;
-    min-height: 54px;
-  }
-  .page .dw-tools ~ .header .title {
-    font: 620 21px/26px var(--font-family-sans);
-    letter-spacing: -0.045em;
+@media (max-width: 767px) {
+  .page .desktop-wallet-main .header .title {
+    font: 650 22px/26px var(--font-family-sans);
+    letter-spacing: -0.04em;
     color: var(--fg);
   }
-  .page .dw-tools ~ .content > .content-shell {
-    padding-top: 0;
+  .page .desktop-wallet-main .buttons-on-bottom button {
+    border-radius: 17px;
   }
-  .page .dw-tools ~ .content:not(:has(~ .buttons-on-bottom)),
-  .page .dw-tools ~ .buttons-on-bottom {
-    border-radius: 0 0 25px 25px;
-    margin-bottom: max(8px, env(safe-area-inset-bottom));
-  }
-  .page .dw-tools ~ .buttons-on-bottom {
-    padding: 12px 15px;
-  }
-  .page .dw-tools ~ .buttons-on-bottom button {
-    border-radius: 99px;
-  }
-  .page .dw-tools ~ .content .sp-receive-qr-stage {
+  .page .content .sp-receive-qr-stage {
     max-width: min(68vw, 300px);
     border-radius: 20px;
   }
-  .page .dw-tools ~ .content .sp-activity-screen {
+  .page .content .sp-activity-screen {
     gap: 12px;
   }
-  .page .dw-tools ~ .content .sp-activity-list[data-grouped] {
+  .page .content .sp-activity-list[data-grouped] {
     border: 0;
     min-height: 0;
   }
@@ -72,55 +38,39 @@
     border-bottom-left-radius: 16px;
     border-bottom-right-radius: 16px;
   }
-  .page .dw-tools ~ .content .sp-receipt-screen {
+  .page .content .sp-receipt-screen {
     gap: 12px;
     padding-block: 0 12px;
   }
   .sp-receipt-screen > [role='status']:empty {
     display: none;
   }
-  .page .dw-tools ~ .content .sp-receipt-screen .sp-table-default {
+  .page .content .sp-receipt-screen .sp-table-default {
     background: var(--sp-surface);
     border: 1px solid var(--sp-rule);
     border-radius: 16px;
     padding-inline: 10px;
   }
-  .page .dw-tools ~ .content .sp-settings .settings-section-label {
+  .page .content .sp-settings .settings-section-label {
     font: 620 16px/20px var(--font-family-sans);
     text-transform: none;
     letter-spacing: -0.025em;
     color: var(--fg);
   }
-  .page .dw-tools ~ .content .sp-settings .dw-wave h2 {
+  .page .content .sp-settings .dw-wave h2 {
     margin-bottom: 10px;
     font-size: 16px;
     font-weight: 620;
   }
-  .page .dw-tools ~ .content .sp-tx-icon {
+  .page .content .sp-tx-icon {
     border-radius: 50%;
   }
-  .page .dw-tools ~ .content .activity-row__amount {
+  .page .content .activity-row__amount {
     font-size: 12px;
   }
-  .page .dw-tools ~ .content .activity-row {
+  .page .content .activity-row {
     padding-inline: 10px;
     gap: 8px;
-  }
-}
-@media (max-height: 549px) {
-  .page .dw-tools {
-    display: none;
-  }
-}
-@media (max-height: 730px) {
-  .page .dw-tools > p {
-    display: none;
-  }
-  .page .dw-tools {
-    padding-bottom: 0;
-  }
-  .page .dw-tools nav {
-    margin-block: 4px;
   }
 }
 .sp-activity-screen .sp-activity-filter.activity-filter {
@@ -225,4 +175,265 @@
 }
 .dw-alternatives details[open] summary svg {
   transform: rotate(180deg);
+}
+
+@media (max-width: 767px) {
+  .page:has(.desktop-wallet-shell) {
+    --bg: #f8f9fb;
+    --fg: #181a20;
+    --sp-surface: #fff;
+    --sp-muted: #656973;
+    --sp-rule: #e9e9ee;
+    --sp-dock-h: 70px;
+    color: var(--fg);
+    background: var(--bg);
+  }
+  .palette-dark .page:has(.desktop-wallet-shell) {
+    --bg: #14151a;
+    --fg: #fdfaf8;
+    --sp-surface: #202228;
+    --sp-muted: #b7b9c2;
+    --sp-rule: #33353a;
+  }
+  .page .desktop-wallet-shell {
+    background: var(--sp-surface);
+    border-color: var(--sun-border);
+  }
+  .page .desktop-wallet-nav__item {
+    gap: 7px;
+    font-size: 12px;
+  }
+  .page .desktop-wallet-nav__item--active {
+    color: var(--sun-accent);
+  }
+  .page .desktop-wallet-nav__icon svg {
+    width: 22px;
+    height: 22px;
+  }
+  .page .desktop-wallet-nav__indicator {
+    height: 3px;
+    border-radius: 0 0 5px 5px;
+    background: currentColor;
+  }
+  .page .dw-hero-chassis {
+    background: none;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    overflow: visible;
+  }
+  .page .wallet-home-content.dw-home-content > .content-shell > div.dw-home-padded {
+    --home-pad: clamp(15px, 5vw, 22px);
+    padding: 0 var(--home-pad) calc(var(--sp-dock-h) + 24px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+  .page .home-header.dw-home-header {
+    margin-inline: calc(-1 * var(--home-pad));
+  }
+  .page .dw-home-header__bar {
+    height: 70px;
+    padding-inline: var(--home-pad);
+  }
+  .page .dw-home-header__name {
+    font-size: 20px;
+    font-weight: 660;
+    letter-spacing: -0.047em;
+  }
+  .page .dw-home-header__sub {
+    display: none;
+  }
+  .page .dw-slot--activity {
+    order: -1;
+  }
+  .page .dw-quick {
+    margin-top: 17px;
+  }
+  .page .dw-section-top {
+    margin-bottom: 5px;
+  }
+  .page .dw-section__title {
+    font: 650 19px/1.22 var(--font-family-sans);
+    letter-spacing: -0.042em;
+  }
+  .page .dw-section__action {
+    font-size: 13px;
+    color: var(--sun-accent);
+    font-weight: 580;
+  }
+  .page .dw-ledger {
+    background: var(--sp-surface);
+    border-radius: 20px;
+    border-color: var(--sun-border);
+    box-shadow: var(--sun-shadow);
+  }
+  .page .dw-ledger--activity {
+    padding-inline: 13px;
+  }
+  .page .dw-home-content .dw-ledger--activity .activity-row--static {
+    padding: 8px 0;
+    min-height: 64px;
+  }
+  .page .dw-home-content .dw-ledger--activity .activity-row__meta {
+    font: 400 12px/16px var(--font-family-sans);
+    color: var(--sp-muted);
+  }
+  .page .dw-home-content .dw-ledger--activity .activity-row__amount {
+    font: 605 14px/18px var(--font-family-sans);
+    letter-spacing: -0.025em;
+  }
+  .page .dw-home-content .dw-ledger--activity .activity-row__amount--secondary {
+    font-size: 12px;
+    font-weight: 450;
+    color: var(--sp-muted);
+  }
+  .page .content .activity-row__icon--default:not(.sp-tx-icon--swap) {
+    background: var(--sun-soft);
+    color: var(--sun-accent);
+    border-radius: 14px;
+    border: 0;
+  }
+  .page .content [data-direction='received'] .activity-row__icon--default {
+    background: var(--sun-mint);
+    color: var(--sun-green);
+  }
+  .page .content [data-direction='received'] .activity-row__amount:not(.activity-row__amount--secondary) {
+    color: var(--sun-green);
+  }
+  .page .dw-search input[type='search'] {
+    font-size: 16px;
+  }
+  .page .dw-directory h3,
+  .page .dw-caption {
+    font: 570 14px/19px var(--font-family-sans);
+    letter-spacing: -0.015em;
+    text-transform: none;
+    margin: 1px 0 9px;
+  }
+  .page .dw-initials {
+    width: 42px;
+    height: 42px;
+    color: var(--sun-accent);
+    background: var(--sun-soft);
+    border: 0;
+  }
+  .page .dw-star[aria-pressed='true'] {
+    color: #ce7900;
+  }
+  .page .dw-wave {
+    background: linear-gradient(125deg, #c71838, #f74338);
+    border-radius: 23px;
+    color: white;
+  }
+  .page .sp-receipt-screen .dw-wave .transaction-amount-summary__label {
+    color: white;
+  }
+  .page .sp-settings .dw-wave {
+    background: var(--sun-mint);
+    color: var(--fg);
+  }
+  .page .sp-settings .dw-wave h2 {
+    color: var(--sun-green);
+  }
+  .page .sp-settings .dw-wave::before {
+    display: none;
+  }
+
+  .page .desktop-wallet-main .content:has(.sp-settings, .sp-activity-screen) > .content-shell {
+    padding-top: 0;
+  }
+  .page .sp-settings .contact-section-head {
+    border: none;
+  }
+  .page .dw-directory .dw-line:nth-child(4n + 1) .dw-initials {
+    background: #ffdab9;
+    color: #73231b;
+  }
+  .page .dw-directory .dw-line:nth-child(4n + 2) .dw-initials {
+    background: #cee5ff;
+    color: #13407d;
+  }
+  .page .dw-directory .dw-line:nth-child(4n + 3) .dw-initials {
+    background: #e9dafa;
+    color: #533976;
+  }
+  .page .dw-directory .dw-line:nth-child(4n) .dw-initials {
+    background: #b8ebd4;
+    color: #0d634f;
+  }
+  .page .content .sp-activity-screen .activity-row__amount {
+    font-family: var(--font-family-sans);
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: -0.025em;
+  }
+  .page .content .dw-segments,
+  .page .content .sp-activity-filter.activity-filter {
+    background: color-mix(in srgb, var(--fg) 6%, var(--bg));
+  }
+
+  .page .desktop-wallet-main .buttons-on-bottom .button {
+    min-height: 52px;
+    font-size: 16px;
+  }
+  .page .desktop-wallet-main .buttons-on-bottom .button.dark:not(:disabled) {
+    color: white;
+    background: var(--sun-action);
+    border-color: var(--sun-action);
+  }
+  .page .sp-send-form .input-container .sp-field-label {
+    font: 620 15px/1.4 var(--font-family-sans) !important;
+    color: var(--fg) !important;
+    text-transform: none;
+    letter-spacing: -0.02em !important;
+  }
+  .page .sp-send-form .sp-contact-trigger,
+  .page .sp-send-form .pill-base {
+    font: 590 13px/1.2 var(--font-family-sans);
+    letter-spacing: -0.015em;
+    text-transform: none;
+    min-height: 42px;
+    border: 0;
+    border-radius: 12px;
+    background: var(--sun-soft);
+    color: var(--sun-accent);
+    padding-inline: 10px;
+  }
+  .page .sp-send-form .sp-contact-trigger {
+    border: 1px solid var(--sun-border);
+    background: var(--sp-surface);
+    color: var(--fg);
+    flex: 1;
+    justify-content: center;
+    white-space: nowrap;
+  }
+
+  .page .sp-send-form .input-shell {
+    border-radius: 17px;
+    padding: 8px 10px 8px 14px;
+  }
+  .page .sp-send-form .input-shell:focus-within {
+    background: var(--sp-surface);
+    border-color: var(--sun-accent);
+  }
+  .page .sp-send-form .input-shell .input {
+    font-size: 16px;
+  }
+  .page .content:has(.dw-alternatives) .content-shell {
+    padding-top: 14px;
+  }
+  .page .dw-camera-error {
+    background: #272731;
+  }
+  .page .dw-alternatives {
+    padding-inline: 14px;
+  }
+  .page .sp-receipt-screen .dw-wave .transaction-amount-summary__label::before {
+    background: white;
+  }
+}
+@media (max-width: 359px) {
+  .page .sp-send-form .sp-contact-trigger,
+  .page .sp-send-form .pill-base {
+    font-size: 12px;
+    padding-inline: 7px;
+  }
 }

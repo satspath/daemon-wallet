@@ -1,10 +1,13 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
+import { saveContacts } from '../../../lib/contacts'
+import { FlowContext, emptySendInfo } from '../../../providers/flow'
 import DesktopWalletShell from '../../../components/DesktopWalletShell'
 import Wallet from '../../../screens/Wallet/Index'
 import { NavigationContext, Pages } from '../../../providers/navigation'
 import {
+  mockFlowContextValue,
   mockOperatorContextValue,
   mockConfigContextValue,
   mockNavigationContextValue,
@@ -18,6 +21,47 @@ import { OperatorContext } from '../../../providers/operator'
 import { MUTINYNET_USDT_ASSET_ID } from '../../../lib/accountAssets'
 
 describe('Wallet screen', () => {
+  it('prefills only the recipient for mobile quick sends and prevents sending offline', async () => {
+    const navigate = vi.fn()
+    const setSendInfo = vi.fn()
+    vi.stubGlobal('innerWidth', 390)
+    try {
+      saveContacts([
+        { name: 'Alice', address: 'alice@demo.invalid', lastSentAt: 0, sendCount: 0 },
+        { name: 'Bob', address: 'bob@demo.invalid', favorite: true, lastSentAt: 0, sendCount: 0 },
+      ])
+      const home = (offline: boolean) => (
+        <NavigationContext.Provider value={{ ...mockNavigationContextValue, navigate }}>
+          <FlowContext.Provider value={{ ...mockFlowContextValue, setSendInfo }}>
+            <OperatorContext.Provider
+              value={{
+                ...mockOperatorContextValue,
+                operatorInfo: { ...mockOperatorContextValue.operatorInfo, unreachable: offline },
+              }}
+            >
+              <Wallet />
+            </OperatorContext.Provider>
+          </FlowContext.Provider>
+        </NavigationContext.Provider>
+      )
+      const { rerender } = render(home(true))
+      const bob = () => screen.getByRole('button', { name: /Bob · bob@demo.invalid/ })
+      expect(bob()).toBeDisabled()
+      expect(screen.getByTestId('home-action-send')).toBeDisabled()
+      expect(navigate).not.toHaveBeenCalled()
+      rerender(home(false))
+      expect(screen.getAllByRole('button', { name: /@demo.invalid/ })[0]).toBe(bob())
+      await userEvent.click(bob())
+      expect(setSendInfo).toHaveBeenCalledWith({ ...emptySendInfo, recipient: 'bob@demo.invalid' })
+      expect(navigate).toHaveBeenCalledTimes(1)
+      expect(navigate).toHaveBeenCalledWith(Pages.SendForm)
+    } finally {
+      vi.unstubAllGlobals()
+      localStorage.removeItem('contacts')
+      localStorage.removeItem('contacts.split.v1')
+    }
+  })
+
   it('renders the wallet screen with the correct elements', async () => {
     const user = userEvent.setup()
     const navigate = vi.fn()
