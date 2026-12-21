@@ -166,6 +166,29 @@ If a mobile network blocks direct DNS over HTTPS, the hosted site may relay the 
 
 The private deployment uses the changes in `server/aliases/worker.patch` against the previous Worker release (642d660b). Copy the DNS, transfer and replace modules alongside the Worker entrypoint. Bundle ownership.mjs as browser ESM against this checkout’s SDK with esbuild. Run `node --test server/aliases/*.test.mjs` and the Worker tests before deployment. Preserve Durable Object bindings, alarms and existing DNS configuration. The two hosted domains share zone quota. Each full alias uses two TXT records. Check remaining quota before a registration event.
 
+### Passkey aliases v2
+
+The private Worker serves `/api/aliases/v2/*` only on `https://daemon.satspath.com`. The WebAuthn RP ID stays `daemon.satspath.com` for both alias domains. A single SQLite-backed Durable Object serializes v2 claims, credential lookups, revision changes and nonce consumption in transactions. Its alarm removes expired challenges in batches. Keep its binding and registry name stable across releases.
+
+1. In a staging checkout of the private Worker with the alias patches above and `server/deploy/wallet-assets.patch` applied, set `WALLET` to the absolute path of this checkout and run the following commands.
+
+   ```sh
+   git apply --check "$WALLET/server/aliases/v2-worker.patch"
+   git apply "$WALLET/server/aliases/v2-worker.patch"
+   cp "$WALLET/server/aliases/v2.mjs" "$WALLET/server/aliases/v2-worker.mjs" .
+   node --test *.test.mjs
+   wrangler deploy --dry-run
+   ```
+
+2. Verify that `index.mjs` exports `AliasV2`, the `ALIAS_V2` binding is present and the `alias-v2` migration follows all existing migrations. If the private config uses an inline bindings array, add the new entry to that array. Check that rate limit namespace `49176` is unused. The initial policy allows 60 requests per minute per IP at each Cloudflare location. Check shared-network traffic before adjusting it.
+3. Set `FOUNDERS_CODE` as an encrypted Worker secret in the target environment using the dashboard or the interactive `wrangler secret put FOUNDERS_CODE` prompt during the edge release. Keep the value out of files, request logs and build variables. If absent, registration under `satspath.com` is denied. The Vite mock code has no production fallback.
+4. Confirm that the Worker route covers the v2 prefix and that cache rules respect `no-store`. Keep WAF protection active and verify the API returns JSON rather than an HTML challenge. Exclude request bodies and credentials from traces. POST requests require the exact wallet origin and accept no query string. Registration, login and updates require JSON of at most 16 KiB.
+5. Run `node --test server/aliases/v2.test.mjs` in the wallet checkout. Test `GET /api/aliases/v2/available` without parameters for HTTP 400 JSON, then check a test alias with a passkey through registration, lookup, login and update before enabling the UI. Confirm old alias routes still work.
+
+**Release constraints.** The adapter rejects protected names and existing legacy rows. The legacy writer cannot see new v2 claims. Before accepting live claims, pause competing legacy registrations or make both writers use a common reservation mechanism. The API stores and returns routes. Publishing BIP-353, LUD-16 and signed Nostr profiles remains a separate integration. Merging the wallet does not deploy this Worker.
+
+For the wallet document, review HTTPS redirects and certificate coverage before enabling HSTS on the wallet host. Start with a short lifetime and leave subdomains and preload out of the initial rollout. A suitable Permissions Policy for the wallet is `camera=(self), publickey-credentials-create=(self), publickey-credentials-get=(self), microphone=(), geolocation=()`. Test QR scanning, passkeys and embedded providers first. Apply at the edge or coordinate changes to the [pinned header files](../server/deploy/README.md) and the Worker asset header allowlist.
+
 ### WebKit verification
 
 When WebKit refuses to instantiate the compiled SDK in the page, the production build can run hosted alias discovery and Nostr signature verification in a second mode of the isolated compiler worker. This mode checks a build-time SHA-256 digest of the SDK bytes, has no network access and accepts discovery, verification and separate wallet adapter jobs. iPhones on the hosted wallet use this mode directly for display checks. DNS packets go through the same two-provider transport and local DNSSEC checks. A manual retry prefers the hosted relay for 30 seconds. The UI reports a short error code instead of exposing resolver details or wallet data. The separate prepare operation supports hosted mainnet DNSSEC names for Ark and on-chain payments. For hosted Lightning the page fetches the exact well-known profile and passes its bytes to the isolated verifier for signature and canonical profile checks. The worker itself only requests DNS packets and fixed Arkade operator metadata from the page. The normal handoff checks still run before signing. Display results never authorize payments.
