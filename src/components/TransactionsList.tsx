@@ -1,11 +1,12 @@
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { ArrowDownLeft, ArrowUpRight, Clock } from 'lucide-react'
-import { useContext, useLayoutEffect, useRef, useState } from 'react'
+import { useContext, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useHistoryAliases } from '../hooks/useReceiveAliases'
 import { OperatorContext } from '../providers/operator'
 import { WalletContext } from '../providers/wallet'
 import { Currencies, Tx } from '../lib/types'
-import { isBurn, isIssuance, prettyDate } from '../lib/format'
+import { getLocale } from '../lib/language'
+import { isBurn, isIssuance, isUnixTimestamp, prettyDate } from '../lib/format'
 import { destinationAlias, normalizePaymentRail, paymentRailDisplay } from '../lib/transactionHistory'
 import AssetAvatar from './AssetAvatar'
 import FlexRow from './FlexRow'
@@ -37,12 +38,14 @@ import '../screens/sections.css'
 const TransactionLine = ({
   tx,
   currentAliases,
+  localTime,
   onClick,
   isFirst,
   mode,
 }: {
   tx: Tx
   currentAliases: string[]
+  localTime?: string
   onClick: () => void
   isFirst?: boolean
   mode: 'virtual' | 'static'
@@ -55,7 +58,7 @@ const TransactionLine = ({
   const contactName = contactDisplayNameForAddress(contactAddress)
 
   const date = tx.createdAt
-    ? prettyDate(tx.createdAt, language)
+    ? (localTime ?? prettyDate(tx.createdAt, language))
     : tx.boardingTxid
       ? t('transaction.unconfirmed')
       : t('common.unknown')
@@ -171,6 +174,10 @@ const TransactionLine = ({
   const When = () =>
     swapRoute ? (
       <span className='activity-row__meta'>{`${swapRoute} · ${date}`}</span>
+    ) : localTime && metaRail ? (
+      <span className='activity-row__meta'>
+        {metaRail} · {localTime}
+      </span>
     ) : metaRail ? (
       <span className='activity-row__meta flex flex-col gap-0.5'>
         <span>{metaRail}</span>
@@ -299,7 +306,32 @@ function SwapAmountInfo({
   )
 }
 
+// Compare calendar dates in the user's time zone, including days with a DST change.
+function activityDates(locale: string, today: Date) {
+  const yesterday = new Date(today)
+  yesterday.setDate(today.getDate() - 1)
+  const todayKey = today.toDateString()
+  const yesterdayKey = yesterday.toDateString()
+  const relative = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' })
+  const full = new Intl.DateTimeFormat(locale, { dateStyle: 'medium' })
+  const time = new Intl.DateTimeFormat(locale, { timeStyle: 'short' })
+  return (tx?: Tx) => {
+    if (!tx?.createdAt || !isUnixTimestamp(tx.createdAt)) return undefined
+    const date = new Date(tx.createdAt * 1000)
+    const day = date.toDateString()
+    const label =
+      day === todayKey
+        ? relative.format(0, 'day')
+        : day === yesterdayKey
+          ? relative.format(-1, 'day')
+          : full.format(date)
+    return { label, time: time.format(date) }
+  }
+}
+
 interface TransactionsListProps {
+  /** Include a local calendar heading in the first virtual row of each day. */
+  groupByDay?: boolean
   search?: string
   /** Show only transactions for a specific asset. Use 'btc' for bitcoin-only activity. */
   assetIdFilter?: string | string[]
@@ -316,6 +348,7 @@ interface TransactionsListProps {
 export default function TransactionsList({
   assetIdFilter,
   addressFilter,
+  groupByDay = false,
   search,
   typeFilter,
   mode = 'virtual',
@@ -325,7 +358,12 @@ export default function TransactionsList({
   const { navigate } = useContext(NavigationContext)
   const { setVoucher } = useContext(CashContext)
   const { assetMetadataCache, txs: allTxs } = useContext(WalletContext)
-  const { t } = useTranslation()
+  const { t, language } = useTranslation()
+  const midnight = groupByDay ? new Date().setHours(0, 0, 0, 0) : undefined
+  const dates = useMemo(
+    () => (midnight === undefined ? undefined : activityDates(getLocale(language), new Date(midnight))),
+    [midnight, language],
+  )
   const { config } = useContext(ConfigContext)
   const query = searchable(search ?? '')
   const contacts = query ? new Map(readContacts().map((contact) => [contact.address, contact.name])) : undefined
@@ -375,7 +413,7 @@ export default function TransactionsList({
     setScrollMargin(
       list.getBoundingClientRect().top - scrollElement.getBoundingClientRect().top + scrollElement.scrollTop,
     )
-  }, [])
+  }, [groupByDay, txs.length === 0])
 
   // The key doubles as a DOM id read back with getElementById, which handles
   // the ':' in an activity id — do not switch those lookups to querySelector.
@@ -426,7 +464,10 @@ export default function TransactionsList({
         : tx.type === 'exit'
           ? t('transaction.exited')
           : t('transaction.received')
-    const label = t('transaction.keyboardNavAria', { type: typeLabel, amount: String(tx.amount) })
+    const label = t('transaction.keyboardNavAria', {
+      type: typeLabel,
+      amount: config.showBalance ? String(tx.amount) : '••••',
+    })
     const parts = [label]
     if (tx.type === 'sent' && tx.satspathAlias) {
       parts.push(tx.satspathAlias)
@@ -492,18 +533,25 @@ export default function TransactionsList({
       <div
         ref={parentRef}
         onKeyDown={handleListKeyDown}
+        data-grouped={groupByDay || undefined}
         className='sp-activity-list sp-activity-list--virtual activity-list activity-list--full hide-scrollbar scroll-fade'
       >
         <div style={{ height: `${virtualizer.getTotalSize()}px`, position: 'relative', width: '100%' }}>
           {virtualizer.getVirtualItems().map((virtualItem) => {
             const tx = txs[virtualItem.index]
             const k = key(tx, virtualItem.index)
+            const date = dates?.(tx)
+            const first = virtualItem.index === 0 || date?.label !== dates?.(txs[virtualItem.index - 1])?.label
+            const last =
+              virtualItem.index === txs.length - 1 || date?.label !== dates?.(txs[virtualItem.index + 1])?.label
             return (
               <div
                 key={k}
                 ref={virtualizer.measureElement}
                 data-index={virtualItem.index}
                 data-testid='tx-row'
+                data-day-start={(groupByDay && first) || undefined}
+                data-day-end={(groupByDay && last) || undefined}
                 onFocus={() => {
                   focusedIndexRef.current = virtualItem.index
                   focusedRef.current = true
@@ -516,6 +564,7 @@ export default function TransactionsList({
                   width: '100%',
                 }}
               >
+                {date && first ? <h3 className='dw-caption'>{date.label}</h3> : null}
                 <Focusable
                   id={k}
                   inactive={!focusedRef.current}
@@ -527,7 +576,8 @@ export default function TransactionsList({
                     currentAliases={currentAliases(tx)}
                     onClick={() => handleClick(tx)}
                     tx={tx}
-                    isFirst={virtualItem.index === 0}
+                    localTime={date?.time}
+                    isFirst={first}
                     mode={mode}
                   />
                 </Focusable>

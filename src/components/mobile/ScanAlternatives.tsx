@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { ChevronDown } from 'lucide-react'
 import QrScanner from 'qr-scanner'
 import { useTranslation } from '../../providers/language'
 import Button from '../Button'
@@ -27,9 +28,12 @@ export default function ScanAlternatives({ onData }: { onData: (value: string) =
   }
 
   return (
-    <div className='dw-group mt-3 text-sm'>
+    <div className='dw-group dw-alternatives mt-3 text-sm'>
       <details>
-        <summary className='cursor-pointer py-4 font-semibold'>{t('mobile.paste')}</summary>
+        <summary className='cursor-pointer py-4 font-semibold'>
+          {t('mobile.paste')}
+          <ChevronDown size={16} aria-hidden />
+        </summary>
         <form
           className='pb-3'
           onSubmit={(e) => {
@@ -56,7 +60,10 @@ export default function ScanAlternatives({ onData }: { onData: (value: string) =
         </form>
       </details>
       <details className='border-t border-border'>
-        <summary className='cursor-pointer py-4 font-semibold'>{t('mobile.image')}</summary>
+        <summary className='cursor-pointer py-4 font-semibold'>
+          {t('mobile.image')}
+          <ChevronDown size={16} aria-hidden />
+        </summary>
         <input
           type='file'
           className='mb-3 w-full'

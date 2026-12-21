@@ -1,3 +1,4 @@
+import { useIsMobile } from '@/hooks/use-mobile'
 import { WalletSearch } from '@/components/mobile/WalletTools'
 import MobileNavigation from '@/components/mobile/MobileNavigation'
 import { useContext, useEffect, useState } from 'react'
@@ -17,6 +18,7 @@ import '../sections.css'
 export default function Activity() {
   const { assetMetadataCache, txs } = useContext(WalletContext)
   const { t } = useTranslation()
+  const mobile = useIsMobile()
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<ActivityFilterValue>('all')
   const prefersReduced = useReducedMotion()
@@ -51,6 +53,7 @@ export default function Activity() {
                     transition={prefersReduced ? { duration: 0 } : { duration: 0.16, ease: EASE_OUT_QUINT_TUPLE }}
                   >
                     <TransactionsList
+                      groupByDay={mobile}
                       search={query}
                       typeFilter={filter === 'all' ? undefined : filter === 'swaps' ? 'swap' : filter}
                     />

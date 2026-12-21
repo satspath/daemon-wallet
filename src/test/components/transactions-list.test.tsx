@@ -784,6 +784,46 @@ describe('TransactionsList', () => {
       })
     }
 
+    it('groups mobile history by local day and starts a fresh group after a search', () => {
+      mockActivityLayout()
+      const today = new Date()
+      today.setHours(12, 0, 0, 0)
+      const yesterday = new Date(today)
+      yesterday.setDate(today.getDate() - 1)
+      const txs = [today, today, yesterday].map((day, i) => ({
+        ...mockWalletContextValue.txs[0],
+        createdAt: day.getTime() / 1000,
+        historyKey: 'row-' + i,
+        amount: 45123 + i,
+        satspathAlias: i === 0 ? 'first@example.org' : 'second@example.org',
+      }))
+      const list = (search: string, showBalance = true) => (
+        <ConfigContext.Provider
+          value={{ ...mockConfigContextValue, config: { ...mockConfigContextValue.config, showBalance } }}
+        >
+          <WalletContext.Provider value={{ ...mockWalletContextValue, txs }}>
+            <div className='content'>
+              <TransactionsList groupByDay search={search} />
+            </div>
+          </WalletContext.Provider>
+        </ConfigContext.Provider>
+      )
+      const { rerender } = render(list(''))
+      expect(screen.getAllByRole('heading').map((h) => h.textContent)).toEqual(['today', 'yesterday'])
+      expect(screen.getAllByTestId('tx-row')).toHaveLength(3)
+      rerender(list('second'))
+      expect(screen.getAllByTestId('tx-row')).toHaveLength(2)
+      expect(screen.getAllByRole('heading').map((h) => h.textContent)).toEqual(['today', 'yesterday'])
+      rerender(list('45123', false))
+      expect(screen.getByRole('status')).toHaveTextContent('No matches')
+      rerender(list('', false))
+      expect(screen.getAllByTestId('tx-row')).toHaveLength(3)
+      expect(screen.queryByRole('button', { name: /45123/ })).not.toBeInTheDocument()
+      rerender(list('45123'))
+      expect(screen.getAllByTestId('tx-row')).toHaveLength(1)
+      expect(screen.getByRole('heading')).toHaveTextContent('today')
+    })
+
     it('renders only the rows that fit in the scrolling page, not the whole history', () => {
       mockActivityLayout()
       const txs = Array.from({ length: TX_COUNT }, (_, i) => ({

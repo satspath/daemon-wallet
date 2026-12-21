@@ -1,3 +1,4 @@
+import { CameraOff } from 'lucide-react'
 import ScanAlternatives from './mobile/ScanAlternatives'
 import { Segments } from './mobile/WalletTools'
 import Button from './Button'
@@ -209,7 +210,14 @@ function ScannerQr({
               onSelect={(option) => setSmall(option === t('mobile.small'))}
             />
           ) : null}
-          <ErrorMessage error={Boolean(error)} text={error} />
+          {walletScan && error ? (
+            <div className='dw-wave dw-camera-error' role='alert' data-testid='error-message'>
+              <CameraOff aria-hidden size={32} strokeWidth={1.6} />
+              <p>{error}</p>
+            </div>
+          ) : (
+            <ErrorMessage error={Boolean(error)} text={error} />
+          )}
           <div id='video-wrapper' className={walletScan && !error ? 'dw-camera' : undefined}>
             {error ? null : <video id='qr-scanner' ref={videoRef} style={videoStyle} />}
           </div>
