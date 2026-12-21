@@ -28,7 +28,7 @@ import { translate, useTranslation } from '../../providers/language'
 import { ConfigContext } from '../../providers/config'
 import { Language } from '../../lib/types'
 import { activateDocumentSurface } from '../../lib/documentSurface'
-import { AliasControlFailure, signInWithAliasPasskey } from '../../lib/aliasControl'
+import { AliasControlFailure, aliasServiceAvailable, signInWithAliasPasskey } from '../../lib/aliasControl'
 import { controlErrorText } from '../Alias/messages'
 import '../Wallet/home-en-registro.css'
 
@@ -210,6 +210,7 @@ export default function Init() {
     }
   }
 
+  const showAliases = aliasServiceAvailable()
   const supportsPasskeys = isBiometricsSupported()
   const passkeyMode = supportsPasskeys && showPasskeyUI
 
@@ -243,31 +244,36 @@ export default function Init() {
               />
             </div>
           ) : null}
-          <p className='dw-init-alias-tagline'>{t('ownAlias.tagline')}</p>
-          <Button
-            onClick={() => {
-              abandonPasskeyAttempt()
-              navigate(Pages.AliasCreate)
-            }}
-            icon={<AtSign size={18} aria-hidden='true' />}
-            label={t('ownAlias.createAlias')}
-            testId='create-alias'
-          />
-          <Button
-            onClick={handleAliasSignIn}
-            icon={<LogIn size={17} aria-hidden='true' />}
-            label={t('ownAlias.haveAlias')}
-            secondary
-          />
+          {showAliases ? (
+            <>
+              <p className='dw-init-alias-tagline'>{t('ownAlias.tagline')}</p>
+              <Button
+                onClick={() => {
+                  abandonPasskeyAttempt()
+                  navigate(Pages.AliasCreate)
+                }}
+                icon={<AtSign size={18} aria-hidden='true' />}
+                label={t('ownAlias.createAlias')}
+                testId='create-alias'
+              />
+              <Button
+                onClick={handleAliasSignIn}
+                icon={<LogIn size={17} aria-hidden='true' />}
+                label={t('ownAlias.haveAlias')}
+                secondary
+              />
+            </>
+          ) : null}
           <Button
             disabled={error || !operatorReady}
             onClick={passkeyMode ? () => setPasskeyStep('intro') : handleNewWallet}
             icon={<Plus size={18} aria-hidden='true' />}
             label={t(passkeyMode ? 'init.createWithPasskey' : 'init.createWallet')}
-            clear
+            clear={showAliases}
           />
           <Button
-            clear
+            clear={showAliases}
+            secondary={!showAliases}
             disabled={error}
             onClick={passkeyMode ? handlePasskeyLogin : handleOldWallet}
             icon={

@@ -101,6 +101,7 @@ export class AliasV2 {
       )
       // The service converts storage failures to 500. Never commit half a registration.
       if (!response || response.status >= 500) throw new Error('Alias transaction failed')
+      if (this.env.WALLET_REVISION) response.headers.set('x-wallet-revision', this.env.WALLET_REVISION)
       return response
     })
   }

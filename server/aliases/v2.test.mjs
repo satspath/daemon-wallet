@@ -345,12 +345,14 @@ test('Worker applies the same JSON policy to service responses and edge errors',
         headers: { origin: ORIGIN },
       }),
     )
+  s.env.WALLET_REVISION = 'a'.repeat(40)
   for (const [path, status] of [
     ['challenge', 200],
     ['challenge?extra=1', 400],
   ]) {
     const response = await post(path)
     assert.equal(response.status, status)
+    if (status === 200) assert.equal(response.headers.get('x-wallet-revision'), s.env.WALLET_REVISION)
     assert.equal(response.headers.get('cache-control'), 'no-store')
     assert.equal(response.headers.get('x-content-type-options'), 'nosniff')
     assert.equal(response.headers.get('cross-origin-resource-policy'), 'same-origin')
