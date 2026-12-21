@@ -3,7 +3,7 @@ import { generateMnemonic } from '@scure/bip39'
 import { wordlist } from '@scure/bip39/wordlists/english'
 import { PasskeyCancelled, PrfUnavailable, type ServiceWorkerWalletMode } from '@arkade-os/sdk'
 import Button from '../../components/Button'
-import { ChevronDown, Fingerprint, Globe, KeyRound, Plus, RotateCcw } from 'lucide-react'
+import { AtSign, ChevronDown, Fingerprint, Globe, KeyRound, LogIn, Plus, RotateCcw } from 'lucide-react'
 import { NavigationContext, Pages } from '../../providers/navigation'
 import { OperatorContext } from '../../providers/operator'
 import { operatorErrorText } from '../../lib/operator'
@@ -28,6 +28,8 @@ import { translate, useTranslation } from '../../providers/language'
 import { ConfigContext } from '../../providers/config'
 import { Language } from '../../lib/types'
 import { activateDocumentSurface } from '../../lib/documentSurface'
+import { AliasControlFailure, aliasServiceAvailable, signInWithAliasPasskey } from '../../lib/aliasControl'
+import { controlErrorText } from '../Alias/messages'
 import '../Wallet/home-en-registro.css'
 
 function BulletPoint({ icon, title, text }: { icon: ReactElement; title: string; text: string }) {
@@ -196,6 +198,19 @@ export default function Init() {
     }
   }
 
+  const handleAliasSignIn = async () => {
+    setPasskeyError('')
+    abandonPasskeyAttempt()
+    try {
+      await signInWithAliasPasskey()
+      navigate(Pages.AliasHome)
+    } catch (err) {
+      const code = err instanceof AliasControlFailure ? err.code : 'failed'
+      if (code !== 'cancelled') setPasskeyError(controlErrorText(code, t))
+    }
+  }
+
+  const showAliases = aliasServiceAvailable()
   const supportsPasskeys = isBiometricsSupported()
   const passkeyMode = supportsPasskeys && showPasskeyUI
 
@@ -229,20 +244,42 @@ export default function Init() {
               />
             </div>
           ) : null}
+          {showAliases ? (
+            <>
+              <p className='dw-init-alias-tagline'>{t('ownAlias.tagline')}</p>
+              <Button
+                onClick={() => {
+                  abandonPasskeyAttempt()
+                  navigate(Pages.AliasCreate)
+                }}
+                icon={<AtSign size={18} aria-hidden='true' />}
+                label={t('ownAlias.createAlias')}
+                testId='create-alias'
+              />
+              <Button
+                onClick={handleAliasSignIn}
+                icon={<LogIn size={17} aria-hidden='true' />}
+                label={t('ownAlias.haveAlias')}
+                secondary
+              />
+            </>
+          ) : null}
           <Button
             disabled={error || !operatorReady}
             onClick={passkeyMode ? () => setPasskeyStep('intro') : handleNewWallet}
             icon={<Plus size={18} aria-hidden='true' />}
             label={t(passkeyMode ? 'init.createWithPasskey' : 'init.createWallet')}
+            clear={showAliases}
           />
           <Button
+            clear={showAliases}
+            secondary={!showAliases}
             disabled={error}
             onClick={passkeyMode ? handlePasskeyLogin : handleOldWallet}
             icon={
               passkeyMode ? <Fingerprint size={18} aria-hidden='true' /> : <RotateCcw size={17} aria-hidden='true' />
             }
             label={t(passkeyMode ? 'init.logInWithPasskey' : 'init.restoreWallet')}
-            secondary
           />
           {supportsPasskeys ? (
             <button

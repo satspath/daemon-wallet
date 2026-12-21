@@ -1737,3 +1737,12 @@ html.dw-welcome-active body::before {
     padding-top: 1rem;
   }
 }
+
+/* Create Alias tagline on the welcome screen */
+.dw-init-alias-tagline {
+  margin: 0 0 0.25rem;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  color: rgb(255 255 255 / 0.72);
+  text-align: center;
+}

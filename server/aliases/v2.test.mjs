@@ -1,0 +1,363 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { b64url, challengeFor, createAliasService, memoryStore, validateRoutes } from './v2.mjs'
+import { AliasV2, handleAliasV2 } from './v2-worker.mjs'
+
+const ORIGIN = 'https://daemon.satspath.com'
+const RP_ID = 'daemon.satspath.com'
+const testCode = crypto.randomUUID()
+const enc = new TextEncoder()
+const sha = async (b) => new Uint8Array(await crypto.subtle.digest('SHA-256', b))
+const cat = (...p) => {
+  const o = new Uint8Array(p.reduce((n, x) => n + x.length, 0))
+  let i = 0
+  for (const x of p) (o.set(x, i), (i += x.length))
+  return o
+}
+
+const ROUTES = { onchain: { addresses: ['bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu'] } }
+const BOTH = { ...ROUTES, lightning: { address: 'truja@blink.sv' } }
+
+/** Raw r||s → DER, as real authenticators sign. */
+function rawToDer(raw) {
+  const int = (b) => {
+    let i = 0
+    while (i < b.length - 1 && b[i] === 0) i++
+    b = b.slice(i)
+    if (b[0] & 0x80) b = cat(new Uint8Array([0]), b)
+    return cat(new Uint8Array([0x02, b.length]), b)
+  }
+  const body = cat(int(raw.slice(0, 32)), int(raw.slice(32)))
+  return cat(new Uint8Array([0x30, body.length]), body)
+}
+
+/** A minimal software passkey. */
+async function makeAuthenticator({ rpId = RP_ID, origin = ORIGIN } = {}) {
+  const keys = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])
+  const credId = crypto.getRandomValues(new Uint8Array(16))
+  const spki = new Uint8Array(await crypto.subtle.exportKey('spki', keys.publicKey))
+  let counter = 0
+  const rpHash = await sha(enc.encode(rpId))
+  const clientData = (type, challenge) =>
+    enc.encode(JSON.stringify({ type, challenge: b64url.encode(challenge), origin, crossOrigin: false }))
+  const count = () => {
+    counter += 1
+    const c = new Uint8Array(4)
+    new DataView(c.buffer).setUint32(0, counter)
+    return c
+  }
+  return {
+    id: b64url.encode(credId),
+    create(challenge) {
+      const authData = cat(rpHash, new Uint8Array([0x45]), count(), new Uint8Array(16), new Uint8Array([0, 16]), credId)
+      return {
+        credential: { id: b64url.encode(credId), publicKey: b64url.encode(spki), alg: -7 },
+        clientDataJSON: b64url.encode(clientData('webauthn.create', challenge)),
+        authenticatorData: b64url.encode(authData),
+      }
+    },
+    async get(challenge, { flags = 0x05 } = {}) {
+      const cd = clientData('webauthn.get', challenge)
+      const authData = cat(rpHash, new Uint8Array([flags]), count())
+      const raw = new Uint8Array(
+        await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, keys.privateKey, cat(authData, await sha(cd))),
+      )
+      return {
+        credentialId: b64url.encode(credId),
+        clientDataJSON: b64url.encode(cd),
+        authenticatorData: b64url.encode(authData),
+        signature: b64url.encode(rawToDer(raw)),
+      }
+    },
+  }
+}
+
+function setup(
+  service = createAliasService({ store: memoryStore(), origins: [ORIGIN], rpId: RP_ID, foundersCode: testCode }),
+) {
+  const call = async (method, path, body) => {
+    const res = await service.handle(
+      new Request('https://daemon.satspath.com' + path, {
+        method,
+        headers: { 'content-type': 'application/json', origin: ORIGIN },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      }),
+    )
+    return { status: res.status, body: await res.json() }
+  }
+  const nonce = async () => (await call('POST', '/api/aliases/v2/challenge')).body.nonce
+  const register = async (auth, { name = 'truja', domain = 'daemon.satspath.com', routes = ROUTES, ...extra } = {}) => {
+    const n = await nonce()
+    const att = auth.create(await challengeFor('register', n, { name, domain, routes }))
+    return call('POST', '/api/aliases/v2/register', { name, domain, routes, nonce: n, ...att, ...extra })
+  }
+  const update = async (auth, alias, routes, revision, opts) => {
+    const n = await nonce()
+    const assertion = await auth.get(await challengeFor('update', n, { alias, routes, revision }), opts)
+    return call('POST', '/api/aliases/v2/update', { alias, routes, revision, nonce: n, assertion })
+  }
+  return { call, nonce, register, update, service }
+}
+
+test('registers an alias with only an on-chain route, then reports it taken', async () => {
+  const s = setup()
+  const auth = await makeAuthenticator()
+  const res = await s.register(auth)
+  assert.equal(res.status, 201)
+  assert.deepEqual(res.body.routes, ROUTES)
+  assert.equal(res.body.alias, 'truja@daemon.satspath.com')
+  assert.equal(res.body.credential, undefined, 'public record never exposes the control key')
+  const avail = await s.call('GET', '/api/aliases/v2/available?alias=truja@daemon.satspath.com')
+  assert.equal(avail.body.available, false)
+  assert.equal((await s.register(await makeAuthenticator())).status, 409)
+})
+
+test('the founders domain requires the code', async () => {
+  const s = setup()
+  const auth = await makeAuthenticator()
+  assert.equal((await s.register(auth, { domain: ['satspath.com'] })).body.error, 'invalid_alias')
+  assert.equal((await s.register(auth, { domain: 'satspath.com' })).status, 401)
+  assert.equal((await s.register(auth, { domain: 'satspath.com', foundersCode: testCode })).status, 201)
+})
+
+test('a registration bound to other routes is rejected', async () => {
+  const s = setup()
+  const auth = await makeAuthenticator()
+  const n = await s.nonce()
+  const att = auth.create(await challengeFor('register', n, { name: 'truja', domain: 'daemon.satspath.com', routes: ROUTES }))
+  const res = await s.call('POST', '/api/aliases/v2/register', {
+    name: 'truja',
+    domain: 'daemon.satspath.com',
+    routes: { onchain: { addresses: ['bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr'] } },
+    nonce: n,
+    ...att,
+  })
+  assert.equal(res.status, 400)
+})
+
+test('nonces are single use', async () => {
+  const s = setup()
+  const auth = await makeAuthenticator()
+  const n = await s.nonce()
+  const body = {
+    name: 'truja',
+    domain: 'daemon.satspath.com',
+    routes: ROUTES,
+    nonce: n,
+    ...auth.create(await challengeFor('register', n, { name: 'truja', domain: 'daemon.satspath.com', routes: ROUTES })),
+  }
+  assert.equal((await s.call('POST', '/api/aliases/v2/register', body)).status, 201)
+  assert.equal((await s.call('POST', '/api/aliases/v2/register', { ...body, name: 'other' })).body.error, 'expired_challenge')
+})
+
+test('the owner passkey updates routes; others and replays cannot', async () => {
+  const s = setup()
+  const owner = await makeAuthenticator()
+  await s.register(owner)
+  const alias = 'truja@daemon.satspath.com'
+
+  const ok = await s.update(owner, alias, BOTH, 1)
+  assert.equal(ok.status, 200)
+  assert.equal(ok.body.revision, 2)
+  assert.deepEqual(ok.body.routes, BOTH)
+
+  assert.equal((await s.update(owner, alias, ROUTES, 1)).body.error, 'stale_revision')
+  assert.equal((await s.update(await makeAuthenticator(), alias, ROUTES, 2)).status, 403)
+  // Present but not verified (no biometrics / PIN): refused.
+  assert.equal((await s.update(owner, alias, ROUTES, 2, { flags: 0x01 })).status, 403)
+})
+
+test('a signature over different routes does not authorize the update', async () => {
+  const s = setup()
+  const owner = await makeAuthenticator()
+  await s.register(owner)
+  const alias = 'truja@daemon.satspath.com'
+  const n = await s.nonce()
+  const assertion = await owner.get(await challengeFor('update', n, { alias, routes: BOTH, revision: 1 }))
+  const res = await s.call('POST', '/api/aliases/v2/update', { alias, routes: ROUTES, revision: 1, nonce: n, assertion })
+  assert.equal(res.status, 403)
+})
+
+test('a passkey from another site is refused', async () => {
+  const s = setup()
+  const foreign = await makeAuthenticator({ rpId: 'evil.example', origin: 'https://evil.example' })
+  assert.equal((await s.register(foreign)).status, 400)
+})
+
+test('login with the passkey returns the alias', async () => {
+  const s = setup()
+  const owner = await makeAuthenticator()
+  await s.register(owner)
+  const n = await s.nonce()
+  const assertion = await owner.get(await challengeFor('login', n, {}))
+  const res = await s.call('POST', '/api/aliases/v2/login', { nonce: n, assertion })
+  assert.equal(res.status, 200)
+  assert.equal(res.body.alias, 'truja@daemon.satspath.com')
+})
+
+test('route validation', () => {
+  assert.equal(validateRoutes({}), false)
+  assert.equal(validateRoutes(ROUTES), true)
+  assert.equal(validateRoutes({ lightning: { address: 'truja@blink.sv' } }), true)
+  assert.equal(validateRoutes({ lightning: { address: 'me@satspath.com' } }), false, 'no self-reference')
+  assert.equal(validateRoutes({ lightning: { address: 'a@b.sv', lnurl: 'LNURL1X' } }), false)
+  assert.equal(validateRoutes({ onchain: { addresses: [] } }), false)
+  assert.equal(validateRoutes({ onchain: { addresses: ['tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx'] } }), false)
+  assert.equal(validateRoutes({ onchain: { addresses: ROUTES.onchain.addresses, descriptor: 'x' } }), false, 'no extra fields')
+  assert.equal(validateRoutes({ keys: 'nsec1...' }), false)
+})
+
+// Construct a fresh object on every dispatch. Only the transaction store survives.
+function worker() {
+  let rows = new Map()
+  let alarm = null
+  const storage = {
+    failWritesTo: null,
+    async transaction(run) {
+      const pending = structuredClone(rows)
+      const result = await run({
+        get: (key) => pending.get(key),
+        put: (key, value) => {
+          if (key === storage.failWritesTo) throw new Error('write failed')
+          pending.set(key, value)
+        },
+        delete: (keys) => [keys].flat().forEach((key) => pending.delete(key)),
+        getAlarm: () => alarm,
+        setAlarm: (time) => {
+          alarm = time
+        },
+        list: ({ prefix, limit }) =>
+          [...pending]
+            .filter(([key]) => key.startsWith(prefix))
+            .sort()
+            .slice(0, limit),
+      })
+      rows = pending
+      return result
+    },
+  }
+  const env = {
+    FOUNDERS_CODE: crypto.randomUUID(),
+    ALIAS_V2_LIMIT: { limit: () => ({ success: true }) },
+    ALIAS_V2: {
+      idFromName: (name) => name,
+      get: (id) => {
+        assert.equal(id, 'registry')
+        return { fetch: (url, init) => new AliasV2({ storage }, env).fetch(new Request(url, init)) }
+      },
+    },
+  }
+  const legacy = {
+    slot: (_, name) => ({ get: () => (name === 'existing' ? { live: true } : null) }),
+    isProtectedName: (name) => name === 'chello',
+  }
+  const handle = (request) => handleAliasV2(request, env, legacy)
+  return { ...setup({ handle }), env, legacy, storage, alarm: () => alarm, rows: () => rows }
+}
+
+test('Worker persists passkey control and only accepts the bound founders secret', async () => {
+  const s = worker()
+  const owner = await makeAuthenticator()
+  const domain = 'satspath.com'
+  const alias = 'truja@' + domain
+  const foundersCode = s.env.FOUNDERS_CODE
+  delete s.env.FOUNDERS_CODE
+  assert.equal((await s.register(owner, { domain, foundersCode })).status, 401)
+  s.env.FOUNDERS_CODE = foundersCode
+  assert.equal((await s.register(owner, { domain, foundersCode: crypto.randomUUID() })).status, 401)
+  assert.equal((await s.register(owner, { domain, foundersCode })).status, 201)
+  assert.equal((await s.update(owner, alias, BOTH, 1)).status, 200)
+  const nonce = await s.nonce()
+  const assertion = await owner.get(await challengeFor('login', nonce, {}))
+  const login = () => s.call('POST', '/api/aliases/v2/login', { nonce, assertion })
+  assert.deepEqual((await login()).body.routes, BOTH)
+  assert.equal((await login()).body.error, 'expired_challenge')
+  const lookup = await s.call('GET', '/api/aliases/v2/alias/' + alias)
+  assert.equal(lookup.body.revision, 2)
+  assert.equal(lookup.body.credential, undefined)
+  assert.ok(!JSON.stringify([...s.rows()]).includes(foundersCode))
+})
+
+test('A failed credential index write rolls back the alias claim', async () => {
+  const s = worker()
+  const auth = await makeAuthenticator()
+  s.storage.failWritesTo = 'cred:' + auth.id
+  assert.equal((await s.register(auth)).status, 503)
+  assert.equal(s.rows().has('alias:truja@' + RP_ID), false)
+  s.storage.failWritesTo = null
+  assert.equal((await s.register(auth)).status, 201)
+})
+
+test('Worker checks the passkey RP ID and origin independently of the HTTP origin', async () => {
+  const s = worker()
+  assert.equal((await s.register(await makeAuthenticator({ rpId: 'satspath.com' }))).status, 400)
+  assert.equal((await s.register(await makeAuthenticator({ origin: 'https://satspath.com' }))).status, 400)
+})
+
+test('Worker denies protected or existing aliases and fails closed if the directory is down', async () => {
+  const s = worker()
+  for (const name of ['chello', 'existing']) {
+    const check = await s.call('GET', '/api/aliases/v2/available?alias=' + name + '@' + RP_ID)
+    assert.equal(check.body.available, false)
+    assert.equal((await s.register(await makeAuthenticator(), { name })).status, 409)
+  }
+  s.legacy.slot = () => {
+    throw new Error('offline')
+  }
+  assert.equal((await s.register(await makeAuthenticator())).status, 503)
+})
+
+test('Worker checks host, POST origin, body size and rate before touching storage', async () => {
+  const s = worker()
+  const challenge = (host, origin) =>
+    s.service.handle(new Request(host + '/api/aliases/v2/challenge', { method: 'POST', headers: { origin } }))
+  assert.equal((await challenge('https://satspath.com', ORIGIN)).status, 404)
+  assert.equal((await challenge(ORIGIN, 'https://satspath.com')).status, 403)
+  assert.equal((await s.call('POST', '/api/aliases/v2/update', { data: 'x'.repeat(16384) })).status, 413)
+  s.env.ALIAS_V2_LIMIT.limit = () => ({ success: false })
+  assert.equal((await challenge(ORIGIN, ORIGIN)).status, 429)
+  delete s.env.ALIAS_V2
+  s.env.ALIAS_V2_LIMIT.limit = () => ({ success: true })
+  assert.equal((await challenge(ORIGIN, ORIGIN)).status, 503)
+  assert.equal(s.rows().size, 0)
+})
+
+test('Worker alarm removes expired challenges and schedules the next live one', async () => {
+  const s = worker()
+  const nonce = await s.nonce()
+  const expiresAt = s.rows().get('nonce:' + nonce).expiresAt
+  assert.equal(s.alarm(), expiresAt)
+  const past = Date.now() - 1000
+  s.rows().set('nonce:old', { expiresAt: past })
+  s.rows().set('expiry:' + past + ':nonce:old', 'nonce:old')
+  await new AliasV2({ storage: s.storage }, s.env).alarm()
+  assert.equal(s.rows().size, 2)
+  assert.ok(s.rows().has('nonce:' + nonce))
+  assert.equal(s.alarm(), expiresAt)
+})
+
+test('Worker applies the same JSON policy to service responses and edge errors', async () => {
+  const s = worker()
+  const post = (path) =>
+    s.service.handle(
+      new Request(ORIGIN + '/api/aliases/v2/' + path, {
+        method: 'POST',
+        headers: { origin: ORIGIN },
+      }),
+    )
+  s.env.WALLET_REVISION = 'a'.repeat(40)
+  for (const [path, status] of [
+    ['challenge', 200],
+    ['challenge?extra=1', 400],
+  ]) {
+    const response = await post(path)
+    assert.equal(response.status, status)
+    if (status === 200) assert.equal(response.headers.get('x-wallet-revision'), s.env.WALLET_REVISION)
+    assert.equal(response.headers.get('cache-control'), 'no-store')
+    assert.equal(response.headers.get('x-content-type-options'), 'nosniff')
+    assert.equal(response.headers.get('cross-origin-resource-policy'), 'same-origin')
+    assert.equal(response.headers.get('referrer-policy'), 'no-referrer')
+    assert.equal(response.headers.get('content-security-policy'), "default-src 'none'; frame-ancestors 'none'")
+    assert.equal(response.headers.has('access-control-allow-origin'), false)
+  }
+})

@@ -66,6 +66,8 @@ const WalletScan = lazyPage(() => import('@/screens/Wallet/Scan'))
 const Cash = lazyPage(() => import('../screens/Wallet/Cash/Index'))
 const CashIssue = lazyPage(() => import('../screens/Wallet/Cash/Issue'))
 const CashDetail = lazyPage(() => import('../screens/Wallet/Cash/Detail'))
+const AliasCreate = lazyPage(() => import('../screens/Alias/Create'))
+const AliasHome = lazyPage(() => import('../screens/Alias/Home'))
 
 export type NavigationDirection = 'forward' | 'back' | 'none'
 
@@ -110,6 +112,8 @@ export enum Pages {
   Wallet,
   WalletScan,
   WalletSwap,
+  AliasCreate,
+  AliasHome,
 }
 
 // Root pages - switches between these get no animation
@@ -172,6 +176,10 @@ export const pageComponent = (page: Pages): JSX.Element => {
       return <AppIntentScreen />
     case Pages.Init:
       return <Init />
+    case Pages.AliasCreate:
+      return <AliasCreate />
+    case Pages.AliasHome:
+      return <AliasHome />
     case Pages.InitConnect:
       return <InitConnect />
     case Pages.InitRestore:

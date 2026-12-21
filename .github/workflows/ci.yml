@@ -38,6 +38,8 @@ jobs:
 
   test:
     needs: revision
+    outputs:
+      alias_v2: ${{ steps.build.outputs.alias_v2 }}
     if: needs.revision.outputs.skip != 'true'
     # Match playwright.yml to avoid Playwright's ffmpeg install failure on Ubuntu 26.04.
     runs-on: ubuntu-24.04
@@ -93,9 +95,13 @@ jobs:
       run: pnpm test:unit
 
     - name: Run build
+      id: build
       env:
         VITE_OPERATOR_URL: https://arkade.computer
-      run: pnpm build
+        VITE_ALIAS_V2: ${{ vars.WALLET_ALIAS_V2 == 'true' }}
+      run: |
+        pnpm build
+        echo "alias_v2=$VITE_ALIAS_V2" >> "$GITHUB_OUTPUT"
 
     - name: Install Playwright Chromium
       run: pnpm exec playwright install chromium --with-deps
@@ -146,6 +152,19 @@ jobs:
           if [[ "$head_sha" == "$GITHUB_SHA" ]]; then
             echo 'current=true' >> "$GITHUB_OUTPUT"
           fi
+      - name: Deploy and verify the private Cloudflare Worker
+        if: steps.revision.outputs.current == 'true' && needs.test.outputs.alias_v2 == 'true'
+        env:
+          WALLET_WORKER_SOURCE: ${{ vars.WALLET_WORKER_SOURCE }}
+          GH_TOKEN: ${{ secrets.WALLET_WORKER_READ_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: bash server/deploy/deploy-worker.sh
+      - name: Recheck master after the Worker release
+        if: steps.revision.outputs.current == 'true' && needs.test.outputs.alias_v2 == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/commits/master" --jq .sha)" = "$GITHUB_SHA"
       - name: Install and verify wallet on the VPS
         if: steps.revision.outputs.current == 'true'
         env:
