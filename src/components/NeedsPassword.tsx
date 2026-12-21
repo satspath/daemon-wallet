@@ -1,17 +1,15 @@
-import { useContext, useState } from 'react'
-import Text from './Text'
+import { ChangeEvent, useContext, useState } from 'react'
+import { Fingerprint, LockKeyhole } from 'lucide-react'
 import ErrorMessage from './Error'
 import Button from './Button'
 import Padded from './Padded'
 import Content from './Content'
 import FlexCol from './FlexCol'
-import CenterScreen from './CenterScreen'
 import { consoleError } from '../lib/logs'
 import InputPassword from './InputPassword'
 import ButtonsOnBottom from './ButtonsOnBottom'
 import { WalletContext } from '../providers/wallet'
 import { authenticateUser } from '../lib/biometrics'
-import LockIcon from '../icons/Lock'
 import { useTranslation } from '../providers/language'
 
 interface NeedsPasswordProps {
@@ -32,7 +30,7 @@ export default function NeedsPassword({ error, pending = false, onPassword, onPa
     wallet.passkeyPrf && onPasskey
       ? Promise.resolve(onPasskey()).catch(consoleError)
       : authenticateUser(wallet.passkeyId, wallet.passkeyRpId).then(onPassword).catch(consoleError)
-  const handleChange = (ev: any) => setPassword(ev.target.value)
+  const handleChange = (ev: ChangeEvent<HTMLInputElement>) => setPassword(ev.target.value)
   const handleClick = () => onPassword(password)
 
   return (
@@ -40,13 +38,15 @@ export default function NeedsPassword({ error, pending = false, onPassword, onPa
       <Content>
         <Padded>
           {usesPasskey ? (
-            <>
-              <ErrorMessage text={error} error={Boolean(error)} />
-              <CenterScreen onClick={pending ? undefined : handleBiometrics}>
-                <LockIcon big />
-                <Text centered>{t('unlock.unlockWithPasskey')}</Text>
-              </CenterScreen>
-            </>
+            <button
+              className='focusable flex min-h-16 w-full items-center justify-center gap-3 rounded-xl'
+              type='button'
+              disabled={pending}
+              onClick={handleBiometrics}
+            >
+              <Fingerprint size={28} aria-hidden='true' />
+              {t('unlock.unlockWithPasskey')}
+            </button>
           ) : (
             <FlexCol gap='1rem' testId='password'>
               <InputPassword
@@ -56,8 +56,12 @@ export default function NeedsPassword({ error, pending = false, onPassword, onPa
                 onEnter={pending ? undefined : handleClick}
                 placeholder={t('unlock.passwordPlaceholder')}
               />
-              <ErrorMessage text={error} error={Boolean(error)} />
             </FlexCol>
+          )}
+          {Boolean(error) && (
+            <div role='alert' className='mt-3'>
+              <ErrorMessage text={error} error />
+            </div>
           )}
         </Padded>
       </Content>
@@ -66,6 +70,7 @@ export default function NeedsPassword({ error, pending = false, onPassword, onPa
           disabled={pending}
           loading={pending}
           onClick={usesPasskey ? handleBiometrics : handleClick}
+          icon={<LockKeyhole size={17} aria-hidden='true' />}
           label={t('unlock.unlockWallet')}
         />
       </ButtonsOnBottom>

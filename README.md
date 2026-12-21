@@ -6,6 +6,8 @@ Daemon Wallet (`satspath/daemon-wallet`) is a fork of the self-custodial Bitcoin
 
 For SatsPath architecture, trust model, and protocol details, see [docs/satspath.md](./docs/satspath.md).
 
+Before creating or restoring a wallet, choose English, Español or Português in the top right of the welcome screen. The app saves the language on this device. You can change it later in Settings.
+
 ## SatsPath alias lookup (Send)
 
 Choose **Send → Pay with SatsPath**, enter an alias and amount, and let the wallet compare eligible verified routes with real wallet quotes. No manual payment-method or public-key entry is needed in **Send**.

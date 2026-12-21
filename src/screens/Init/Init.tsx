@@ -1,9 +1,9 @@
-import { ReactElement, useContext, useEffect, useRef, useState } from 'react'
+import { ReactElement, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { generateMnemonic } from '@scure/bip39'
 import { wordlist } from '@scure/bip39/wordlists/english'
 import { PasskeyCancelled, PrfUnavailable, type ServiceWorkerWalletMode } from '@arkade-os/sdk'
 import Button from '../../components/Button'
-import { Fingerprint, KeyRound, Plus, RotateCcw } from 'lucide-react'
+import { ChevronDown, Fingerprint, Globe, KeyRound, Plus, RotateCcw } from 'lucide-react'
 import { NavigationContext, Pages } from '../../providers/navigation'
 import { OperatorContext } from '../../providers/operator'
 import { operatorErrorText } from '../../lib/operator'
@@ -24,7 +24,10 @@ import ShieldCheckOutlineIcon from '../../icons/ShieldCheckOutline'
 import { WalletContext } from '../../providers/wallet'
 import { DevModeContext } from '../../providers/devMode'
 import Toggle from '../../components/Toggle'
-import { useTranslation } from '../../providers/language'
+import { translate, useTranslation } from '../../providers/language'
+import { ConfigContext } from '../../providers/config'
+import { Language } from '../../lib/types'
+import { activateDocumentSurface } from '../../lib/documentSurface'
 import '../Wallet/home-en-registro.css'
 
 function BulletPoint({ icon, title, text }: { icon: ReactElement; title: string; text: string }) {
@@ -38,6 +41,32 @@ function BulletPoint({ icon, title, text }: { icon: ReactElement; title: string;
         <p className='dw-init-bullet__text'>{text}</p>
       </div>
     </li>
+  )
+}
+
+function WelcomeLanguage() {
+  const { config, updateConfig } = useContext(ConfigContext)
+  const { language, t } = useTranslation()
+  return (
+    <div className='dw-init-language'>
+      <Globe size={16} aria-hidden='true' />
+      <select
+        aria-label={t('settings.language')}
+        value={language}
+        onChange={(event) => updateConfig({ ...config, language: event.target.value as Language })}
+      >
+        <option value={Language.English} lang='en'>
+          {translate(Language.English, 'settings.english')}
+        </option>
+        <option value={Language.Spanish} lang='es'>
+          {translate(Language.Spanish, 'settings.spanish')}
+        </option>
+        <option value={Language.Portuguese} lang='pt'>
+          {translate(Language.Portuguese, 'settings.portuguese')}
+        </option>
+      </select>
+      <ChevronDown size={14} aria-hidden='true' />
+    </div>
   )
 }
 
@@ -56,6 +85,8 @@ export default function Init() {
   const [passkeyStep, setPasskeyStep] = useState<'intro' | 'waiting' | PasskeyWallet | null>(null)
   const [hdRotation, setHdRotation] = useState(false)
   const passkeyAttempt = useRef(0)
+
+  useLayoutEffect(() => activateDocumentSurface({ className: 'dw-welcome-active', themeColor: '#050506' }), [])
 
   // A passkey result that lands after another setup started, or after Init unmounted, belongs to an abandoned
   // attempt; Connect's PRF branch drops any stored secret, so acting on it could delete that setup's words.
@@ -170,27 +201,25 @@ export default function Init() {
 
   return (
     <main className='dw-init-surface'>
-      <div className='dw-init-layout'>
-        <header className='dw-init-plate'>
-          <SignalField variant='init' />
+      <section className='dw-init-plate'>
+        <header className='dw-init-bar'>
           <div className='dw-init-brand-row'>
             <BrandMark size={40} variant='light' />
             <span>SatsPath</span>
           </div>
-          <div className='dw-init-copy'>
-            {/* Triple-tap the welcome heading to toggle devMode (hidden gesture) */}
-            <h1 onClick={handleTap} data-testid='onboarding-devmode-tap' className='dw-init-heading'>
-              Daemon Wallet
-            </h1>
-            <p>{t('init.subtitle')}</p>
-          </div>
+          <WelcomeLanguage />
         </header>
-        <ul className='dw-init-bullets'>
-          <BulletPoint icon={<BoltOutlineIcon />} title={t('init.payments')} text={t('init.tagline1')} />
-          <BulletPoint icon={<GlobeOutlineIcon />} title={t('init.assets')} text={t('init.tagline2')} />
-          <BulletPoint icon={<ShieldCheckOutlineIcon />} title={t('init.custody')} text={t('init.tagline3')} />
-        </ul>
-        <footer className='dw-init-footer'>
+        <div className='dw-init-wave'>
+          <SignalField variant='init' />
+        </div>
+        <div className='dw-init-copy'>
+          {/* Triple-tap the welcome heading to toggle devMode (hidden gesture) */}
+          <h1 onClick={handleTap} data-testid='onboarding-devmode-tap' className='dw-init-heading'>
+            Daemon Wallet
+          </h1>
+          <p>{t('init.subtitle')}</p>
+        </div>
+        <div className='dw-init-actions'>
           {error || passkeyError ? (
             <div role='alert' className='dw-init-error'>
               <ErrorMessage text={passkeyError} error={Boolean(passkeyError)} />
@@ -228,8 +257,13 @@ export default function Init() {
               {t(passkeyMode ? 'init.orUseAMnemonic' : 'init.orUseAPasskey')}
             </button>
           ) : null}
-        </footer>
-      </div>
+        </div>
+      </section>
+      <ul className='dw-init-bullets'>
+        <BulletPoint icon={<BoltOutlineIcon />} title={t('init.payments')} text={t('init.tagline1')} />
+        <BulletPoint icon={<GlobeOutlineIcon />} title={t('init.assets')} text={t('init.tagline2')} />
+        <BulletPoint icon={<ShieldCheckOutlineIcon />} title={t('init.custody')} text={t('init.tagline3')} />
+      </ul>
 
       <SheetModal
         isOpen={passkeyStep === 'intro' || passkeyStep === 'waiting'}

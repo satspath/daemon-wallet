@@ -34,6 +34,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
 
   // Keep the non-React mirror in sync so lib/error.ts localizes server messages.
   useEffect(() => {
+    document.documentElement.lang = language
     setActiveLanguage(language)
   }, [language])
 

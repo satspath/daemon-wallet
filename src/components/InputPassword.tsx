@@ -41,6 +41,8 @@ export default function InputPassword({
         <input
           ref={input}
           name={label}
+          aria-label={label}
+          aria-invalid={error ? true : undefined}
           className='input'
           onChange={onChange}
           placeholder={placeholder}
@@ -51,6 +53,7 @@ export default function InputPassword({
       <button
         type='button'
         aria-label={t('components.toggleVisibility')}
+        aria-pressed={visible}
         onClick={() => setVisible(!visible)}
         style={{ padding: '12px' }}
       >

@@ -6,7 +6,6 @@ import { WalletContext } from '../../providers/wallet'
 import { consoleError } from '../../lib/logs'
 import BrandMark from '../../components/BrandMark'
 import NeedsPassword from '../../components/NeedsPassword'
-import Header from '../../components/Header'
 import SignalField from '../../components/SignalField'
 import { NavigationContext, Pages } from '../../providers/navigation'
 import { useTranslation } from '../../providers/language'
@@ -56,24 +55,18 @@ export default function Unlock() {
   if (unlocking) return <LoadingLogo text={t('common.loading')} />
 
   return (
-    <div className='dw-unlock-shell'>
-      <Header text={t('unlock.title')} />
-      <div className='dw-unlock-plate-wrap'>
-        <div className='dw-unlock-plate'>
-          <div className='dw-hero-plate__art' aria-hidden='true'>
-            <SignalField variant='unlock' />
+    <main className='dw-unlock-shell' aria-label={t('unlock.title')}>
+      <div className='dw-unlock-panel'>
+        <header className='dw-unlock-plate'>
+          <SignalField variant='unlock' />
+          <div className='dw-unlock-plate__brand'>
+            <BrandMark size={36} variant='light' />
+            SatsPath
           </div>
-          <div className='dw-unlock-plate__scrim' aria-hidden='true' />
-          <div className='dw-unlock-plate__lockup'>
-            <BrandMark size={32} variant='light' alt='Daemon Wallet' />
-            <div className='dw-unlock-plate__copy'>
-              <span className='dw-unlock-plate__name'>Daemon Wallet</span>
-              <span className='dw-unlock-plate__sub'>SatsPath</span>
-            </div>
-          </div>
-        </div>
+          <h1>Daemon Wallet</h1>
+        </header>
+        <NeedsPassword pending={checkingOperator} error={error} onPassword={handleUnlock} onPasskey={handlePasskey} />
       </div>
-      <NeedsPassword pending={checkingOperator} error={error} onPassword={handleUnlock} onPasskey={handlePasskey} />
-    </div>
+    </main>
   )
 }

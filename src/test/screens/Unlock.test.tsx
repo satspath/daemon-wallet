@@ -42,6 +42,21 @@ function renderUnlock(wallet: Record<string, unknown>, unlockWithPasskey = vi.fn
   return { unlockWallet, unlockWithPasskey }
 }
 
+describe('Unlock screen — password', () => {
+  it('identifies the password field and announces whether the password is visible', () => {
+    renderUnlock({})
+    const input = screen.getByLabelText('Enter your password')
+    const toggle = screen.getByRole('button', { name: 'Toggle visibility' })
+    expect(input).toHaveAttribute('type', 'password')
+    expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(toggle)
+    expect(input).toHaveAttribute('type', 'text')
+    expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(toggle)
+    expect(input).toHaveAttribute('type', 'password')
+  })
+})
+
 describe('Unlock screen — passkey wallets', () => {
   it('unlocks a passkey-derived wallet with its passkey, never asking for a password', async () => {
     const { unlockWallet, unlockWithPasskey } = renderUnlock({ passkeyPrf: true, passkeyId: 'ab' })
@@ -59,7 +74,7 @@ describe('Unlock screen — passkey wallets', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Unlock wallet' }))
     await waitFor(() => expect(unlockWithPasskey).toHaveBeenCalled())
 
-    expect(await screen.findByTestId('error-message')).toHaveTextContent("Couldn't unlock with that passkey")
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't unlock with that passkey")
   })
 
   it('does not retry the passkey when the user taps its error', async () => {

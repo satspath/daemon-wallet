@@ -137,17 +137,17 @@ function buildHeroGeometry(): SignalFieldGeometry {
 function buildInitGeometry(): SignalFieldGeometry {
   const width = 640
   const height = 240
-  const threadCount = 26
+  const threadCount = 36
   const echoCount = 8
   const samples = 38
 
+  // A folded ribbon that sweeps through the full width of the welcome screen.
   const samplePoint = (t: number, u: number): Point => {
-    const x = -28 + t * 704 + u * 24 * Math.sin(t * Math.PI * 1.3 + 0.25)
-    const spineY = 132 - 42 * Math.sin((t - 0.1) * Math.PI * 1.25) + 16 * Math.sin(t * Math.PI * 2.2 - 0.4)
-    const halfSpan = 48 + 44 * Math.sin(t * Math.PI * 1.05 + 0.15) + 18 * t
-    const fold = Math.cos(t * Math.PI * 1.45 - u * 0.52)
-    const y = spineY + u * halfSpan * (0.58 + 0.42 * fold) + 9 * Math.sin(t * Math.PI * 2.6 + u * 1.7)
-    return { x, y }
+    const phase = t * Math.PI * 2
+    const x = -28 + t * 704 + u * 12 * Math.sin(phase)
+    const spine = 121 + 39 * Math.sin(phase * 1.25 - 0.72 + u * 0.65)
+    const fold = 58 * u * Math.cos(phase * 1.56 + u * 0.7)
+    return { x, y: spine + fold }
   }
 
   const primary: EngravedThread[] = []
@@ -159,8 +159,8 @@ function buildInitGeometry(): SignalFieldGeometry {
     primary.push({
       id: `ip-${i}`,
       d: smoothPath(points),
-      opacity: 0.12 + 0.36 * Math.pow(centerBias, 1.3),
-      strokeWidth: 0.55 + 0.36 * centerBias,
+      opacity: 0.16 + 0.46 * centerBias,
+      strokeWidth: 0.55 + 0.3 * centerBias,
     })
   }
 
@@ -171,7 +171,7 @@ function buildInitGeometry(): SignalFieldGeometry {
     for (let s = 0; s <= samples; s++) {
       const t = s / samples
       const x = 10 + t * 670
-      const spineY = 102 + 34 * Math.sin(t * Math.PI * 1.4 + 0.8)
+      const spineY = 120 + 48 * Math.sin(t * Math.PI * 2.4 + 0.8)
       const y = spineY + u * (28 + 26 * Math.sin(t * Math.PI))
       points.push({ x, y })
     }
@@ -185,7 +185,7 @@ function buildInitGeometry(): SignalFieldGeometry {
   }
 
   const signalPoints: Point[] = []
-  for (let s = 4; s <= 29; s++) {
+  for (let s = 0; s <= 28; s++) {
     signalPoints.push(samplePoint(s / samples, 0.06))
   }
 
@@ -268,10 +268,12 @@ function buildUnlockGeometry(): SignalFieldGeometry {
   }
 }
 
-const GEOMETRY_BY_VARIANT: Record<SignalFieldVariant, SignalFieldGeometry> = {
-  hero: buildHeroGeometry(),
-  init: buildInitGeometry(),
-  unlock: buildUnlockGeometry(),
+// Each screen needs only one of the three sets of Bézier paths on startup.
+const builders = { hero: buildHeroGeometry, init: buildInitGeometry, unlock: buildUnlockGeometry }
+const fields: Partial<Record<SignalFieldVariant, SignalFieldGeometry>> = {}
+
+function getGeometry(variant: SignalFieldVariant) {
+  return (fields[variant] ??= builders[variant]())
 }
 
 /**
@@ -282,7 +284,7 @@ const GEOMETRY_BY_VARIANT: Record<SignalFieldVariant, SignalFieldGeometry> = {
 export default function SignalField({ variant = 'hero', className }: SignalFieldProps) {
   const rawId = useId()
   const uid = useMemo(() => rawId.replace(/[^a-zA-Z0-9_-]/g, ''), [rawId])
-  const geometry = GEOMETRY_BY_VARIANT[variant]
+  const geometry = getGeometry(variant)
 
   const fadeId = `sf-fade-${uid}`
   const signalFadeId = `sf-sig-${uid}`

@@ -1014,6 +1014,14 @@ async function run() {
       await appPage.getByRole('button', { name: 'Create wallet', exact: true, disabled: false }).waitFor({ timeout: 15_000 })
       await appPage.getByRole('heading', { name: 'Daemon Wallet', level: 1, exact: true }).waitFor({ state: 'visible', timeout: 15_000 })
       await checkWelcomeMark(appPage)
+      const language = appPage.getByRole('combobox')
+      for (const [code, action] of [['es', 'Crear wallet'], ['pt', 'Criar carteira'], ['en', 'Create wallet']]) {
+        await language.selectOption(code)
+        await appPage.getByRole('button', { name: action, exact: true }).waitFor({ timeout: 5000 })
+        await appPage.waitForFunction((lang) => document.documentElement.lang === lang, code, { timeout: 5000 })
+        assert.equal(await appPage.evaluate(() => JSON.parse(localStorage.getItem('config')).language), code)
+      }
+      console.log('PASS welcome language selection and persistence')
       const title = await appPage.title()
       assert.match(title, /Daemon Wallet/i, `Unexpected app title: ${title}`)
       assert.equal(await appPage.getByText('SatsPath', { exact: true }).isVisible(), true, 'Expected SatsPath brand text')
