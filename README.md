@@ -1,6 +1,8 @@
 # Daemon Wallet
 
-Daemon Wallet (`satspath/daemon-wallet`) is a fork of the self-custodial Bitcoin/Arkade Progressive Web App [Arkade Wallet](https://github.com/arkade-os/wallet), extended with SatsPath alias payments in **Send**.
+Daemon Wallet is a **fork of [Arkade Wallet](https://github.com/arkade-os/wallet)**, the self-custodial Bitcoin wallet available at [arkade.money](https://arkade.money/). This fork adds SatsPath alias payments to **Send**.
+
+Thank you to **Ark Labs** and the [Arkade Wallet contributors](https://github.com/arkade-os/wallet/graphs/contributors) for building the original wallet and sharing its source code under the [MIT License](./LICENSE).
 
 > **Status:** Development fork with a [Bitcoin mainnet pilot](https://daemon.satspath.com). Anyone can claim an available daemon alias. Root aliases require the founders code.
 
@@ -36,7 +38,7 @@ Open **SatsPath** on the dashboard to manage an alias or save public keys. The d
 
 ## Upstream Attribution & License
 
-Daemon Wallet is derived from [Arkade Wallet](https://github.com/arkade-os/wallet) and remains licensed under the [MIT License](./LICENSE) (`Copyright (c) 2025 Ark Labs`).
+Daemon Wallet retains the original [MIT License](./LICENSE) and copyright notice (`Copyright (c) 2025 Ark Labs`).
 
 Arkade Wallet is a self-custodial Bitcoin wallet delivered as a lightweight Progressive Web App built around the open-source ARK protocol and [arkd](https://github.com/arkade-os/arkd), enabling Virtual Transaction Outputs (VTXOs) for instant off-chain pre-confirmations and batched, fee-efficient on-chain settlement.
 
