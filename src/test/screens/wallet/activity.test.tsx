@@ -30,15 +30,19 @@ describe('Activity screen', () => {
     await waitFor(() => expect(screen.getByTestId('activity-results')).toHaveTextContent('swap'))
   })
 
-  it('hides the filter when there is no swap activity', () => {
+  it('filters sent and received payments without requiring a swap', async () => {
     render(
       <WalletContext.Provider value={{ ...mockWalletContextValue, txs: [ordinaryTx] } as any}>
         <Activity />
       </WalletContext.Provider>,
     )
 
-    expect(screen.queryByRole('group', { name: 'Filter activity' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Swaps' })).not.toBeInTheDocument()
     expect(screen.getByTestId('activity-results')).toHaveTextContent('all')
+    for (const label of ['Sent', 'Received']) {
+      await userEvent.click(screen.getByRole('button', { name: label }))
+      await waitFor(() => expect(screen.getByTestId('activity-results')).toHaveTextContent(label.toLowerCase()))
+    }
   })
 
   it('resets to All when the remaining swap is hidden from the transaction list', async () => {
@@ -58,7 +62,7 @@ describe('Activity screen', () => {
       </WalletContext.Provider>,
     )
 
-    expect(screen.queryByRole('group', { name: 'Filter activity' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Swaps' })).not.toBeInTheDocument()
     await waitFor(() => expect(screen.getByTestId('activity-results')).toHaveTextContent('all'))
   })
 })

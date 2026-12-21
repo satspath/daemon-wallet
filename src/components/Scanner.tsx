@@ -1,3 +1,5 @@
+import ScanAlternatives from './mobile/ScanAlternatives'
+import { Segments } from './mobile/WalletTools'
 import Button from './Button'
 import ButtonsOnBottom from './ButtonsOnBottom'
 import Content from './Content'
@@ -17,6 +19,8 @@ const videoStyle: React.CSSProperties = {
 }
 
 interface ScannerProps {
+  walletScan?: boolean
+  setSmall?: (value: boolean) => void
   close: () => void
   label: string
   onData: (arg0: string) => void
@@ -25,7 +29,7 @@ interface ScannerProps {
   calculateScanRegion?: (v: HTMLVideoElement) => QrScanner.ScanRegion
 }
 
-export default function Scanner({ close, label, onData, onError }: ScannerProps) {
+export default function Scanner({ close, label, onData, onError, walletScan }: ScannerProps) {
   const [currentImplementation, setCurrentImplementation] = useState<'qr' | 'qrmini' | 'mills'>('qr')
 
   const handleSwitch = () => {
@@ -34,10 +38,13 @@ export default function Scanner({ close, label, onData, onError }: ScannerProps)
     )
   }
 
+  const frame = walletScan
+    ? { walletScan, setSmall: (value: boolean) => setCurrentImplementation(value ? 'qrmini' : 'qr') }
+    : {}
   return currentImplementation === 'qr' ? (
-    <ScannerQr close={close} label={label} onData={onData} onError={onError} onSwitch={handleSwitch} />
+    <ScannerQr {...frame} close={close} label={label} onData={onData} onError={onError} onSwitch={handleSwitch} />
   ) : currentImplementation === 'qrmini' ? (
-    <ScannerQrMini close={close} label={label} onData={onData} onError={onError} onSwitch={handleSwitch} />
+    <ScannerQrMini {...frame} close={close} label={label} onData={onData} onError={onError} onSwitch={handleSwitch} />
   ) : (
     <ScannerMills close={close} label={label} onData={onData} onError={onError} onSwitch={handleSwitch} />
   )
@@ -48,38 +55,49 @@ function ScannerMills({ close, label, onData, onError, onSwitch }: ScannerProps)
   const [error, setError] = useState(false)
   const videoRef = useRef<HTMLVideoElement>(null)
 
-  let camera: any
-  let canvas: QRCanvas
-  let cancel: () => void
+  const stop = useRef<() => void>(() => {})
 
   useEffect(() => {
+    let disposed = false
+    let camera: Awaited<ReturnType<typeof frontalCamera>> | undefined
+    let cancel: (() => void) | undefined
+    const stopScan = () => {
+      disposed = true
+      cancel?.()
+      camera?.stop()
+    }
+    stop.current = stopScan
     const startCameraCapture = async () => {
       if (!videoRef.current) return
       try {
-        if (canvas) canvas.clear()
-        canvas = new QRCanvas()
-        camera = await frontalCamera(videoRef.current)
-        const devices = await camera.listDevices()
-        await camera.setDevice(devices[devices.length - 1].deviceId)
+        const canvas = new QRCanvas()
+        const active = await frontalCamera(videoRef.current)
+        if (disposed) return active.stop()
+        camera = active
+        const devices = await active.listDevices()
+        if (disposed) return
+        await active.setDevice(devices[devices.length - 1].deviceId)
+        if (disposed) return active.stop()
         cancel = frameLoop(() => {
-          const res = camera.readFrame(canvas)
+          if (disposed) return
+          const res = active.readFrame(canvas)
           if (res) {
             stopScan()
             onData(res)
           }
         })
       } catch (e) {
+        if (disposed) return
+        stopScan()
         onError(extractError(e))
         setError(true)
       }
     }
-    startCameraCapture()
-  }, [videoRef])
+    void startCameraCapture()
+    return stopScan
+  }, [])
 
-  const stopScan = () => {
-    if (cancel) cancel()
-    if (camera) camera.stop()
-  }
+  const stopScan = () => stop.current()
 
   const handleClose = () => {
     stopScan()
@@ -107,7 +125,16 @@ function ScannerMills({ close, label, onData, onError, onSwitch }: ScannerProps)
   )
 }
 
-function ScannerQr({ calculateScanRegion, close, label, onData, onError, onSwitch }: ScannerProps) {
+function ScannerQr({
+  walletScan,
+  setSmall,
+  calculateScanRegion,
+  close,
+  label,
+  onData,
+  onError,
+  onSwitch,
+}: ScannerProps) {
   const { t } = useTranslation()
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
@@ -174,8 +201,26 @@ function ScannerQr({ calculateScanRegion, close, label, onData, onError, onSwitc
       <Header auxFunc={handleSwitch} auxText={calculateScanRegion ? 'q' : 'Q'} text={label} back={handleClose} />
       <Content>
         <Padded>
+          {setSmall ? (
+            <Segments
+              label={label}
+              options={[t('mobile.normal'), t('mobile.small')]}
+              value={t(calculateScanRegion ? 'mobile.small' : 'mobile.normal')}
+              onSelect={(option) => setSmall(option === t('mobile.small'))}
+            />
+          ) : null}
           <ErrorMessage error={Boolean(error)} text={error} />
-          <div id='video-wrapper'>{error ? null : <video id='qr-scanner' ref={videoRef} style={videoStyle} />}</div>
+          <div id='video-wrapper' className={walletScan && !error ? 'dw-camera' : undefined}>
+            {error ? null : <video id='qr-scanner' ref={videoRef} style={videoStyle} />}
+          </div>
+          {walletScan ? (
+            <ScanAlternatives
+              onData={(data) => {
+                stopScan()
+                onData(data)
+              }}
+            />
+          ) : null}
         </Padded>
       </Content>
       <ButtonsOnBottom>
@@ -186,7 +231,7 @@ function ScannerQr({ calculateScanRegion, close, label, onData, onError, onSwitc
   )
 }
 
-function ScannerQrMini({ close, label, onData, onError, onSwitch }: ScannerProps) {
+function ScannerQrMini(props: ScannerProps) {
   // Make scan region smaller to match better small qr codes
   const calculateScanRegion = (v: HTMLVideoElement): QrScanner.ScanRegion => {
     const smallestDimension = Math.min(v.videoWidth, v.videoHeight)
@@ -200,14 +245,5 @@ function ScannerQrMini({ close, label, onData, onError, onSwitch }: ScannerProps
     return region
   }
 
-  return (
-    <ScannerQr
-      close={close}
-      label={label}
-      onData={onData}
-      onError={onError}
-      onSwitch={onSwitch}
-      calculateScanRegion={calculateScanRegion}
-    />
-  )
+  return <ScannerQr {...props} calculateScanRegion={calculateScanRegion} />
 }

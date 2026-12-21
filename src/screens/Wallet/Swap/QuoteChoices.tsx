@@ -154,6 +154,7 @@ export default function QuoteChoices({
     return left.toAmount === right.toAmount ? left.id.localeCompare(right.id) : left.toAmount > right.toAmount ? -1 : 1
   })
 
+  const bestOffer = offers.find((offer) => offer.expiresAt > now)
   return (
     <Drawer open={open} onOpenChange={onOpenChange}>
       <DrawerContent className='sp-swap swap-drawer-content swap-quotes'>
@@ -179,6 +180,17 @@ export default function QuoteChoices({
           </div>
         </DrawerHeader>
         <div className='flex min-h-0 flex-col gap-4 overflow-y-auto px-5 pt-4 pb-5'>
+          {bestOffer ? (
+            <div className='dw-wave shrink-0 md:hidden'>
+              <p className='font-mono text-xs uppercase tracking-wide'>
+                {formatQuoteAmount(amount, from.decimals)} {from.ticker} · {bestOffer.solverName}
+              </p>
+              <strong className='my-2 block text-3xl font-semibold tracking-tight wrap-anywhere'>
+                {formatQuoteAmount(bestOffer.toAmount, to.decimals)} {to.ticker}
+              </strong>
+              <p className='text-sm'>{t(to.networkLabel ? 'swap.receiveBeforeBitcoinFee' : 'swap.receive')}</p>
+            </div>
+          ) : null}
           {allowSmartRouting && automaticAmount !== undefined ? (
             <button
               type='button'
@@ -245,7 +257,7 @@ export default function QuoteChoices({
                 </p>
               ) : null}
               {offers.length > 0 ? (
-                <div className='divide-y divide-[var(--sp-rule)] overflow-hidden rounded-[12px] border border-[var(--sp-rule)] bg-[var(--sp-surface)]'>
+                <div className='dw-offers divide-y divide-[var(--sp-rule)] overflow-hidden rounded-[12px] border border-[var(--sp-rule)] bg-[var(--sp-surface)]'>
                   {offers.map((offer, index) => {
                     const expired = offer.expiresAt <= now
                     const best = index === 0 && !expired

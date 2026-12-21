@@ -1,0 +1,283 @@
+.dw-tools {
+  color: var(--brand-ivory);
+  background: var(--brand-ink);
+  font: 400 13px/18px var(--font-family-sans);
+  flex: none;
+  padding: 0 8px 15px;
+  container-type: inline-size;
+}
+.dw-tools button,
+.dw-segments button {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+}
+.dw-tools button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.dw-tools button:focus-visible,
+.dw-search:focus-within,
+.dw-segments button:focus-visible,
+.dw-preview :is(button, summary):focus-visible {
+  outline: 2px solid var(--brand-red);
+  outline-offset: -2px;
+}
+.dw-toolbar,
+.dw-wordmark,
+.dw-theme,
+.dw-tools nav,
+.dw-tools nav button,
+.dw-search,
+.dw-segments {
+  display: flex;
+  align-items: center;
+}
+.dw-toolbar {
+  min-height: 62px;
+  border-bottom: 1px solid #ffffff24;
+  justify-content: space-between;
+}
+.dw-toolbar .dw-wordmark {
+  gap: 12px;
+  font: 650 15px/18px var(--font-family-sans);
+  letter-spacing: -0.035em;
+  text-align: left;
+}
+.dw-wordmark small {
+  display: block;
+  color: var(--brand-etched);
+  font: 400 10px/14px var(--font-family-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+}
+.dw-toolbar .dw-theme {
+  gap: 10px;
+  font-size: 12px;
+  font-weight: 500;
+  border-radius: 99px;
+  background: var(--brand-smoke);
+  border: 1px solid #ffffff30;
+  min-height: 44px;
+  padding: 0 12px;
+}
+.dw-tools nav {
+  flex-wrap: wrap;
+  justify-content: center;
+  margin: 10px auto;
+  max-width: 410px;
+}
+.dw-tools nav button {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  min-height: 44px;
+  gap: 5px;
+  padding-inline: clamp(4px, calc(11cqw - 30px), 10px);
+  color: #b7b8b8;
+  letter-spacing: -0.015em;
+  font-weight: 530;
+  border-radius: 15px;
+}
+.dw-tools nav button[aria-current],
+.dw-tools nav button:enabled:hover,
+.dw-toolbar .dw-theme:hover {
+  color: var(--brand-ivory);
+  background: linear-gradient(115deg, #323336, #1d1e21);
+  box-shadow: inset 0 0 0 1px #ffffff30;
+}
+.dw-tools > p {
+  border-left: 2px solid var(--brand-red);
+  padding-left: 9px;
+  margin: 0 2px;
+  color: #cfccc5;
+  letter-spacing: 0;
+}
+@container (max-width: 345px) {
+  .dw-tools nav button {
+    font-size: 12px;
+    gap: 3px;
+  }
+  .dw-toolbar .dw-wordmark {
+    gap: 6px;
+    font-size: 14px;
+  }
+  .dw-toolbar .dw-theme {
+    gap: 5px;
+    padding: 0 9px;
+  }
+}
+.dw-search,
+.dw-segments {
+  width: 100%;
+  min-height: 48px;
+  border-radius: 15px;
+  color: var(--fg);
+}
+.dw-search {
+  background: var(--sp-surface);
+  border: 1px solid var(--sp-rule);
+  gap: 8px;
+  padding: 0 12px;
+}
+.dw-search input[type='search'] {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  font: 400 14px var(--font-family-sans);
+  letter-spacing: -0.015em;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  height: 44px;
+  outline: none;
+}
+.dw-search input::placeholder {
+  color: var(--sp-muted);
+  opacity: 1;
+}
+.dw-segments {
+  background: color-mix(in srgb, var(--fg) 12%, var(--bg));
+  padding: 4px;
+  align-items: stretch;
+}
+.dw-segments button {
+  flex: 1;
+  border-radius: 11px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.dw-segments button[aria-pressed='true'] {
+  background: var(--sp-surface);
+  box-shadow: 0 1px 5px #0001;
+}
+.dw-wave {
+  background: var(--brand-ink);
+  color: var(--brand-ivory);
+  border-radius: 20px;
+  padding: 18px;
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+.dw-wave::before {
+  content: '';
+  position: absolute;
+  inset: -5%;
+  z-index: -1;
+  background: repeating-radial-gradient(ellipse 74% 120% at 103% -40%, #eeeae24d 0 1px, transparent 1.5px 5.5px);
+  mask-image: linear-gradient(100deg, transparent 35%, black 105%);
+  opacity: 0.75;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dw-tools nav button::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    transform: translateX(-110%);
+    background: linear-gradient(115deg, transparent 30%, #ffffff21, transparent 70%);
+    pointer-events: none;
+  }
+  .dw-tools nav button:enabled:hover::after {
+    transform: translateX(110%);
+    transition: transform 0.6s ease;
+  }
+  .dw-tools button:enabled:active,
+  .dw-segments button:active {
+    transform: scale(0.97);
+  }
+  .dw-wave::before {
+    animation: dw-wave-in 1.1s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  @keyframes dw-wave-in {
+    from {
+      transform: scale(1.1) translateX(3%);
+      opacity: 0.15;
+    }
+  }
+}
+.dw-directory h3,
+.dw-caption {
+  color: var(--sp-muted);
+  margin: 0 0 12px;
+  font: 400 12px/17px var(--font-family-mono);
+  text-transform: uppercase;
+}
+.dw-group {
+  padding: 0 10px;
+  background: var(--sp-surface);
+  border: 1px solid var(--sp-rule);
+  border-radius: 16px;
+}
+.dw-line {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 68px;
+  text-align: left;
+}
+.dw-line + .dw-line {
+  border-top: 1px solid var(--sp-rule);
+}
+.dw-initials {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid var(--sp-rule);
+  display: grid;
+  place-items: center;
+  font: 600 13px var(--font-family-sans);
+  background: var(--bg);
+}
+.dw-person {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 18px;
+}
+.dw-person strong {
+  font-size: 14px;
+  font-weight: 620;
+  letter-spacing: -0.02em;
+}
+.dw-person small {
+  display: block;
+  color: var(--sp-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+.dw-directory button {
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+}
+.dw-directory .dw-contact {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  gap: 8px;
+  padding-block: 14px;
+}
+.dw-directory .dw-star {
+  width: 44px;
+  height: 44px;
+  justify-content: center;
+}
+.dw-directory button:focus-visible {
+  outline: 2px solid var(--brand-focus);
+  outline-offset: -2px;
+}
+.dw-directory .dw-star:hover {
+  color: var(--sp-signal-text);
+}

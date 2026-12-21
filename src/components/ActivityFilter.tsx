@@ -5,12 +5,14 @@ import { useReducedMotion } from '../hooks/useReducedMotion'
 import { useTranslation } from '../providers/language'
 import '../screens/sections.css'
 
-export type ActivityFilterValue = 'all' | 'swaps'
+export type ActivityFilterValue = 'all' | 'swaps' | 'sent' | 'received'
 
 export default function ActivityFilter({
+  filters = ['all', 'swaps'],
   value,
   onChange,
 }: {
+  filters?: ActivityFilterValue[]
   value: ActivityFilterValue
   onChange: (value: ActivityFilterValue) => void
 }) {
@@ -25,7 +27,7 @@ export default function ActivityFilter({
 
   return (
     <div className='sp-activity-filter activity-filter' role='group' aria-label={t('components.filterActivity')}>
-      {(['all', 'swaps'] as const).map((option) => (
+      {filters.map((option) => (
         <button
           key={option}
           type='button'
@@ -40,7 +42,7 @@ export default function ActivityFilter({
               transition={prefersReduced ? { duration: 0 } : { duration: 0.18, ease: EASE_IN_OUT_QUINT_TUPLE }}
             />
           ) : null}
-          <span className='activity-filter__label'>{option === 'all' ? 'All' : 'Swaps'}</span>
+          <span className='activity-filter__label'>{t(option === 'all' ? 'common.all' : 'mobile.' + option)}</span>
         </button>
       ))}
     </div>

@@ -1,3 +1,5 @@
+import { WalletSearch } from '@/components/mobile/WalletTools'
+import MobileNavigation from '@/components/mobile/MobileNavigation'
 import { useContext, useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import Content from '../../components/Content'
@@ -15,16 +17,21 @@ import '../sections.css'
 export default function Activity() {
   const { assetMetadataCache, txs } = useContext(WalletContext)
   const { t } = useTranslation()
+  const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<ActivityFilterValue>('all')
   const prefersReduced = useReducedMotion()
   const hasSwaps = txs.some((tx) => !shouldHideDevAssetTx(tx, assetMetadataCache) && tx.type === 'swap')
 
+  const filters: ActivityFilterValue[] = ['all', 'sent', 'received']
+  if (hasSwaps) filters.push('swaps')
+
   useEffect(() => {
-    if (!hasSwaps && filter !== 'all') setFilter('all')
+    if (!hasSwaps && filter === 'swaps') setFilter('all')
   }, [filter, hasSwaps])
 
   return (
     <>
+      <MobileNavigation active='activity' />
       <Header text={t('wallet.activity')} back />
       <Content>
         <Padded>
@@ -33,7 +40,8 @@ export default function Activity() {
               <EmptyTxList />
             ) : (
               <>
-                {hasSwaps ? <ActivityFilter value={filter} onChange={setFilter} /> : null}
+                <WalletSearch label={t('mobile.search')} value={query} onChange={setQuery} />
+                <ActivityFilter value={filter} onChange={setFilter} filters={filters} />
                 <AnimatePresence mode='wait' initial={false}>
                   <motion.div
                     key={filter}
@@ -42,7 +50,10 @@ export default function Activity() {
                     exit={prefersReduced ? undefined : { opacity: 0, y: 2 }}
                     transition={prefersReduced ? { duration: 0 } : { duration: 0.16, ease: EASE_OUT_QUINT_TUPLE }}
                   >
-                    <TransactionsList typeFilter={filter === 'swaps' ? 'swap' : undefined} />
+                    <TransactionsList
+                      search={query}
+                      typeFilter={filter === 'all' ? undefined : filter === 'swaps' ? 'swap' : filter}
+                    />
                   </motion.div>
                 </AnimatePresence>
               </>

@@ -1,3 +1,5 @@
+import { useIsMobile } from '@/hooks/use-mobile'
+import MobileNavigation from '@/components/mobile/MobileNavigation'
 import { paidAlias } from '../../../lib/satspathHistory'
 import { useContext, useEffect, useRef, useState } from 'react'
 import { ShieldCheck } from 'lucide-react'
@@ -66,6 +68,7 @@ import {
 class SafeSatspathError extends Error {}
 
 export default function SendDetails() {
+  const mobile = useIsMobile()
   const displayContext = useAmountDisplayContext()
   const { navigate, replace } = useContext(NavigationContext)
   const { appIntent, sendInfo, setAppIntent, setSendInfo } = useContext(FlowContext)
@@ -185,6 +188,11 @@ export default function SendDetails() {
     },
     satoshis: details?.satoshis ?? satoshis ?? 0,
   })
+
+  const debit =
+    mobile && !isAssetSend && !pricing && details?.total !== undefined && details.total > 0
+      ? buildTransactionAmountDisplay({ ...displayContext, satoshis: details.total })
+      : undefined
 
   const offerToSign = (total: number) => {
     // SatsPath exact-amount sends must fit within spendable availableBalance, not total balance.
@@ -783,7 +791,8 @@ export default function SendDetails() {
 
   return (
     <>
-      <Header text={t('send.signTransaction')} back />
+      {!sending ? <MobileNavigation active='send' /> : null}
+      <Header text={t(mobile ? 'mobile.review' : 'send.signTransaction')} back />
       <Content>
         {sending ? (
           <LoadingLogo
@@ -814,6 +823,11 @@ export default function SendDetails() {
                   }
                 />
               </div>
+              {debit ? (
+                <div className='dw-wave w-full'>
+                  <TransactionAmountSummary amount={debit} label={t('mobile.total')} />
+                </div>
+              ) : null}
               {satspath && !satspathError ? (
                 <div data-testid='satspath-details-evidence' className='sp-dossier'>
                   <div className='sp-dossier__head'>
@@ -833,36 +847,10 @@ export default function SendDetails() {
                       <dt className='sp-dossier__key'>{t('satspath.railLabel')}</dt>
                       <dd className='sp-dossier__val'>{satspathRailLabel(satspath.rail, t)}</dd>
                     </div>
-                    {satspath.autoFeeSats === undefined && (satspath.receiverPin || satspath.operatorPin) ? (
-                      <div className='sp-dossier__row sp-dossier__row--stack'>
-                        <dt className='sp-dossier__key'>
-                          {satspath.rail === 'ark' ? t('satspath.operatorPinLabel') : t('satspath.receiverPinLabel')}
-                        </dt>
-                        <dd className='sp-dossier__val'>{satspath.receiverPin ?? satspath.operatorPin}</dd>
-                      </div>
-                    ) : null}
                     <div className='sp-dossier__row sp-dossier__row--stack'>
                       <dt className='sp-dossier__key'>{t('satspath.aliasLabel')}</dt>
                       <dd className='sp-dossier__val'>{satspath.displayAlias}</dd>
                     </div>
-                    <div className='sp-dossier__row'>
-                      <dt className='sp-dossier__key'>{t('satspath.sourceLabel')}</dt>
-                      <dd className='sp-dossier__val'>
-                        {satspath.proofSource === 'signed_profile'
-                          ? t('satspath.sourceSignedProfile')
-                          : t('satspath.sourceDnssec')}
-                      </dd>
-                    </div>
-                    {satspath.autoFeeSats === undefined || satspath.proofSource === 'dnssec' ? (
-                      <div className='sp-dossier__row sp-dossier__row--stack'>
-                        <dt className='sp-dossier__key'>
-                          {satspath.proofSource === 'signed_profile'
-                            ? t('satspath.identityPinLabel')
-                            : t('satspath.dnsNameLabel')}
-                        </dt>
-                        <dd className='sp-dossier__val'>{satspath.proofSubject}</dd>
-                      </div>
-                    ) : null}
                     {satspath.autoFeeSats !== undefined && (useFiat || config.unit === Unit.BTC) ? (
                       <>
                         <div className='sp-dossier__row'>
@@ -886,9 +874,40 @@ export default function SendDetails() {
                       </dd>
                     </div>
                   </dl>
+                  <details open={!mobile}>
+                    <summary className='min-h-11 py-3 cursor-pointer font-medium'>{t('mobile.verification')}</summary>
+                    <dl className='sp-dossier__grid'>
+                      {satspath.autoFeeSats === undefined && (satspath.receiverPin || satspath.operatorPin) ? (
+                        <div className='sp-dossier__row sp-dossier__row--stack'>
+                          <dt className='sp-dossier__key'>
+                            {satspath.rail === 'ark' ? t('satspath.operatorPinLabel') : t('satspath.receiverPinLabel')}
+                          </dt>
+                          <dd className='sp-dossier__val'>{satspath.receiverPin ?? satspath.operatorPin}</dd>
+                        </div>
+                      ) : null}
+                      <div className='sp-dossier__row'>
+                        <dt className='sp-dossier__key'>{t('satspath.sourceLabel')}</dt>
+                        <dd className='sp-dossier__val'>
+                          {satspath.proofSource === 'signed_profile'
+                            ? t('satspath.sourceSignedProfile')
+                            : t('satspath.sourceDnssec')}
+                        </dd>
+                      </div>
+                      {satspath.autoFeeSats === undefined || satspath.proofSource === 'dnssec' ? (
+                        <div className='sp-dossier__row sp-dossier__row--stack'>
+                          <dt className='sp-dossier__key'>
+                            {satspath.proofSource === 'signed_profile'
+                              ? t('satspath.identityPinLabel')
+                              : t('satspath.dnsNameLabel')}
+                          </dt>
+                          <dd className='sp-dossier__val'>{satspath.proofSubject}</dd>
+                        </div>
+                      ) : null}
+                    </dl>
+                  </details>
                 </div>
               ) : null}
-              {details && amountDisplay ? (
+              {details && amountDisplay && !debit ? (
                 <TransactionAmountSummary amount={amountDisplay} label={t('send.amountToSend')} />
               ) : null}
               <Details

@@ -8,6 +8,7 @@ import type { SendInfo } from '../providers/flow'
 import type { Tx } from './types'
 
 export interface Contact {
+  favorite?: boolean
   address: string
   name?: string
   sendCount: number

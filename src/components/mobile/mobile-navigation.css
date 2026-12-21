@@ -1,0 +1,158 @@
+/* Only wallet pages with the action header replace the bottom dock. Keep the
+   existing .content scrollport for the virtualized history and pull-to-refresh. */
+@media (max-width: 767px) and (min-height: 550px) {
+  .page .desktop-wallet-shell:has(~ main .dw-tools) {
+    display: none;
+  }
+  .page main:has(.dw-tools) {
+    background: var(--brand-ink);
+  }
+  /* The scanner overlay sets an inline background. */
+  .page div:has(> .dw-tools) {
+    background: var(--brand-ink) !important;
+  }
+  .page .dw-tools ~ :is(.header, .sp-receive-topbar, .content, .buttons-on-bottom) {
+    margin-inline: 8px;
+    width: calc(100% - 16px);
+    background: var(--bg);
+  }
+  .page .dw-tools ~ :is(.header, .sp-receive-topbar) {
+    flex: none;
+    border: 0;
+    border-radius: 25px 25px 0 0;
+    min-height: 54px;
+  }
+  .page .dw-tools ~ .header .title {
+    font: 620 21px/26px var(--font-family-sans);
+    letter-spacing: -0.045em;
+    color: var(--fg);
+  }
+  .page .dw-tools ~ .content > .content-shell {
+    padding-top: 0;
+  }
+  .page .dw-tools ~ .content:not(:has(~ .buttons-on-bottom)),
+  .page .dw-tools ~ .buttons-on-bottom {
+    border-radius: 0 0 25px 25px;
+    margin-bottom: max(8px, env(safe-area-inset-bottom));
+  }
+  .page .dw-tools ~ .buttons-on-bottom {
+    padding: 12px 15px;
+  }
+  .page .dw-tools ~ .buttons-on-bottom button {
+    border-radius: 99px;
+  }
+  .page .dw-tools ~ .content .sp-receive-qr-stage {
+    max-width: min(68vw, 300px);
+    border-radius: 20px;
+  }
+  .page .dw-tools ~ .content .sp-activity-screen {
+    gap: 12px;
+  }
+  .page .dw-tools ~ .content .sp-activity-list {
+    background: var(--sp-surface);
+    border: 1px solid var(--sp-rule);
+    border-radius: 16px;
+  }
+  .page .dw-tools ~ .content .sp-tx-icon {
+    border-radius: 50%;
+  }
+  .page .dw-tools ~ .content .activity-row__amount {
+    font-size: 12px;
+  }
+  .page .dw-tools ~ .content .activity-row {
+    padding-inline: 10px;
+    gap: 8px;
+  }
+}
+@media (max-height: 549px) {
+  .page .dw-tools {
+    display: none;
+  }
+}
+@media (max-height: 730px) {
+  .page .dw-tools > p {
+    display: none;
+  }
+  .page .dw-tools {
+    padding-bottom: 0;
+  }
+  .page .dw-tools nav {
+    margin-block: 4px;
+  }
+}
+.sp-activity-screen .sp-activity-filter.activity-filter {
+  display: flex;
+  width: 100%;
+  padding: 4px;
+  background: color-mix(in srgb, var(--fg) 12%, var(--bg));
+  border-radius: 15px;
+  border: none;
+  margin: 0;
+}
+.sp-activity-screen .sp-activity-filter .activity-filter__option {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  font: 600 clamp(10px, 3vw, 12px) var(--font-family-sans);
+  text-transform: none;
+  letter-spacing: -0.02em;
+}
+.sp-activity-screen .sp-activity-filter .activity-filter__selection {
+  inset: 0;
+  border-radius: 11px;
+  height: 100%;
+  background: var(--sp-surface);
+}
+.sp-receipt-screen .dw-wave .transaction-amount-summary {
+  align-items: flex-start;
+  text-align: left;
+  border: none;
+  padding: 0;
+}
+.sp-receipt-screen .dw-wave .transaction-amount-summary__label {
+  color: #ccc9c2;
+}
+.sp-receipt-screen .dw-wave .transaction-amount-summary__value {
+  color: var(--brand-ivory);
+  overflow-wrap: anywhere;
+}
+.sp-receipt-screen .dw-wave .transaction-amount-summary__label::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--brand-red);
+  margin-right: 10px;
+}
+@media (max-width: 767px) {
+  .swap-quotes .dw-offers {
+    display: grid;
+    gap: 12px;
+    border: 0;
+    background: none;
+  }
+  .swap-quotes .dw-offers article {
+    border: 1px solid var(--sp-rule);
+    border-radius: 16px;
+    overflow: hidden;
+    background: var(--sp-surface);
+  }
+  .swap-quotes .dw-offers article:has(.sp-quote-best) {
+    box-shadow: inset 0 0 0 2px var(--fg);
+  }
+}
+.dw-camera {
+  position: relative;
+  background: var(--brand-ink);
+  border-radius: 20px;
+  overflow: hidden;
+  margin-top: 12px;
+  height: clamp(190px, 28dvh, 320px);
+}
+.dw-camera video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}

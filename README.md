@@ -208,6 +208,12 @@ Open [http://localhost:3002](http://localhost:3002) to view it in the browser.
 The page will reload if you make edits.\
 You will also see any lint errors in the console.
 
+### Mobile design review
+
+Open [the mobile demo](http://localhost:3002/mobile.html) on the Vite development server to review the seven Spanish screens, including light and dark themes. This entry uses in-memory examples, does not start the wallet or request camera access, and is excluded from the production build. Its QR codes cannot receive payments.
+
+In the wallet, the mobile toolbar links the payment, activity, contacts, swap and security screens. Tap the brand to return home. The available receive formats follow the active wallet and asset. Activity supports name, network and satoshi searches, with amount matching disabled when balances are hidden. Favorite contacts are stored with the address book. Scanning a QR from a local image or entering an address uses the existing scan handler.
+
 ### `pnpm run build`
 
 Builds the app for production to the `dist` folder.\

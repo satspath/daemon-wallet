@@ -30,7 +30,8 @@ import UnverifiedBadge from './UnverifiedBadge'
 import { useTransactionAmountDisplay } from '../hooks/useTransactionAmountDisplay'
 import { useTranslation } from '../providers/language'
 import { CashContext } from '../providers/cash'
-import { contactAddressForActivity, contactDisplayNameForAddress } from '../lib/contacts'
+import { searchable } from './mobile/WalletTools'
+import { contactAddressForActivity, contactDisplayNameForAddress, readContacts } from '../lib/contacts'
 import '../screens/sections.css'
 
 const TransactionLine = ({
@@ -299,6 +300,7 @@ function SwapAmountInfo({
 }
 
 interface TransactionsListProps {
+  search?: string
   /** Show only transactions for a specific asset. Use 'btc' for bitcoin-only activity. */
   assetIdFilter?: string | string[]
   /** Show only rows whose reusable destination is exactly this address. */
@@ -314,6 +316,7 @@ interface TransactionsListProps {
 export default function TransactionsList({
   assetIdFilter,
   addressFilter,
+  search,
   typeFilter,
   mode = 'virtual',
   limit,
@@ -323,11 +326,23 @@ export default function TransactionsList({
   const { setVoucher } = useContext(CashContext)
   const { assetMetadataCache, txs: allTxs } = useContext(WalletContext)
   const { t } = useTranslation()
+  const { config } = useContext(ConfigContext)
+  const query = searchable(search ?? '')
+  const contacts = query ? new Map(readContacts().map((contact) => [contact.address, contact.name])) : undefined
   const visibleTxs = allTxs
     .filter((tx) => !shouldHideDevAssetTx(tx, assetMetadataCache))
     .filter((tx) => !addressFilter || contactAddressForActivity(tx) === addressFilter)
     .filter((tx) => matchesAssetFilter(tx, assetIdFilter))
     .filter((tx) => !typeFilter || tx.type === typeFilter)
+    .filter((tx) => {
+      if (!query) return true
+      const address = contactAddressForActivity(tx)
+      const name = address ? contacts?.get(address) : undefined
+      const text = [name, address, tx.satspathAlias, tx.lnurl?.address, destinationAlias(tx), paymentRailDisplay(tx, t)]
+      if (config.showBalance)
+        text.push(String(tx.amount), tx.amount.toLocaleString('es-AR'), tx.amount.toLocaleString('en-US'))
+      return searchable(text.join(' ')).includes(query)
+    })
   const txs = mode === 'static' && limit ? visibleTxs.slice(0, limit) : visibleTxs
 
   const { operatorInfo } = useContext(OperatorContext)
@@ -444,6 +459,8 @@ export default function TransactionsList({
     setTxInfo(tx)
     navigate(Pages.Transaction)
   }
+
+  if ((query || typeFilter) && !txs.length) return <p role='status'>{t('mobile.noResults')}</p>
 
   // Static mode: render a simple list without virtualization
   if (mode === 'static') {

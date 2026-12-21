@@ -61,6 +61,20 @@ const renderPage = ({
 describe('Contacts', () => {
   beforeEach(() => localStorage.clear())
 
+  it('filters and persists favorites separately from contact selection', async () => {
+    saveContact(alice, 'Lucía')
+    saveContact(coffee, 'Coffee')
+    const backupContacts = vi.fn().mockResolvedValue(undefined)
+    renderPage({ backupContacts })
+    await userEvent.type(screen.getByRole('searchbox'), 'lucia')
+    expect(screen.queryByRole('button', { name: 'Coffee' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Favorite · Lucía' }))
+    expect(readContacts().find((item) => item.address === alice)?.favorite).toBe(true)
+    expect(backupContacts).toHaveBeenCalledWith(readContacts())
+    expect(screen.getByRole('heading', { name: 'Favorites' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Lucía' })).toBeVisible()
+  })
+
   it('adds a contact in a modal, opens its details, then sends to it', () => {
     const setSendInfo = vi.fn()
     const navigate = vi.fn()

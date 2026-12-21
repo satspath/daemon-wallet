@@ -1,5 +1,7 @@
+import MobileNavigation from '@/components/mobile/MobileNavigation'
 import { useContext, useState } from 'react'
-import { ArrowLeft, ChevronRight, Users } from 'lucide-react'
+import { ContactDirectory } from '@/components/mobile/ContactDirectory'
+import { ArrowLeft, Users } from 'lucide-react'
 import { BackupContext } from '../../providers/backup'
 import '../sections.css'
 import './Contacts.css'
@@ -19,6 +21,7 @@ import {
   readContacts,
   readRecents,
   saveContact,
+  saveContacts,
 } from '../../lib/contacts'
 import { consoleError } from '../../lib/logs'
 import { emptySendInfo, FlowContext } from '../../providers/flow'
@@ -105,6 +108,14 @@ export default function Contacts() {
     closeEditor()
   }
 
+  const toggleFavorite = (address: string) => {
+    const next = readContacts().map((item) => (item.address === address ? { ...item, favorite: !item.favorite } : item))
+    if (!saveContacts(next)) return setError(t('contacts.saveFailed'))
+    setError('')
+    setContacts(next)
+    backupContacts(next).catch((err) => consoleError(err, 'failed to backup contacts'))
+  }
+
   const remove = () => {
     if (!selected || !forgetContact(selected)) return setError(t('contacts.saveFailed'))
     backupContacts(readContacts()).catch((err) => consoleError(err, 'failed to backup contacts'))
@@ -129,6 +140,7 @@ export default function Contacts() {
 
   return (
     <>
+      <MobileNavigation active='contacts' />
       <Header text={t('contacts.title')} back />
       <Content>
         <Padded>
@@ -196,36 +208,19 @@ export default function Contacts() {
             ) : (
               <>
                 <section className='settings-section'>
-                  <div className='contact-section-head'>
-                    <p className='settings-section-label'>{t('contacts.saved')}</p>
-                    <span className='contact-count'>{countLabel}</span>
-                  </div>
-                  <Button label={t('contacts.addNew')} secondary onClick={() => openNew()} />
                   {contacts.length ? (
-                    <div className='contact-list settings-row-group'>
-                      {contacts.map((item) => (
-                        <button
-                          key={item.address}
-                          type='button'
-                          className='settings-row contact-list-item'
-                          aria-label={contactDisplayName(item)}
-                          onClick={() => select(item.address)}
-                        >
-                          <span className='settings-row__main'>
-                            <span className='contact-avatar contact-avatar--row' aria-hidden='true'>
-                              {initialFor(contactDisplayName(item))}
-                            </span>
-                            <span className='contact-list-item-copy'>
-                              <strong>{contactDisplayName(item)}</strong>
-                              <small>{item.name?.trim() ? item.address : sendCountLabel(item.sendCount)}</small>
-                            </span>
-                          </span>
-                          <span className='settings-row__chevron' aria-hidden='true'>
-                            <ChevronRight size={16} strokeWidth={1.75} />
-                          </span>
-                        </button>
-                      ))}
-                    </div>
+                    <ContactDirectory
+                      people={contacts}
+                      onChoose={select}
+                      onFavorite={toggleFavorite}
+                      labels={{
+                        search: t('mobile.contactSearch'),
+                        favorites: t('mobile.favorites'),
+                        saved: t('mobile.saved'),
+                        favorite: t('mobile.favorite'),
+                        empty: t('mobile.noResults'),
+                      }}
+                    />
                   ) : (
                     <div className='contact-empty'>
                       <span className='sp-icon-frame' aria-hidden='true'>
@@ -235,6 +230,12 @@ export default function Contacts() {
                       <p>{t('contacts.emptyHint')}</p>
                     </div>
                   )}
+                  <ErrorMessage error={!editing && Boolean(error)} text={error} />
+                  <div className='contact-section-head'>
+                    <p className='settings-section-label'>{t('contacts.saved')}</p>
+                    <span className='contact-count'>{countLabel}</span>
+                  </div>
+                  <Button label={t('contacts.addNew')} secondary onClick={() => openNew()} />
                 </section>
                 <section className='settings-section'>
                   <p className='settings-section-label'>{t('contacts.recents')}</p>

@@ -85,6 +85,24 @@ describe('Scanner', () => {
     expect(screen.queryByTestId('error-message')).not.toBeInTheDocument()
   })
 
+  it('offers both framing modes and a manual route after camera denial', async () => {
+    mockCameraPermission('denied')
+    const onData = vi.fn()
+    render(
+      <ToastProvider>
+        <Scanner walletScan close={vi.fn()} label='Scan' onData={onData} onError={vi.fn()} />
+      </ToastProvider>,
+    )
+    await screen.findByTestId('error-message')
+    fireEvent.click(screen.getByRole('button', { name: 'Small QR' }))
+    expect(screen.getByRole('button', { name: 'Small QR' })).toHaveAttribute('aria-pressed', 'true')
+    await screen.findByTestId('error-message')
+    fireEvent.click(screen.getByText('Paste an address'))
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: ' alice@demo.invalid ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(onData).toHaveBeenCalledExactlyOnceWith('alice@demo.invalid')
+  })
+
   it('says nothing to a screen the user has already left', async () => {
     // the permission answer arrives after the user gives up and closes the scanner
     let answer: (result: { state: PermissionState }) => void = () => {}

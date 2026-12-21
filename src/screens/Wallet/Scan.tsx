@@ -1,4 +1,5 @@
-import { useContext } from 'react'
+import MobileNavigation from '@/components/mobile/MobileNavigation'
+import { useContext, useRef } from 'react'
 import { ArkNote } from '@arkade-os/sdk'
 import { isArkNote } from '@/lib/arknote'
 import { consoleError } from '@/lib/logs'
@@ -20,7 +21,10 @@ export default function WalletScan() {
   const prefersReducedMotion = useReducedMotion()
   const { t } = useTranslation()
 
+  const handled = useRef(false)
   const handleData = (recipient: string) => {
+    if (handled.current) return
+    handled.current = true
     let token: string
     try {
       token = decodeCashInput(recipient).toString()
@@ -50,12 +54,19 @@ export default function WalletScan() {
   const sendOverlayStyle = { ...overlayStyle, position: 'fixed' as const, zIndex: 20 }
 
   const scanner = (
-    <Scanner
-      close={goBack}
-      onData={handleData}
-      label={t('components.scanQr')}
-      onError={(err: string) => consoleError(err, 'WalletScan')}
-    />
+    <>
+      <MobileNavigation active='scan' />
+      <Scanner
+        walletScan
+        close={() => {
+          handled.current = true
+          goBack()
+        }}
+        onData={handleData}
+        label={t('components.scanQr')}
+        onError={(err: string) => consoleError(err, 'WalletScan')}
+      />
+    </>
   )
 
   return prefersReducedMotion ? (

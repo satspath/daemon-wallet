@@ -1,3 +1,4 @@
+import MobileNavigation from '@/components/mobile/MobileNavigation'
 import Decimal from 'decimal.js'
 import { AnimatePresence, LayoutGroup, motion } from 'framer-motion'
 import { fromAtomic, isNetwork, isRfqMarket, type OfferPlan } from '@arkade-os/solver-discovery'
@@ -763,6 +764,7 @@ export default function WalletSwap() {
 
   return (
     <>
+      {!confirming && !awaitingFirm ? <MobileNavigation active='swap' /> : null}
       <Header text={t('swap.title')} back={handleBack} />
       <Content className='asset-swap-content'>
         <Padded>

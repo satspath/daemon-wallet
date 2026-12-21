@@ -1,3 +1,5 @@
+import { useIsMobile } from '@/hooks/use-mobile'
+import MobileNavigation from '@/components/mobile/MobileNavigation'
 import { useAliasQr } from '../../../hooks/useAliasQr'
 import BrandMark from '../../../components/BrandMark'
 import { qrSats, satspathQrPrefix } from '../../../lib/satspathQr'
@@ -440,7 +442,9 @@ export default function ReceiveQRCode() {
       config.receiveViaTokens &&
       (satoshis ? tokenRails.rails : tokenRails.options).length > 0,
   }
+  const mobile = useIsMobile()
   const methods = receiveMethods(inputs)
+  const quickFormats = methods.filter((id) => id !== 'token' && id !== 'full')
   // A method with nothing to put in the QR (its invoice failed, its token left the amount's bounds) shows Any wallet;
   // a token's quote error keeps the token, which says why.
   const holdsQr =
@@ -946,6 +950,7 @@ export default function ReceiveQRCode() {
 
   return (
     <>
+      {!showKeys ? <MobileNavigation active='receive' /> : null}
       <div className='sp-receive-topbar'>
         <button
           type='button'
@@ -983,6 +988,21 @@ export default function ReceiveQRCode() {
               <p>{t('receive.noPaymentMethods')}</p>
             ) : (
               <>
+                {mobile && !selected && !isAssetReceive && quickFormats.length > 1 ? (
+                  <div className='dw-segments max-w-85' role='group' aria-label={t('receive.otherFormats')}>
+                    {quickFormats.map((id) => (
+                      <button
+                        type='button'
+                        key={id}
+                        aria-pressed={shown === id}
+                        disabled={generating}
+                        onClick={() => pickFormat(id)}
+                      >
+                        {id === 'btc' ? 'Bitcoin' : id === 'ark' ? 'Arkade' : 'Lightning'}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
                 {amountHeadline ? (
                   <p className='text-heading-xl font-semibold' data-testid='receive-amount'>
                     {amountHeadline}
