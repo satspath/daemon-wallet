@@ -187,11 +187,11 @@ export default function Wallet() {
 
           <WalletStaggerChild animate={shouldStagger}>
             <div className='dw-dashboard-grid'>
-              <div className='dw-slot dw-slot--alias'>
-                <AliasPanel />
-              </div>
               <div className='dw-slot dw-slot--assets'>
                 <AssetsSection />
+              </div>
+              <div className='dw-slot dw-slot--alias'>
+                <AliasPanel />
               </div>
               <div className='dw-slot dw-slot--activity'>
                 <RecentActivitySection />
