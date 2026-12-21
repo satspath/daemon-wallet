@@ -42,11 +42,28 @@ function renderUnlock(wallet: Record<string, unknown>, unlockWithPasskey = vi.fn
   return { unlockWallet, unlockWithPasskey }
 }
 
+describe('Unlock screen — password', () => {
+  it('identifies the password field and announces whether the password is visible', () => {
+    renderUnlock({})
+    const input = screen.getByLabelText('Enter your password')
+    const toggle = screen.getByRole('button', { name: 'Toggle visibility' })
+    expect(input).toHaveAttribute('type', 'password')
+    expect(screen.getByRole('button', { name: 'Unlock wallet' })).toBeEnabled()
+    expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(toggle)
+    expect(input).toHaveAttribute('type', 'text')
+    expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(toggle)
+    expect(input).toHaveAttribute('type', 'password')
+  })
+})
+
 describe('Unlock screen — passkey wallets', () => {
   it('unlocks a passkey-derived wallet with its passkey, never asking for a password', async () => {
     const { unlockWallet, unlockWithPasskey } = renderUnlock({ passkeyPrf: true, passkeyId: 'ab' })
     expect(screen.queryByTestId('password')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Unlock wallet' }))
+    expect(screen.getAllByRole('button')).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Unlock with your passkey' }))
     await waitFor(() => expect(unlockWithPasskey).toHaveBeenCalled())
     expect(unlockWallet).not.toHaveBeenCalled()
   })
@@ -56,10 +73,10 @@ describe('Unlock screen — passkey wallets', () => {
       { passkeyPrf: true, passkeyId: 'ab' },
       vi.fn(() => Promise.reject(new Error('authenticator unavailable'))),
     )
-    fireEvent.click(screen.getByRole('button', { name: 'Unlock wallet' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Unlock with your passkey' }))
     await waitFor(() => expect(unlockWithPasskey).toHaveBeenCalled())
 
-    expect(await screen.findByTestId('error-message')).toHaveTextContent("Couldn't unlock with that passkey")
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't unlock with that passkey")
   })
 
   it('does not retry the passkey when the user taps its error', async () => {
@@ -67,7 +84,7 @@ describe('Unlock screen — passkey wallets', () => {
       { passkeyPrf: true, passkeyId: 'ab' },
       vi.fn(() => Promise.reject(new Error('authenticator unavailable'))),
     )
-    fireEvent.click(screen.getByRole('button', { name: 'Unlock wallet' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Unlock with your passkey' }))
     fireEvent.click(await screen.findByTestId('error-message'))
 
     expect(unlockWithPasskey).toHaveBeenCalledTimes(1)
@@ -78,10 +95,10 @@ describe('Unlock screen — passkey wallets', () => {
       { passkeyPrf: true, passkeyId: 'ab' },
       vi.fn(() => Promise.reject(new PasskeyCancelled())),
     )
-    fireEvent.click(screen.getByRole('button', { name: 'Unlock wallet' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Unlock with your passkey' }))
     await waitFor(() => expect(unlockWithPasskey).toHaveBeenCalled())
 
-    expect(await screen.findByRole('button', { name: 'Unlock wallet' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Unlock with your passkey' })).toBeInTheDocument()
     expect(screen.queryByTestId('error-message')).toBeNull()
   })
 })

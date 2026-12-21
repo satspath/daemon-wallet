@@ -146,14 +146,14 @@ describe('App startup routing', () => {
   it('shows unlock when authentication is required', async () => {
     const { navigate } = renderApp({ authState: 'locked', initialized: false })
 
-    expect(await screen.findByText('Unlock')).toBeInTheDocument()
+    expect(await screen.findByRole('main', { name: 'Unlock' })).toBeVisible()
     await waitFor(() => expect(navigate).toHaveBeenCalledWith(Pages.Unlock))
   })
 
   it('shows unlock even when the wallet remains initialized', async () => {
     const { navigate } = renderApp({ authState: 'locked', initialized: true })
 
-    expect(await screen.findByText('Unlock')).toBeInTheDocument()
+    expect(await screen.findByRole('main', { name: 'Unlock' })).toBeVisible()
     await waitFor(() => expect(navigate).toHaveBeenCalledWith(Pages.Unlock))
   })
 
