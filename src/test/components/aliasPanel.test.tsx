@@ -31,7 +31,7 @@ vi.mock('../../lib/receive/lnurlRail', async (original) => ({
     enabled ? { status: 'ready', receiver: { lnurl: pilotLnurl } } : { status: 'off' },
 }))
 const receiveNames = vi.hoisted(() =>
-  vi.fn(() => ({ aliases: [] as string[], managementCandidates: [] as string[], pending: false })),
+  vi.fn<() => { aliases: string[]; managementCandidates: string[]; arkDisabledAliases?: string[]; pending: boolean }>(),
 )
 vi.mock('../../hooks/useReceiveAliases', () => ({ useReceiveAliases: () => receiveNames() }))
 vi.mock('../../lib/aliasTransfer', () => ({ prove: vi.fn() }))
@@ -117,6 +117,37 @@ describe('AliasPanel', () => {
     expect(screen.getByTestId('alias-panel')).not.toHaveTextContent(IDENTITY_PUBKEY)
   })
 
+  it('lists Ark-disabled aliases separately and opens payment rails for the selected alias', async () => {
+    setLocation('https:', 'daemon.satspath.com')
+    saveWalletToStorage({ pubkey: IDENTITY_PUBKEY, network: 'bitcoin', nextRollover: 0 })
+    const active = 'active@daemon.satspath.com'
+    const inactive = 'other@satspath.com'
+    receiveNames.mockReturnValue({
+      aliases: [active],
+      managementCandidates: [active, inactive],
+      arkDisabledAliases: [inactive],
+      pending: false,
+    })
+    const request = vi.fn<typeof fetch>(async () =>
+      jsonResponse({
+        alias: inactive,
+        digest: createHash('sha256').update(PILOT_ARK).digest('hex'),
+        revision: 3,
+        rails: { ark: false, lightning: true, onchain: false },
+        pending: false,
+      }),
+    )
+    vi.stubGlobal('fetch', request)
+    renderPanel()
+    expect(screen.getByTestId('alias-home-value')).toHaveTextContent(active)
+    expect(await screen.findByTestId('alias-ark-disabled')).toHaveTextContent('Ark disabled')
+    fireEvent.click(screen.getByRole('button', { name: inactive + ' Manage' }))
+    await waitFor(() => expect(screen.getByTestId('alias-rails-select')).toHaveValue(inactive))
+    await waitFor(() => expect(screen.getByTestId('alias-rail-ark')).toHaveAttribute('aria-checked', 'false'))
+    expect(screen.getByTestId('alias-rail-lightning')).toHaveAttribute('aria-checked', 'true')
+    expect(request.mock.calls.every(([, init]) => !init?.method || init.method === 'GET')).toBe(true)
+  })
+
   it('passes unverified management candidates only to the rail manager in the Pub keys tab', async () => {
     setLocation('https:', 'daemon.satspath.com')
     saveWalletToStorage({ pubkey: IDENTITY_PUBKEY, network: 'bitcoin', nextRollover: 0 })
@@ -141,6 +172,7 @@ describe('AliasPanel', () => {
     renderPanel()
     // Directory match must never render as a verified home alias.
     expect(screen.queryByTestId('alias-home-value')).toBeNull()
+    expect(screen.queryByTestId('alias-ark-disabled')).toBeNull()
 
     fireEvent.click(screen.getByTestId('alias-open-keys'))
     await waitFor(() => expect(screen.getByTestId('alias-rails-select')).toHaveValue('alice@daemon.satspath.com'))

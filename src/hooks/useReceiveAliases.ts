@@ -105,7 +105,7 @@ function useVerifiedAliases(addresses: (string | undefined)[], network: string |
     entries: VerifiedAlias[]
     issue?: string
     matched?: string[]
-    management?: string[]
+    management?: { candidates: string[]; arkDisabled: string[] }
     unlisted?: boolean
   }>()
 
@@ -143,7 +143,7 @@ function useVerifiedAliases(addresses: (string | undefined)[], network: string |
                 key,
                 entries: [],
                 matched: prev?.key === key ? prev.matched : [],
-                management: prev?.key === key ? prev.management : [],
+                management: prev?.key === key ? prev.management : undefined,
                 issue: 'Timeout',
               },
         )
@@ -155,10 +155,15 @@ function useVerifiedAliases(addresses: (string | undefined)[], network: string |
         const allMatches = await candidates(targets, controller.signal)
         if (!isCurrent()) return
         if (!allMatches.length) {
-          setState({ key, entries: [], management: [], unlisted: true })
+          setState({ key, entries: [], unlisted: true })
           return
         }
-        const management = progressive ? [] : allMatches.map((m) => m.alias)
+        const management = progressive
+          ? undefined
+          : {
+              candidates: allMatches.map((m) => m.alias),
+              arkDisabled: allMatches.filter((m) => m.arkDisabled).map((m) => m.alias),
+            }
         // Rows marked arkDisabled stay visible only to owner rail management; never verify or label them.
         const matches = allMatches.filter((m) => !m.arkDisabled)
         if (!matches.length) {
@@ -258,7 +263,13 @@ function useVerifiedAliases(addresses: (string | undefined)[], network: string |
     checkingDirectory: !!key && !current,
     pendingNames: aliases.size === 0 ? (current?.matched ?? []) : [],
     // Management candidates stay separate from verified aliases so rail toggles work even without an active Ark TXT.
-    ...(!progressive ? { managementCandidates: current?.management ?? [], refresh } : {}),
+    ...(!progressive
+      ? {
+          managementCandidates: current?.management?.candidates ?? [],
+          arkDisabledAliases: current?.management?.arkDisabled ?? [],
+          refresh,
+        }
+      : {}),
     ...(current?.issue ? { issue: current.issue } : {}),
     retry: () => {
       if (!progressive) retryHostedDnsViaRelay()

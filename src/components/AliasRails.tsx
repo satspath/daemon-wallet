@@ -39,6 +39,7 @@ const AUTO_REFRESH_MS = 10_000
 
 type Props = {
   candidates: readonly string[]
+  initialAlias?: string
   wallet: ServiceWorkerWallet | undefined
   arkAddress: string | undefined
   network: string | undefined
@@ -656,6 +657,7 @@ function AliasRailsEditor({
 
 export default function AliasRails({
   candidates,
+  initialAlias,
   wallet,
   arkAddress,
   network,
@@ -680,7 +682,7 @@ export default function AliasRails({
   const [remembered, setRemembered] = useState<{ scopeId: string; aliases: string[]; selected: string }>({
     scopeId,
     aliases: [],
-    selected: '',
+    selected: initialAlias ?? '',
   })
   const [awaitingState, setAwaitingState] = useState<{ scopeId: string; map: Record<string, AwaitingPublish> }>({
     scopeId,

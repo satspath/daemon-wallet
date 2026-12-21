@@ -67,6 +67,8 @@ To receive Lightning in Blink, enter your `@blink.sv` address in **Lightning fro
 
 This comparison covers native Arkade Lightning receivers and Blink on public `@daemon.satspath.com` and founders’ `@satspath.com` aliases. Other external addresses, BOLT 12 offers and the reserved legacy names keep their previous behavior. An ordinary Lightning address lookup alone never authorizes a SatsPath payment.
 
+On the SatsPath home card, **Ark disabled** lists matching directory entries with Arkade explicitly switched off. Choose **Manage** to open **Payment rails** with that alias selected. Opening the panel does not change any payment route. A failed DNS check alone never marks an alias as disabled.
+
 The selector includes matching directory entries even when the Arkade payment record is disabled. A directory match alone cannot verify a receiving address. The wallet checks the registered address digest and signs a short-lived change for that alias, its current revision and the selected methods. This requires the wallet that owns the registered Arkade address. The service keeps all three destinations so they can be reactivated.
 
 A rail-only signature uses the original v1 message. An explicit receiver update uses v2 and binds the destination or a null value for the native wallet. A BOLT 12 registration cannot be replaced through this form.
