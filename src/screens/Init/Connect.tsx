@@ -60,6 +60,7 @@ export default function InitConnect() {
   const handleExitComplete = () => {
     setInitInfo({
       ...initInfo,
+      aliasDraft: error ? undefined : initInfo.aliasDraft,
       password: undefined,
       privateKey: undefined,
       mnemonic: undefined,

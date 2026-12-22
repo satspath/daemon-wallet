@@ -5,6 +5,7 @@ import AliasPanel from '../../components/AliasPanel'
 import { getLocalPublicKeysStorageKey, saveLocalPublicKeys } from '../../lib/aliasClaim'
 import { prove } from '../../lib/aliasTransfer'
 import { saveWalletToStorage } from '../../lib/storage'
+import { FlowContext, type InitInfo } from '../../providers/flow'
 import { OperatorContext } from '../../providers/operator'
 import { WalletContext } from '../../providers/wallet'
 import {
@@ -14,7 +15,7 @@ import {
   pilotBitcoinAddress as PILOT_BTC,
 } from '../fixtures/satspath'
 import lightning from '../fixtures/sdk-signed-lightning.json'
-import { mockOperatorContextValue, mockWalletContextValue, mockSvcWallet } from '../screens/mocks'
+import { mockFlowContextValue, mockOperatorContextValue, mockWalletContextValue, mockSvcWallet } from '../screens/mocks'
 
 vi.mock('../../components/SheetModal', () => ({
   default: ({ isOpen, children, ariaLabel }: { isOpen: boolean; children?: React.ReactNode; ariaLabel?: string }) =>
@@ -60,7 +61,12 @@ const setLocation = (protocol: string, hostname: string) => {
   })
 }
 
-const renderPanel = (options?: { walletPubkey?: string; network?: string; operatorNetwork?: string }) => {
+const renderPanel = (options?: {
+  walletPubkey?: string
+  network?: string
+  operatorNetwork?: string
+  draft?: InitInfo['aliasDraft']
+}) => {
   const walletPubkey = options?.walletPubkey ?? IDENTITY_PUBKEY
   const network = options?.network ?? 'bitcoin'
   const operatorNetwork = options?.operatorNetwork ?? network
@@ -84,7 +90,13 @@ const renderPanel = (options?: { walletPubkey?: string; network?: string; operat
           wallet: { ...mockWalletContextValue.wallet, pubkey: walletPubkey, network: network as '' },
         }}
       >
-        <AliasPanel />
+        {options?.draft ? (
+          <FlowContext.Provider value={{ ...mockFlowContextValue, initInfo: { aliasDraft: options.draft } }}>
+            <AliasPanel />
+          </FlowContext.Provider>
+        ) : (
+          <AliasPanel />
+        )}
       </WalletContext.Provider>
     </OperatorContext.Provider>,
   )
@@ -315,6 +327,17 @@ describe('AliasPanel', () => {
     expect(screen.queryByTestId('alias-open-founders')).toBeNull()
   })
 
+  it('prefills a welcome draft without submitting a claim or storing a code', async () => {
+    setLocation('https:', 'daemon.satspath.com')
+    saveWalletToStorage({ pubkey: IDENTITY_PUBKEY, network: 'bitcoin', nextRollover: 0 })
+    const fetchMock = vi.fn<typeof fetch>()
+    vi.stubGlobal('fetch', fetchMock)
+    renderPanel({ draft: { name: 'paper', founder: true } })
+    expect(await screen.findByTestId('alias-claim-name-input')).toHaveValue('paper')
+    expect(screen.getByTestId('alias-claim-domain')).toHaveTextContent(/^satspath\.com$/)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
   it('offers founders only on the pilot and keeps their invitation out of the body and storage', async () => {
     setLocation('https:', 'daemon.satspath.com')
     saveWalletToStorage({ pubkey: IDENTITY_PUBKEY, network: 'bitcoin', nextRollover: 0 })
@@ -333,6 +356,8 @@ describe('AliasPanel', () => {
       )
     vi.stubGlobal('fetch', fetchMock)
     renderPanel()
+    expect(screen.queryByTestId('alias-open-founders')).toBeNull()
+    fireEvent.click(screen.getByTestId('alias-open-claim'))
     fireEvent.click(screen.getByRole('button', { name: 'SatsPath Founders Claim @satspath.com' }))
     expect(screen.getByRole('heading', { name: 'SatsPath Founders' })).toBeInTheDocument()
     expect(screen.getByTestId('alias-claim-domain')).toHaveTextContent(/^satspath\.com$/)

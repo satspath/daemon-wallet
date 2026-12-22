@@ -12,6 +12,7 @@ import {
   useState,
   type KeyboardEvent,
 } from 'react'
+import { FlowContext } from '../providers/flow'
 import FoundersButton from './FoundersButton'
 import { Check, Copy, KeyRound, ShieldAlert, X } from 'lucide-react'
 import NostrAliasCheck from './NostrAliasCheck'
@@ -95,6 +96,7 @@ export default function AliasPanel() {
   const { wallet, svcWallet, executorSettled, executorSettledCount } = useContext(WalletContext)
   const { operatorInfo } = useContext(OperatorContext)
 
+  const { initInfo, setInitInfo } = useContext(FlowContext)
   const [isOpen, setIsOpen] = useState(false)
   const [activeTab, setActiveTab] = useState<AliasTab>('claim')
   const [railsTarget, setRailsTarget] = useState<string>()
@@ -424,6 +426,15 @@ export default function AliasPanel() {
     setActiveTab(tab)
     setIsOpen(true)
   }
+
+  useEffect(() => {
+    const draft = initInfo.aliasDraft
+    if (!draft || !svcWallet || !isTesterAuthHost || !hasScope || network !== 'bitcoin' || hasNetworkMismatch) return
+    setClaimName(draft.name)
+    setFounder(draft.founder)
+    setIsOpen(true)
+    setInitInfo({ ...initInfo, aliasDraft: undefined })
+  }, [initInfo, setInitInfo, svcWallet, isTesterAuthHost, hasScope, network, hasNetworkMismatch])
 
   const handleRailsBusyChange = useCallback((busy: boolean) => {
     setRailsBusy(busy)
@@ -795,9 +806,6 @@ export default function AliasPanel() {
           ) : null}
 
           <div className='grid grid-cols-2 gap-2 lg:gap-2.5'>
-            {activePilot && network === 'bitcoin' && !hasNetworkMismatch ? (
-              <FoundersButton onClick={() => openSheet('claim', true)} />
-            ) : null}
             <button
               type='button'
               data-testid='alias-open-claim'
@@ -923,6 +931,15 @@ export default function AliasPanel() {
               data-testid='alias-claim-panel'
               className='flex flex-col gap-3'
             >
+              {activePilot &&
+              network === 'bitcoin' &&
+              !hasNetworkMismatch &&
+              !founder &&
+              !registeredAlias &&
+              claimStep === 'input' &&
+              !claiming ? (
+                <FoundersButton onClick={() => openSheet('claim', true)} />
+              ) : null}
               <div className='grid grid-cols-6 items-center gap-2 rounded-[10px] border border-border bg-background px-3 py-2'>
                 <span className='col-span-2 font-mono text-[10px] tracking-[0.12em] text-muted-foreground uppercase'>
                   {isPreviewHost ? t('alias.claimPreviewTargetLabel') : t('alias.claimDomainLabel')}

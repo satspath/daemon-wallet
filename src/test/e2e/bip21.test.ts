@@ -44,6 +44,7 @@ test.skip('should change from lnurl to bolt11 with amount', async ({ page, isMob
 
   // fill amount to receive if provided
   await page.getByText(tr.receive.addAmount).click()
+  if (isMobile) await page.locator('input[name="receive-amount-sheet"]').click()
   if (isMobile) {
     await handleKeyboardInput(page, sats)
   } else {

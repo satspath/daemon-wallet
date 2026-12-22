@@ -1013,6 +1013,7 @@ describe('Receive screen, token rails', () => {
       fireEvent.click(screen.getByTestId('header-back-btn'))
       fireEvent.click(await screen.findByRole('button', { name: 'Add amount' }))
       expect(screen.queryByText('Set an amount first')).not.toBeInTheDocument()
+      fireEvent.click(await screen.findByRole('spinbutton'))
       for (const key of '2000000') fireEvent.click(await screen.findByTestId(`keyboard-${key}`))
       fireEvent.click(screen.getByTestId('save-amount'))
 
@@ -1052,6 +1053,7 @@ describe('Receive screen, token rails', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Edit amount' }))
       fireEvent.click(await screen.findByTestId('clear-amount'))
       fireEvent.click(await screen.findByRole('button', { name: 'Add amount' }))
+      fireEvent.click(await screen.findByRole('spinbutton'))
       for (const key of '3000000') fireEvent.click(await screen.findByTestId(`keyboard-${key}`))
       fireEvent.click(screen.getByTestId('save-amount'))
 

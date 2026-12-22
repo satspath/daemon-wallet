@@ -6,6 +6,12 @@ A typed amount is the exact number of whole sats the recipient should receive. *
 
 When you compare routes with **Max**, the wallet deducts the quoted fee and checks the routes again for the resulting amount. Lightning providers may see your full spendable balance and receive multiple invoice requests. Review the recipient amount, fee and total before signing. A zero-fee route can use the full balance immediately. If the wallet cannot quote a Bitcoin exit for the full balance plus fees, Max checks the available exit amount after input and output fees. This only sets the amount for a fresh comparison. The final quote must still cover the exact recipient amount and add up to the spendable balance. If the fee consumes the balance or the total cannot match it within four comparisons, the wallet stops without preparing a payment.
 
+## Papel onboarding
+
+Create wallet opens password selection before generating a mnemonic. The explicit no-password option preserves the existing passwordless mode. Passkey creation on the welcome screen still uses its own flow.
+
+On the production Bitcoin wallet, when standalone passkey aliases are unavailable, **Create alias** and **Founders** carry only a local name and domain choice into wallet setup. No name is registered at this point. The wallet opens the existing claim sheet for review, where the Founders code is requested at confirmation. From an existing wallet, use **Claim alias → SatsPath Founders**. Existing wallet-backed aliases require restoring the linked wallet.
+
 ## Supported networks
 
 | Wallet network | On-chain Bitcoin | Lightning | Arkade |

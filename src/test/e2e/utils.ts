@@ -152,6 +152,7 @@ export async function mintAsset(page: Page, opts: MintAssetOptions): Promise<voi
 export async function createWallet(page: Page): Promise<void> {
   await page.goto('/')
   await page.getByText(tr.init.createWallet).click()
+  await page.getByRole('button', { name: tr.components.noPasswordYolo, exact: true }).click()
   await waitForWalletPage(page)
 }
 
@@ -180,7 +181,8 @@ export async function createWalletAndGetBIP21(page: Page, isMobile?: boolean, sa
   await page.getByText(tr.wallet.receive, { exact: true }).click()
 
   if (sats) {
-    await page.getByText(tr.receive.editAmount).click()
+    await page.getByText(tr.receive.addAmount).click()
+    if (isMobile) await page.locator('input[name="receive-amount-sheet"]').click()
     if (isMobile) {
       await handleKeyboardInput(page, sats)
     } else {
@@ -251,6 +253,7 @@ async function receive(page: Page, type: 'btc' | 'ark' | 'invoice', isMobile = f
   // fill amount to receive if provided
   if (sats && type === 'invoice') {
     await page.getByText(tr.receive.addAmount).click()
+    if (isMobile) await page.locator('input[name="receive-amount-sheet"]').click()
     if (isMobile) {
       await handleKeyboardInput(page, sats)
     } else {

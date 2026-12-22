@@ -27,6 +27,7 @@ interface InputAmountProps {
   onChange: (value: string) => void
   onEnter?: () => void
   onFocus?: () => void
+  onClick?: () => void
   onMax?: () => void
   onModeChange?: (mode: InputAmountMode) => void
   readOnly?: boolean
@@ -48,6 +49,7 @@ export default function InputAmount({
   onChange,
   onEnter,
   onFocus,
+  onClick,
   onMax,
   onModeChange,
   readOnly,
@@ -184,6 +186,7 @@ export default function InputAmount({
           name={name}
           type='number'
           onFocus={onFocus}
+          onClick={onClick}
           className='input [appearance:textfield] [&::-webkit-inner-spin-button]:m-0 [&::-webkit-inner-spin-button]:[-webkit-appearance:none] [&::-webkit-outer-spin-button]:m-0 [&::-webkit-outer-spin-button]:[-webkit-appearance:none]'
           inputMode='decimal'
           step={step}

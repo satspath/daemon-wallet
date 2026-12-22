@@ -173,8 +173,8 @@ export default function InitRestore() {
       </div>
       <Content noRefresh>
         <Padded>
-          <OnboardStaggerContainer>
-            <OnboardStaggerChild>
+          <OnboardStaggerContainer fill>
+            <OnboardStaggerChild fill>
               <FlexCol between>
                 <FlexCol>
                   <InputNsec

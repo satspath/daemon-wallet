@@ -174,9 +174,11 @@ export default function App() {
     if (import.meta.env.DEV && (import.meta.env.VITE_DEV_NSEC || import.meta.env.VITE_DEV_MNEMONIC) && !initialized)
       return
     if (!wallet.pubkey) {
+      // Preparing a wallet and drafting a wallet-backed alias require no stored keys.
+      if (screen === Pages.InitPassword || screen === Pages.AliasCreate || screen === Pages.AliasFounders) return
       if (!aliasServiceAvailable()) return navigate(Pages.Init)
       // Alias-only use: no wallet keys, just an alias controlled by a passkey.
-      if (screen === Pages.AliasCreate || screen === Pages.AliasFounders || screen === Pages.AliasHome) return
+      if (screen === Pages.AliasHome) return
       return navigate(readAliasSession() ? Pages.AliasHome : Pages.Init)
     }
     if (authState === 'locked') return navigate(Pages.Unlock)

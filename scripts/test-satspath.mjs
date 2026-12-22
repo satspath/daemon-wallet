@@ -1038,6 +1038,16 @@ async function run() {
         console.log(`PASS screenshot saved: ${screenshotPath}`)
       }
 
+      // Verify the real onboarding path without creating credentials.
+      await appPage.getByRole('button', { name: 'Create wallet', exact: true }).click()
+      const password = appPage.getByTestId('new-password').locator('input')
+      await password.waitFor()
+      await password.fill('unmatched')
+      await appPage.locator('.buttons-on-bottom button').first().filter({ hasText: /match/i }).waitFor()
+      assert.equal(await appPage.locator('.buttons-on-bottom button').first().isDisabled(), true)
+      await appPage.getByTestId('header-back-btn').click()
+      await appPage.getByRole('button', { name: 'Create wallet', exact: true }).waitFor()
+
       // Exercise a deferred screen without entering any credentials. A missing
       // chunk must let the user go back even when a full reload would fail.
       const restore = appPage.getByRole('button', { name: 'Restore wallet', exact: true })

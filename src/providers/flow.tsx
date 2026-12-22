@@ -6,6 +6,8 @@ import type { FiatAccountSend } from '../lib/accountAssets'
 import type { SatspathVerification } from '../lib/satspath'
 
 export interface InitInfo {
+  /** Local draft only. The wallet still requires explicit review before any claim. */
+  aliasDraft?: { name: string; founder: boolean }
   password?: string
   privateKey?: Uint8Array
   mnemonic?: string

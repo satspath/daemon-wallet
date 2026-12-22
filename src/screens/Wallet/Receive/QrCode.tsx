@@ -1253,7 +1253,9 @@ export default function ReceiveQRCode() {
                     setQrAmount(selected.amount)
                     setQrAlias(selected.alias)
                   }
-                : openAmountEntry
+                : hasAmount
+                  ? openAmountEntry
+                  : () => setShowAmountSheet(true)
             }
             secondary
           />
@@ -1400,8 +1402,8 @@ export default function ReceiveQRCode() {
             onModeChange={handleEntryModeChange}
             mode={entryMode}
             switchable
-            onEnter={handleAmountConfirm}
-            onFocus={() => setShowKeys(isMobileBrowser)}
+            onEnter={isMobileBrowser ? () => setShowKeys(true) : handleAmountConfirm}
+            onClick={isMobileBrowser ? () => setShowKeys(true) : undefined}
           />
           <Button label={t('receive.setAmount')} onClick={() => handleAmountConfirm()} disabled={!amountTextValue} />
           {hasAmount ? <Button label={t('receive.clearAmount')} onClick={handleAmountClear} secondary /> : null}

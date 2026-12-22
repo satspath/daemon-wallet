@@ -245,6 +245,8 @@ export const translations = {
     ownAlias: {
       createAlias: 'Create alias',
       haveAlias: 'I already have an alias',
+      walletRestore: 'Restore the wallet linked to your alias. An alias alone cannot unlock a wallet.',
+      walletClaim: 'Create your wallet first. You’ll review the claim and enter any required code inside the wallet.',
       tagline: 'Your alias, your keys. Add the payment routes you already use.',
       nameTitle: 'Choose your alias',
       nameLabel: 'Your alias',
@@ -1670,6 +1672,8 @@ export const translations = {
     ownAlias: {
       createAlias: 'Crear alias',
       haveAlias: 'Ya tengo un alias',
+      walletRestore: 'Restaura la wallet vinculada a tu alias. El alias por sí solo no permite acceder a la wallet.',
+      walletClaim: 'Primero crea tu wallet. Dentro podrás revisar el registro e ingresar el código si corresponde.',
       tagline: 'Tu alias, tus llaves. Agrega las rutas de pago que ya usas.',
       nameTitle: 'Elige tu alias',
       nameLabel: 'Tu nombre de alias',
@@ -3111,6 +3115,8 @@ export const translations = {
     ownAlias: {
       createAlias: 'Criar alias',
       haveAlias: 'Já tenho um alias',
+      walletRestore: 'Restaure a carteira vinculada ao seu alias. O alias sozinho não desbloqueia a carteira.',
+      walletClaim: 'Primeiro crie sua carteira. Nela você poderá revisar o registro e inserir o código se necessário.',
       tagline: 'Seu alias, suas chaves. Adicione as rotas de pagamento que você já usa.',
       nameTitle: 'Escolha seu alias',
       nameLabel: 'Seu nome de alias',
