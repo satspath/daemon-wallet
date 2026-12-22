@@ -1,6 +1,6 @@
 /*
   X-Frame-Options: DENY
-  Content-Security-Policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; worker-src 'self' blob:; script-src 'self' 'sha256-UwZTu/ZeMSdV0/eCtzgaH0Qrqh5ZAV87qcFD4vENXhY=' https://app.chatwoot.com https://static.cloudflareinsights.com; script-src-attr 'none'; frame-src 'self' https://app.chatwoot.com/ https://app.dfx.swiss/; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; font-src 'self'; manifest-src 'self'
+  Content-Security-Policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; worker-src 'self' blob:; script-src 'self' 'sha256-H/1bQGqqGY3mkuc3UkFy7YQNMCd8F+DSVsVaMR5AqQE=' https://app.chatwoot.com https://static.cloudflareinsights.com; script-src-attr 'none'; frame-src 'self' https://app.chatwoot.com/ https://app.dfx.swiss/; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; font-src 'self'; manifest-src 'self'
   Referrer-Policy: strict-origin-when-cross-origin
   X-Content-Type-Options: nosniff
 

@@ -138,7 +138,7 @@ export default function InputNsec({ value, cursor, error, helperText, onChange, 
       <p
         id={`${id}-feedback`}
         aria-live='polite'
-        className={`min-h-10 text-sm ${error ? 'text-red-700' : 'text-neutral-500'}`}
+        className={`min-h-10 text-sm ${error ? 'text-destructive' : 'text-neutral-500'}`}
       >
         {error || helperText}
       </p>

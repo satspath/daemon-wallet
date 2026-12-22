@@ -11,16 +11,15 @@ interface WarningProps {
 }
 
 export default function WarningBox({ green, red, small, text }: WarningProps) {
-  const backgroundColor = red ? 'var(--redbg)' : green ? 'var(--greenbg)' : 'var(--orangebg)'
-  const Icon = () => (red ? <ForbidIcon /> : <InfoIconDark />)
-  const color = red || green ? 'white' : 'var(--orange)'
+  const accent = red ? 'var(--danger)' : green ? 'var(--success)' : 'var(--warning)'
+  const Icon = red ? ForbidIcon : InfoIconDark
 
   const style: React.CSSProperties = {
-    color,
+    color: 'var(--fg)',
     width: '100%',
-    backgroundColor,
-    borderRadius: '0.5rem',
-    border: `1px solid ${color}`,
+    backgroundColor: `color-mix(in srgb, ${accent} 8%, var(--dw-plate-bg))`,
+    borderRadius: 'var(--sp-radius-card)',
+    border: `1px solid color-mix(in srgb, ${accent} 36%, transparent)`,
     padding: '0.75rem 1rem',
     margin: small ? '0 auto' : undefined,
     maxWidth: small ? '340px' : undefined,
@@ -29,7 +28,7 @@ export default function WarningBox({ green, red, small, text }: WarningProps) {
   return (
     <div style={style}>
       <FlexRow alignItems='flex-start' gap='1rem'>
-        <div style={{ color }}>
+        <div style={{ color: accent }}>
           <Icon />
         </div>
         <Text small wrap>

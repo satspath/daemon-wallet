@@ -1,4 +1,4 @@
-import { ReactElement, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { ReactElement, useContext, useEffect, useRef, useState } from 'react'
 import { generateMnemonic } from '@scure/bip39'
 import { wordlist } from '@scure/bip39/wordlists/english'
 import { PasskeyCancelled, PrfUnavailable, type ServiceWorkerWalletMode } from '@arkade-os/sdk'
@@ -27,7 +27,6 @@ import Toggle from '../../components/Toggle'
 import { translate, useTranslation } from '../../providers/language'
 import { ConfigContext } from '../../providers/config'
 import { Language, Themes } from '../../lib/types'
-import { activateDocumentSurface } from '../../lib/documentSurface'
 import { AliasControlFailure, aliasServiceAvailable, signInWithAliasPasskey } from '../../lib/aliasControl'
 import { controlErrorText } from '../Alias/messages'
 import '../Wallet/home-en-registro.css'
@@ -109,16 +108,6 @@ export default function Init() {
   const [passkeyStep, setPasskeyStep] = useState<'intro' | 'waiting' | PasskeyWallet | null>(null)
   const [hdRotation, setHdRotation] = useState(false)
   const passkeyAttempt = useRef(0)
-
-  const { effectiveTheme } = useContext(ConfigContext)
-  useLayoutEffect(
-    () =>
-      activateDocumentSurface({
-        className: 'dw-welcome-active',
-        themeColor: effectiveTheme === Themes.Dark ? '#12110f' : '#f6f1e6',
-      }),
-    [effectiveTheme],
-  )
 
   // A passkey result that lands after another setup started, or after Init unmounted, belongs to an abandoned
   // attempt; Connect's PRF branch drops any stored secret, so acting on it could delete that setup's words.

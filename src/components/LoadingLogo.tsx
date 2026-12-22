@@ -169,8 +169,8 @@ export default function LoadingLogo({ text, done, exitMode = 'none', onExitCompl
         >
           <span
             style={{
-              fontFamily: 'var(--font-family-sans)',
-              fontSize: '0.9375rem',
+              fontFamily: 'var(--dw-serif)',
+              fontSize: '1.25rem',
               fontWeight: 500,
               letterSpacing: '-0.01em',
               color: 'var(--fg)',

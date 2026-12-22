@@ -353,7 +353,7 @@ export default function AppAssetMint() {
               decimals={decimals}
             />
             <FlexRow gap='0.5rem' alignItems='flex-end'>
-              <div style={{ flex: 1 }}>
+              <div className='min-w-0 flex-1'>
                 <Input
                   label={t('mint.name')}
                   maxLength={40}
@@ -362,7 +362,7 @@ export default function AppAssetMint() {
                   onChange={(v: string) => setName(v.slice(0, 40))}
                 />
               </div>
-              <div style={{ width: '6rem' }}>
+              <div className='w-24 shrink-0'>
                 <Input
                   maxLength={8}
                   label={t('mint.ticker')}
@@ -374,7 +374,7 @@ export default function AppAssetMint() {
             </FlexRow>
 
             <FlexRow gap='0.5rem' alignItems='flex-end'>
-              <div style={{ flex: 1 }}>
+              <div className='min-w-0 flex-1'>
                 <InputAssetAmount
                   label={t('mint.amount')}
                   placeholder='1000'
@@ -382,7 +382,7 @@ export default function AppAssetMint() {
                   onChange={setAmountTextValue}
                 />
               </div>
-              <div style={{ width: '6rem' }}>
+              <div className='w-24 shrink-0'>
                 <InputAssetDecimals
                   placeholder='0'
                   label={t('mint.decimals')}
