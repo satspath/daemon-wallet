@@ -17,8 +17,9 @@
     <!--
       Theme bootstrap: MUST run as inline script before first paint to prevent
       a white flash on dark-mode page loads (React hasn't mounted yet).
-      All runtime theme changes are handled by applyTheme() in
-      src/providers/config.tsx. Keep these two locations in sync.
+      The production CSP pins this script byte for byte. Keep the dark
+      browser bar fallback here. Startup CSS paints Papel immediately and
+      applyTheme() in src/providers/config.tsx sets the final bar color.
     -->
     <script>
       try {
@@ -26,7 +27,7 @@
         var t = c.theme
         var dark = t === 'Dark' || (t !== 'Light' && window.matchMedia('(prefers-color-scheme: dark)').matches)
         if (dark) {
-          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#12110f')
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#050506')
           document.documentElement.classList.add('palette-dark')
         }
       } catch (e) {
