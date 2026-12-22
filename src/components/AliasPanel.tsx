@@ -222,6 +222,7 @@ export default function AliasPanel() {
     refresh,
   } = useReceiveAliases(current?.ark, operatorNetwork)
   const [linkOpen, setLinkOpen] = useState(false)
+  const canLink = isTesterAuthHost && svcWallet && current && network === 'bitcoin' && !hasNetworkMismatch
   const receiver = useLnurlRail({
     enabled: isTesterAuthHost && (linkOpen || (isOpen && activeTab === 'claim')) && optedIn && !!current,
     identity: svcWallet?.identity,
@@ -823,22 +824,23 @@ export default function AliasPanel() {
               <KeyRound size={13} strokeWidth={1.75} aria-hidden className='shrink-0' />
               <span className='min-w-0'>{t('alias.keysAction')}</span>
             </button>
-            {isTesterAuthHost && svcWallet && current && network === 'bitcoin' && !hasNetworkMismatch ? (
-              <LinkWallet
-                key={scopeKey + current.ark}
-                open={linkOpen}
-                toggle={setLinkOpen}
-                wallet={svcWallet}
-                ark={current.ark}
-                bitcoin={current.bitcoin}
-                aliases={aliases}
-                lnurl={stableLnurl}
-                valid={isActiveWalletScopeValid}
-              />
-            ) : null}
           </div>
         </div>
       </section>
+
+      {canLink ? (
+        <LinkWallet
+          key={scopeKey + current.ark}
+          open={linkOpen}
+          toggle={setLinkOpen}
+          wallet={svcWallet}
+          ark={current.ark}
+          bitcoin={current.bitcoin}
+          aliases={aliases}
+          lnurl={stableLnurl}
+          valid={isActiveWalletScopeValid}
+        />
+      ) : null}
 
       <SheetModal ariaLabel={t('alias.sheetTitle')} dismissible={!railsBusy} isOpen={isOpen} onClose={handleClose}>
         <div
@@ -1222,6 +1224,19 @@ export default function AliasPanel() {
               data-testid='alias-keys-panel'
               className='flex flex-col gap-3'
             >
+              {canLink ? (
+                <button
+                  type='button'
+                  className='min-h-11 rounded-full border border-border bg-background px-3 py-2 text-sm font-semibold disabled:opacity-50'
+                  disabled={railsBusy}
+                  onClick={() => {
+                    handleClose()
+                    setLinkOpen(true)
+                  }}
+                >
+                  {t('linkWallet.title')}
+                </button>
+              ) : null}
               <NostrAliasCheck aliases={aliases} />
               <div ref={railsSectionRef}>
                 <AliasRails

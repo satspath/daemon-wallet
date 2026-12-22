@@ -115,9 +115,6 @@ export default function LinkWallet({ wallet, ark, bitcoin, aliases, lnurl, open,
   }
   return (
     <>
-      <button type='button' className={button + ' col-span-2'} onClick={() => toggle(true)}>
-        {t('linkWallet.title')}
-      </button>
       <SheetModal
         ariaLabel={t('linkWallet.title')}
         isOpen={open}
