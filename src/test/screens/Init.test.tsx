@@ -123,7 +123,14 @@ describe('Init screen — passkey wallets', () => {
     Object.defineProperty(navigator, 'credentials', { value: {}, configurable: true })
   })
 
-  it('shows the Founders shortcut only when alias registration is available', () => {
+  it('opens password selection before generating wallet credentials', () => {
+    const { navigate, setInitInfo } = renderWithSpies()
+    fireEvent.click(screen.getByText(tr.init.createWallet))
+    expect(setInitInfo).toHaveBeenCalledWith({ walletMode: 'static' })
+    expect(navigate).toHaveBeenCalledWith(Pages.InitPassword)
+  })
+
+  it('hides Founders outside the pilot unless passkey registration is available', () => {
     const first = renderWithSpies()
     expect(screen.queryByTestId('alias-open-founders')).toBeNull()
     first.unmount()

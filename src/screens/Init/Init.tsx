@@ -1,6 +1,5 @@
 import { ReactElement, useContext, useEffect, useRef, useState } from 'react'
-import { generateMnemonic } from '@scure/bip39'
-import { wordlist } from '@scure/bip39/wordlists/english'
+import { isExactTesterAuthOrigin } from '../../lib/aliasClaim'
 import { PasskeyCancelled, PrfUnavailable, type ServiceWorkerWalletMode } from '@arkade-os/sdk'
 import Button from '../../components/Button'
 import FoundersButton from '../../components/FoundersButton'
@@ -13,7 +12,7 @@ import { FlowContext } from '../../providers/flow'
 import Text from '../../components/Text'
 import FlexCol from '../../components/FlexCol'
 import SheetModal from '../../components/SheetModal'
-import { defaultPassword, isMainnet } from '../../lib/constants'
+import { isMainnet } from '../../lib/constants'
 import { isBiometricsSupported } from '../../lib/biometrics'
 import { createPasskeyWallet, loginWithPasskey, PasskeyNotConfirmed, type PasskeyWallet } from '../../lib/passkey'
 import { consoleError } from '../../lib/logs'
@@ -103,6 +102,7 @@ export default function Init() {
   const { t } = useTranslation()
   const [error, setError] = useState(false)
   const [showPasskeyUI, setShowPasskeyUI] = useState(false)
+  const [aliasRestore, setAliasRestore] = useState(false)
   const [showCreateOptions, setShowCreateOptions] = useState(false)
   const [passkeyError, setPasskeyError] = useState('')
   const [passkeyStep, setPasskeyStep] = useState<'intro' | 'waiting' | PasskeyWallet | null>(null)
@@ -129,9 +129,8 @@ export default function Init() {
 
   const createWallet = (mode: ServiceWorkerWalletMode) => {
     abandonPasskeyAttempt()
-    const mnemonic = generateMnemonic(wordlist)
-    setInitInfo({ mnemonic, password: defaultPassword, restoring: false, walletMode: mode })
-    navigate(Pages.InitConnect)
+    setInitInfo({ walletMode: mode })
+    navigate(Pages.InitPassword)
   }
 
   const handleNewWallet = () => {
@@ -220,6 +219,7 @@ export default function Init() {
   const handleAliasSignIn = async () => {
     setPasskeyError('')
     abandonPasskeyAttempt()
+    if (!aliasServiceAvailable()) return setAliasRestore(true)
     try {
       await signInWithAliasPasskey()
       navigate(Pages.AliasHome)
@@ -229,7 +229,7 @@ export default function Init() {
     }
   }
 
-  const showAliases = aliasServiceAvailable()
+  const showAliases = aliasServiceAvailable() || (isExactTesterAuthOrigin() && operatorInfo.network === 'bitcoin')
   const supportsPasskeys = isBiometricsSupported()
   const passkeyMode = supportsPasskeys && showPasskeyUI
 
@@ -353,6 +353,16 @@ export default function Init() {
             <Button onClick={() => declinePasskeyFallback(fallbackWallet)} label={t('common.cancel')} secondary />
           </FlexCol>
         ) : null}
+      </SheetModal>
+      <SheetModal isOpen={aliasRestore} onClose={() => setAliasRestore(false)}>
+        <FlexCol gap='1rem'>
+          <Text wrap>{t('ownAlias.haveAlias')}</Text>
+          <Text thin wrap>
+            {t('ownAlias.walletRestore')}
+          </Text>
+          <Button onClick={handleOldWallet} label={t('init.restoreWallet')} />
+          <Button onClick={() => setAliasRestore(false)} label={t('common.cancel')} secondary />
+        </FlexCol>
       </SheetModal>
       <SheetModal isOpen={showCreateOptions} onClose={() => setShowCreateOptions(false)}>
         <FlexCol gap='1rem'>

@@ -6,7 +6,7 @@ The VPS serves the UI through the existing private Caddy origin. Cloudflare stil
 
 ## Automatic Worker release
 
-Keep the repository variable `WALLET_ALIAS_V2` unset during provisioning. The production build then keeps the wallet-only welcome screen and the regular VPS deployment. Local development on localhost still uses the Vite mock.
+Keep the repository variable `WALLET_ALIAS_V2` unset during provisioning. The regular VPS deployment then uses wallet-backed registration on daemon.satspath.com. Welcome lets users draft a name and select its domain. Creating the wallet opens the claim sheet for review. Existing users restore their wallet. Passkey-only alias registration remains gated by the Worker rollout. Local development on localhost still uses the Vite mock.
 
 1. Prepare a **private** SatsPath repository with the complete deployable Worker in its root or `edge/`. Pin a reviewed commit that includes the existing routes, migrations, bundled assets, test dependencies and earlier patches through `wallet-assets.patch`. Leave `v2-worker.patch` unapplied. CI applies it to a fresh copy each time. Check the Wrangler target, account and bindings in staging. The source must run `node --test ./*.test.mjs` without additional installation.
 2. In GitHub **Settings → Environments → wallet-production**, restrict deployments to `master`. Set variables `WALLET_WORKER_SOURCE` (the private repo and full SHA, e.g. `satspath/REPO@40_HEX_DIGITS`) and `CLOUDFLARE_ACCOUNT_ID`. Add secrets `WALLET_WORKER_READ_TOKEN` (Contents read on that one private repository) and `CLOUDFLARE_API_TOKEN` (Workers Scripts edit for the target account, plus any permissions the private configuration needs for managed routes). A read-only Cloudflare audit token cannot deploy.
