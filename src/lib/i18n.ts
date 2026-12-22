@@ -95,6 +95,8 @@ export const translations = {
       enableLightning: 'Activate Lightning with Arkade',
       noLightning: 'An alias requires Arkade, Bitcoin and Lightning. Enable Lightning to continue.',
       checkingLightning: 'Checking Lightning address…',
+      keyChecks:
+        'Local QR checks. Identity and Arkade operator must match. Hosted Lightning has no fixed receiver key. A saved receiver key blocks this QR while Lightning is active.',
       copyAlias: 'Copy alias',
       lightningAlias: 'SatsPath alias',
       lightningUnverified: 'Could not verify this alias for Lightning. Check the receiver in Advanced.',
@@ -1513,6 +1515,8 @@ export const translations = {
       enableLightning: 'Activar Lightning con Arkade',
       noLightning: 'El alias requiere Arkade, Bitcoin y Lightning. Activá Lightning para continuar.',
       checkingLightning: 'Verificando la dirección Lightning…',
+      keyChecks:
+        'Comprobaciones locales del QR. Deben coincidir identidad y operador Arkade. Lightning alojado no publica una clave fija. Guardar una clave de receptor bloquea este QR mientras Lightning esté activo.',
       copyAlias: 'Copiar alias',
       lightningAlias: 'Alias de SatsPath',
       lightningUnverified: 'No se pudo verificar este alias para Lightning. Revisá el receptor en Avanzado.',
@@ -2950,6 +2954,8 @@ export const translations = {
       enableLightning: 'Ativar Lightning com Arkade',
       noLightning: 'O apelido requer Arkade, Bitcoin e Lightning. Ative Lightning para continuar.',
       checkingLightning: 'Verificando o endereço Lightning…',
+      keyChecks:
+        'Verificações locais do QR. Identidade e operador Arkade devem coincidir. Lightning hospedado não publica chave fixa. Salvar uma chave do receptor bloqueia este QR enquanto Lightning estiver ativo.',
       copyAlias: 'Copiar apelido',
       lightningAlias: 'Apelido SatsPath',
       lightningUnverified: 'Não foi possível verificar o apelido para Lightning. Confira o receptor em Avançado.',

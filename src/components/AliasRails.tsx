@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useId, useMemo, useRef, useState } from 'react'
 import type { ServiceWorkerWallet } from '@arkade-os/sdk'
 import { RefreshCw } from 'lucide-react'
 import { Switch } from '@/components/ui/switch'
@@ -39,6 +39,7 @@ const AUTO_REFRESH_MS = 10_000
 
 type Props = {
   candidates: readonly string[]
+  onSelection?: (alias?: string) => void
   initialAlias?: string
   wallet: ServiceWorkerWallet | undefined
   arkAddress: string | undefined
@@ -657,6 +658,7 @@ function AliasRailsEditor({
 
 export default function AliasRails({
   candidates,
+  onSelection,
   initialAlias,
   wallet,
   arkAddress,
@@ -787,10 +789,12 @@ export default function AliasRails({
   const effectiveAliases =
     eligible && aliases.length > 0 ? aliases : eligible && remembered.scopeId === scopeId ? remembered.aliases : []
 
-  if (!eligible || effectiveAliases.length === 0) return null
-
   const preferredSelected = remembered.scopeId === scopeId ? remembered.selected : ''
   const activeAlias = effectiveAliases.includes(preferredSelected) ? preferredSelected : effectiveAliases[0]
+  useLayoutEffect(() => {
+    onSelection?.(activeAlias)
+  }, [activeAlias, onSelection])
+  if (!eligible || !activeAlias) return null
   const awaitingMap = awaitingState.scopeId === scopeId ? awaitingState.map : {}
   const confirmedMap = confirmedState.scopeId === scopeId ? confirmedState.map : {}
 

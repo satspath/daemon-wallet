@@ -31,7 +31,7 @@ it('binds even an external Lightning-only alias to its owner and hides stale, mi
   const pubkey = hex.encode(await wallet.identity.compressedPublicKey())
   const verify = vi
     .spyOn(profiles, 'verifyAliasQrProfile')
-    .mockResolvedValue({ author: 'a'.repeat(64), expiresAt: Date.now() / 1000 + 120 })
+    .mockResolvedValue({ identity: pubkey, author: 'a'.repeat(64), expiresAt: Date.now() / 1000 + 120 })
   const { result, rerender } = renderHook(
     (addr: string) => useAliasQr(alias, addr, 'bitcoin', wallet, pubkey, 'boarding-a'),
     {
@@ -46,6 +46,12 @@ it('binds even an external Lightning-only alias to its owner and hides stale, mi
   await waitFor(() => expect(result.current).toBeDefined())
   expect(result.current?.state).toBeUndefined()
   expect(verify).toHaveBeenCalledTimes(1)
+  fetch.mockResolvedValueOnce({ ok: true, state }).mockResolvedValueOnce({ ok: true, state: { ...state, revision: 3 } })
+  rerender('wallet-a')
+  await waitFor(() => expect(result.current).toBeDefined())
+  expect(result.current?.state).toBeUndefined()
+  rerender('wallet-b')
+  await waitFor(() => expect(result.current).toBeDefined())
   fetch.mockResolvedValue({ ok: true, state: { ...state, pending: true } })
   rerender('wallet-a')
   await waitFor(() => expect(result.current).toBeDefined())
@@ -69,6 +75,7 @@ it('invalidates an already verified QR immediately on wallet key or boarding add
   }
   vi.spyOn(api, 'fetchAliasRails').mockResolvedValue({ ok: true, state })
   vi.spyOn(profiles, 'verifyAliasQrProfile').mockResolvedValue({
+    identity: pubkey,
     author: 'b'.repeat(64),
     expiresAt: Date.now() / 1000 + 300,
   })

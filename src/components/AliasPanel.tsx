@@ -2,7 +2,16 @@ import { externalAddress, lightningDraft, type LightningDraft } from '../lib/ext
 import LightningChoice from './LightningChoice'
 import { mainnetOffer } from '../lib/bolt12'
 import LinkWallet from './LinkWallet'
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react'
 import FoundersButton from './FoundersButton'
 import { Check, Copy, KeyRound, ShieldAlert, X } from 'lucide-react'
 import NostrAliasCheck from './NostrAliasCheck'
@@ -129,7 +138,9 @@ export default function AliasPanel() {
   const hasNetworkMismatch = Boolean(walletNetwork && operatorNetwork && walletNetwork !== operatorNetwork)
   const network = walletNetwork || operatorNetwork
   const hasScope = Boolean(walletId && network && !hasNetworkMismatch)
-  const scope = useMemo(() => ({ walletId, network }), [walletId, network])
+  const [selectedName, setSelectedName] = useState<string>()
+  const alias = activeTab === 'keys' ? selectedName : undefined
+  const scope = useMemo(() => ({ walletId, network, alias }), [walletId, network, alias])
   const scopeKey = `${walletId}:${network}:${hasNetworkMismatch ? 'mismatch' : 'ok'}`
   const currentStorageKey = useMemo(() => (hasScope ? getLocalPublicKeysStorageKey(scope) : null), [hasScope, scope])
 
@@ -319,7 +330,7 @@ export default function AliasPanel() {
   }, [scopeKey, svcWallet])
 
   // Reload scoped keys and reset transient state whenever the sheet opens or scope changes.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!isOpen) return
     setKeyErrors({})
     setKeysStorageError(false)
@@ -405,6 +416,7 @@ export default function AliasPanel() {
   }, [])
 
   const openSheet = (tab: AliasTab, useFounder = false, alias?: string) => {
+    setSelectedName(alias)
     setRailsTarget(alias)
     resetClaimFlow()
     setClaimName('')
@@ -1198,6 +1210,7 @@ export default function AliasPanel() {
                 <AliasRails
                   candidates={managementCandidates}
                   initialAlias={railsTarget}
+                  onSelection={setSelectedName}
                   wallet={svcWallet}
                   arkAddress={current?.ark}
                   network={network}
@@ -1210,6 +1223,11 @@ export default function AliasPanel() {
                 />
               </div>
               <div className='flex flex-col gap-1 rounded-[10px] border border-border bg-background px-3 py-2'>
+                {alias ? (
+                  <p className='text-sm font-medium break-all'>
+                    {alias} · {t('alias.keyChecks')}
+                  </p>
+                ) : null}
                 <p className='text-xs leading-snug text-muted-foreground'>{t('alias.keysPrivacyNotice')}</p>
                 <p className='text-xs font-medium leading-snug text-[var(--brand-red-text)]'>
                   {t('alias.keysNeverPrivate')}
@@ -1224,7 +1242,9 @@ export default function AliasPanel() {
                   {t('alias.keysScopeLabel')}
                 </span>
                 <span className='col-span-4 text-right font-mono text-xs break-all text-foreground'>
-                  {walletId && network ? `${network} · ${shortPublicScopeId(walletId)}` : '—'}
+                  {walletId && network
+                    ? `${alias ? alias + ' · ' : ''}${network} · ${shortPublicScopeId(walletId)}`
+                    : '—'}
                 </span>
               </div>
 

@@ -570,3 +570,16 @@ it('rejects founders credentials outside the HTTPS pilot or when mixed with test
   ).toBe(false)
   expect(fetchImpl).not.toHaveBeenCalled()
 })
+
+it('isolates alias pins across domains and from the wallet defaults', () => {
+  const wallet = { walletId: IDENTITY_PUBKEY, network: 'bitcoin' }
+  const one = { ...wallet, alias: 'bob@satspath.com' }
+  const two = { ...wallet, alias: 'bob@daemon.satspath.com' }
+  expect(saveLocalPublicKeys(one, { identityPubkey: IDENTITY_PUBKEY }).ok).toBe(true)
+  expect(readLocalPublicKeys(two)).toEqual({ ok: true, keys: {} })
+  expect(readLocalPublicKeys(wallet)).toEqual({ ok: true, keys: {} })
+  expect(saveLocalPublicKeys(two, { identityPubkey: RECEIVER_PUBKEY }).ok).toBe(true)
+  expect(readLocalPublicKeys(one)).toMatchObject({ keys: { identityPubkey: IDENTITY_PUBKEY } })
+  clearLocalPublicKeys(one)
+  clearLocalPublicKeys(two)
+})

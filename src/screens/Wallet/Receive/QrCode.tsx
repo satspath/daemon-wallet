@@ -60,6 +60,7 @@ import {
   type LnurlTokenRail,
 } from '../../../lib/receive/lnurlTokenRails'
 import {
+  aliasRequests,
   receiveMethods,
   receiveTarget,
   type ReceiveInputs,
@@ -196,6 +197,7 @@ export default function ReceiveQRCode() {
   const [lnQr, setLnQr] = useState<string>()
   const [qrAmount, setQrAmount] = useState('')
   const aliasSats = qrAmount === '' ? undefined : qrSats(qrAmount)
+  const [aliasFormat, setAliasFormat] = useState<string>('SatsPath')
   const [qrAlias, setQrAlias] = useState<string>()
   const [formatsOpen, setFormatsOpen] = useState(false)
   const [assetsOpen, setAssetsOpen] = useState(false)
@@ -413,6 +415,17 @@ export default function ReceiveQRCode() {
         .filter(Boolean)
         .join(' · ')
     : ''
+  useEffect(() => {
+    setAliasFormat('SatsPath')
+  }, [qrAlias, qrAmount])
+  const requests: Record<string, string | undefined> =
+    qrReady && published && ownAddresses && aliasSats !== null
+      ? {
+          SatsPath: satspathQrPrefix + published.alias + (aliasSats ? '?sats=' + aliasSats : ''),
+          ...aliasRequests(published, ownAddresses.offchainAddr, ownAddresses.boardingAddr, aliasSats),
+        }
+      : {}
+  const preview = requests[aliasFormat]
   const applyAlias = () => {
     if (!qrReady || !qrAlias || aliasSats === null || !ownAddresses) return
     setPrimary({ alias: qrAlias, wallet: svcWallet, address: ownAddresses.offchainAddr, amount: qrAmount })
@@ -1090,7 +1103,7 @@ export default function ReceiveQRCode() {
                           type='button'
                           className='min-h-11 min-w-0 flex-1 text-left wrap-anywhere'
                           data-testid='receive-lightning-address'
-                          onClick={() => handleCopy(copyValue)}
+                          onClick={() => handleCopy(selected?.alias ?? copyValue)}
                           disabled={copyDisabled}
                         >
                           <span className='block text-xs text-muted-foreground'>{copyLabel}</span>
@@ -1107,7 +1120,13 @@ export default function ReceiveQRCode() {
                         </div>
                       )}
                       <CopyButton
-                        label={aliasQr ? t('alias.copyReceiveAlias') : t('receive.copyAria', { title: copyLabel })}
+                        label={
+                          selected
+                            ? t('ownAlias.copyRequest')
+                            : aliasQr
+                              ? t('alias.copyReceiveAlias')
+                              : t('receive.copyAria', { title: copyLabel })
+                        }
                         testId={`${target.kind}-address-copy`}
                         done={copied === copyValue}
                         onClick={() => handleCopy(copyValue)}
@@ -1293,8 +1312,10 @@ export default function ReceiveQRCode() {
               <details className='text-left text-xs'>
                 <summary className='cursor-pointer py-2 text-center font-medium'>{t('satspath.qrKeys')}</summary>
                 <dl className='grid gap-1 rounded-xl border border-[var(--sp-rule-strong)] p-3'>
-                  <dt className='sp-eyebrow'>{t('satspath.aliasLabel')}</dt>
+                  <dt className='sp-eyebrow'>Nostr · {published?.alias}</dt>
                   <dd className='font-mono break-all select-all'>{qrCheck.author}</dd>
+                  <dt className='sp-eyebrow mt-2'>{t('alias.keysIdentityLabel')}</dt>
+                  <dd className='font-mono break-all select-all'>{qrCheck.identity}</dd>
                   <dt className='sp-eyebrow mt-2'>{t('satspath.qrWalletKey')}</dt>
                   <dd className='font-mono break-all select-all'>{wallet.pubkey}</dd>
                 </dl>
@@ -1313,18 +1334,37 @@ export default function ReceiveQRCode() {
                 onChange={(e) => setQrAmount(e.target.value)}
               />
             </label>
-            {aliasSats === null ? (
-              <p role='alert'>{t('satspath.qrInvalid')}</p>
-            ) : qrReady ? (
-              <div className='mx-auto w-full max-w-60 overflow-hidden rounded-2xl' data-testid='satspath-qr-image'>
-                <QrCode
-                  plain
-                  key={qrAlias}
-                  value={satspathQrPrefix + qrAlias + (aliasSats ? '?sats=' + aliasSats : '')}
-                />
+            {qrReady && aliasSats !== null ? (
+              <div className='flex flex-wrap justify-center gap-2'>
+                {Object.entries(requests).map(
+                  ([name, value]) =>
+                    value && (
+                      <button
+                        key={name}
+                        type='button'
+                        aria-pressed={aliasFormat === name}
+                        className='min-h-11 rounded-xl border px-3 aria-pressed:font-bold aria-pressed:underline'
+                        onClick={() => setAliasFormat(name)}
+                      >
+                        {name}
+                      </button>
+                    ),
+                )}
               </div>
             ) : null}
-            <p className='text-sm text-muted-foreground'>{t('satspath.qrHint')}</p>
+            {aliasSats === null ? (
+              <p role='alert'>{t('satspath.qrInvalid')}</p>
+            ) : preview ? (
+              <div className='mx-auto w-full max-w-60 overflow-hidden rounded-2xl' data-testid='satspath-qr-image'>
+                <QrCode plain key={preview} value={preview} />
+              </div>
+            ) : null}
+            {preview ? (
+              <button type='button' className='min-h-11 break-all text-xs' onClick={() => handleCopy(preview)}>
+                {copied === preview ? t('common.copied') : t('ownAlias.copyRequest')} · {preview}
+              </button>
+            ) : null}
+            {aliasFormat === 'SatsPath' && <p className='text-sm text-muted-foreground'>{t('satspath.qrHint')}</p>}
             <div className='flex items-center gap-2'>
               <button
                 type='button'
@@ -1333,7 +1373,7 @@ export default function ReceiveQRCode() {
               >
                 {t('common.close')}
               </button>
-              {qrReady && aliasSats !== null ? (
+              {preview && aliasFormat === 'SatsPath' ? (
                 <div className='flex-[2]'>
                   <Button label={t('satspath.qrUse')} onClick={applyAlias} />
                 </div>

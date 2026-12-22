@@ -145,6 +145,9 @@ describe('AliasPanel', () => {
     await waitFor(() => expect(screen.getByTestId('alias-rails-select')).toHaveValue(inactive))
     await waitFor(() => expect(screen.getByTestId('alias-rail-ark')).toHaveAttribute('aria-checked', 'false'))
     expect(screen.getByTestId('alias-rail-lightning')).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByTestId('alias-keys-scope')).toHaveTextContent(inactive)
+    fireEvent.change(screen.getByTestId('alias-rails-select'), { target: { value: active } })
+    expect(screen.getByTestId('alias-keys-scope')).toHaveTextContent(active)
     expect(request.mock.calls.every(([, init]) => !init?.method || init.method === 'GET')).toBe(true)
   })
 
