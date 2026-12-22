@@ -1081,11 +1081,15 @@ async function run() {
       assert.deepEqual(appCspViolations, [])
       console.log('PASS installed iPhone profile: stored wallet reaches unlock')
 
-      // A missing entry bundle must not strand the user on a blank page.
+      // The CSP-approved bootstrap and startup CSS must work even without React.
+      await appPage.emulateMedia({ colorScheme: 'dark' })
       await appPage.route('**/assets/index-*.js', (route) => route.abort('failed'))
       await appPage.reload({ waitUntil: 'domcontentloaded' })
+      const startupPaper = await appPage.locator('.startup').evaluate((el) => getComputedStyle(el).backgroundColor)
+      assert.equal(startupPaper, 'rgb(18, 17, 15)')
       await appPage.locator('.startup a').waitFor({ state: 'visible', timeout: 12_000 })
-      console.log('PASS failed bundle: startup retry visible')
+      assert.deepEqual(appCspViolations, [])
+      console.log('PASS failed bundle: dark Papel startup and retry visible under CSP')
       await appContext.close()
       console.log('PASS built app: offline and onboarding marks centered in light/dark on phone and desktop')
     } else {

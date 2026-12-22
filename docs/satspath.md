@@ -36,7 +36,9 @@ The SDK receives no spending credentials. Standard handoffs use `createWalletAda
 
 Use the sun or moon menu beside the language selector on the welcome screen, or open **Settings → Theme** in the wallet. Both controls share one preference. **Auto** follows system changes. **Light** and **Dark** persist across reloads. The two landscape engravings ship with the app and use the same layout.
 
-Papel colors and type live in `src/tokens.css`. The root palette applies to wallet screens, sheets and confirmation overlays, including elements mounted outside the page. Shared controls use `src/satspath.css` and the Tailwind aliases in `src/app.css`. Keep the QR itself on white in both modes. If changing the first-paint colors in `index.html`, update the matching colors in the config provider and web manifest, then run `pnpm csp:fix` and `pnpm csp:check`.
+Papel colors and type live in `src/tokens.css`. The root palette applies to wallet screens, sheets and confirmation overlays, including elements mounted outside the page. Shared controls use `src/satspath.css` and the Tailwind aliases in `src/app.css`. Keep the QR itself on white in both modes.
+
+Change first-paint colors in the startup CSS in `index.html`, the config provider and the web manifest. The inline script uses a temporary dark browser bar color until the config provider loads. Production pins that script by hash. Any edit inside the script requires a coordinated [CSP review and server update](../server/deploy/README.md) before deployment, even if `pnpm csp:check` passes locally.
 
 ## Claim and receive on the mainnet pilot
 
