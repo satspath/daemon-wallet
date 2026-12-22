@@ -212,6 +212,19 @@ describe('AliasPanel', () => {
     expect(screen.queryByTestId('sheet-modal')).not.toBeInTheDocument()
   })
 
+  it('keeps linking off home and opens it from Public keys on the hosted wallet', async () => {
+    setLocation('https:', 'daemon.satspath.com')
+    saveWalletToStorage({ pubkey: IDENTITY_PUBKEY, network: 'bitcoin', nextRollover: 0 })
+    renderPanel()
+    fireEvent.click(screen.getByTestId('alias-open-keys'))
+    const link = await screen.findByRole('button', { name: 'Link another wallet' })
+    expect(screen.getByTestId('alias-keys-panel')).toContainElement(link)
+    expect(screen.getByTestId('alias-panel')).not.toContainElement(link)
+    fireEvent.click(link)
+    expect(screen.queryByTestId('alias-keys-panel')).toBeNull()
+    expect(await screen.findByRole('heading', { name: 'Link another wallet' })).toBeVisible()
+  })
+
   it('supports opening either tab and keyboard switching between tabs', () => {
     renderPanel()
 

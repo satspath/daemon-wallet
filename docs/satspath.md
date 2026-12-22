@@ -10,7 +10,7 @@ When you compare routes with **Max**, the wallet deducts the quoted fee and chec
 
 Create wallet opens password selection before generating a mnemonic. The explicit no-password option preserves the existing passwordless mode. Passkey creation on the welcome screen still uses its own flow.
 
-On the production Bitcoin wallet, when standalone passkey aliases are unavailable, **Create alias** and **Founders** carry only a local name and domain choice into wallet setup. No name is registered at this point. The wallet opens the existing claim sheet for review, where the Founders code is requested at confirmation. From an existing wallet, use **Claim alias → SatsPath Founders**. Existing wallet-backed aliases require restoring the linked wallet.
+On the production Bitcoin wallet, when standalone passkey aliases are unavailable, **Create alias** and **Founders** carry only a local name and domain choice into wallet setup. No name is registered at this point. The wallet opens the existing claim sheet for review, where the Founders code is requested at confirmation. From an existing wallet, use **Claim alias → SatsPath Founders**. Use **Public keys → Link another wallet** to transfer an alias. Existing wallet-backed aliases require restoring the linked wallet.
 
 ## Supported networks
 
