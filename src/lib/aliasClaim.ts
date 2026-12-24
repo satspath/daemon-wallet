@@ -77,6 +77,7 @@ export interface LocalPublicKeysInput {
 }
 
 export interface LocalPublicKeysScope {
+  readonly alias?: string
   readonly walletId: string | undefined
   readonly network: string | undefined
 }
@@ -433,7 +434,9 @@ const normalizeScope = (scope: LocalPublicKeysScope): { walletId: string; networ
 export const getLocalPublicKeysStorageKey = (scope: LocalPublicKeysScope): string | null => {
   const normalized = normalizeScope(scope)
   if (!normalized) return null
-  return `${LOCAL_PUBLIC_KEYS_PREFIX}${encodeURIComponent(normalized.walletId)}:${encodeURIComponent(normalized.network)}`
+  if (scope.alias !== undefined && !hostedAliasDomain(scope.alias)) return null
+  const suffix = scope.alias ? ':' + encodeURIComponent(scope.alias) : ''
+  return `${LOCAL_PUBLIC_KEYS_PREFIX}${encodeURIComponent(normalized.walletId)}:${encodeURIComponent(normalized.network)}${suffix}`
 }
 
 const getStorage = (storage?: Storage): Storage | null => {
@@ -460,7 +463,12 @@ export const readLocalPublicKeys = (scope: LocalPublicKeysScope, storage?: Stora
     if (raw === null) return { ok: true, keys: {} }
     const parsed: unknown = JSON.parse(raw)
     if (!isPlainObject(parsed)) return { ok: false, code: 'storage_failed' }
-    if (parsed.version !== 1 || parsed.walletId !== normalized.walletId || parsed.network !== normalized.network) {
+    if (
+      parsed.alias !== scope.alias ||
+      parsed.version !== 1 ||
+      parsed.walletId !== normalized.walletId ||
+      parsed.network !== normalized.network
+    ) {
       return { ok: false, code: 'storage_failed' }
     }
 
@@ -474,6 +482,13 @@ export const readLocalPublicKeys = (scope: LocalPublicKeysScope, storage?: Stora
     const identity = validateCompressedPubkey(parsed.identityPubkey)
     const lightning = validateCompressedPubkey(parsed.lightningReceiverPubkey)
     const operator = validateCompressedPubkey(parsed.arkadeOperatorPubkey)
+    if (
+      scope.alias &&
+      ((parsed.identityPubkey !== undefined && !identity.ok) ||
+        (parsed.lightningReceiverPubkey !== undefined && !lightning.ok) ||
+        (parsed.arkadeOperatorPubkey !== undefined && !operator.ok))
+    )
+      return { ok: false, code: 'storage_failed' }
     const updatedAt =
       typeof parsed.updatedAt === 'number' && Number.isSafeInteger(parsed.updatedAt) && parsed.updatedAt > 0
         ? parsed.updatedAt
@@ -541,6 +556,7 @@ export const saveLocalPublicKeys = (
   const updatedAt = Date.now()
   const record = {
     version: 1,
+    alias: scope.alias,
     walletId: normalized.walletId,
     network: normalized.network,
     ...validated,

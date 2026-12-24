@@ -2,8 +2,19 @@ import { externalAddress, lightningDraft, type LightningDraft } from '../lib/ext
 import LightningChoice from './LightningChoice'
 import { mainnetOffer } from '../lib/bolt12'
 import LinkWallet from './LinkWallet'
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import { Crown, AtSign, Check, Copy, KeyRound, ShieldAlert, X } from 'lucide-react'
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react'
+import { FlowContext } from '../providers/flow'
+import FoundersButton from './FoundersButton'
+import { Check, Copy, KeyRound, ShieldAlert, X } from 'lucide-react'
 import NostrAliasCheck from './NostrAliasCheck'
 import AliasRails from './AliasRails'
 import { isEligibleRailsContext, isValidBlinkAddress } from '../lib/aliasRails'
@@ -85,13 +96,15 @@ export default function AliasPanel() {
   const { wallet, svcWallet, executorSettled, executorSettledCount } = useContext(WalletContext)
   const { operatorInfo } = useContext(OperatorContext)
 
+  const { initInfo, setInitInfo } = useContext(FlowContext)
   const [isOpen, setIsOpen] = useState(false)
   const [activeTab, setActiveTab] = useState<AliasTab>('claim')
+  const [railsTarget, setRailsTarget] = useState<string>()
   const [railsBusy, setRailsBusy] = useState(false)
   const [railsGuardNotice, setRailsGuardNotice] = useState(false)
   const [showBlinkGuide, setShowBlinkGuide] = useState(false)
 
-  // Claim drafts stay local. The dashboard only shows independently verified names.
+  // Claim drafts stay local. Only independently verified names can be used for receiving.
   const [founder, setFounder] = useState(false)
   const [claimName, setClaimName] = useState('')
   const [claimStep, setClaimStep] = useState<ClaimStep>('input')
@@ -127,7 +140,9 @@ export default function AliasPanel() {
   const hasNetworkMismatch = Boolean(walletNetwork && operatorNetwork && walletNetwork !== operatorNetwork)
   const network = walletNetwork || operatorNetwork
   const hasScope = Boolean(walletId && network && !hasNetworkMismatch)
-  const scope = useMemo(() => ({ walletId, network }), [walletId, network])
+  const [selectedName, setSelectedName] = useState<string>()
+  const alias = activeTab === 'keys' ? selectedName : undefined
+  const scope = useMemo(() => ({ walletId, network, alias }), [walletId, network, alias])
   const scopeKey = `${walletId}:${network}:${hasNetworkMismatch ? 'mismatch' : 'ok'}`
   const currentStorageKey = useMemo(() => (hasScope ? getLocalPublicKeysStorageKey(scope) : null), [hasScope, scope])
 
@@ -199,6 +214,7 @@ export default function AliasPanel() {
   const {
     aliases,
     managementCandidates = [],
+    arkDisabledAliases = [],
     pending,
     pendingNames,
     issue,
@@ -206,6 +222,7 @@ export default function AliasPanel() {
     refresh,
   } = useReceiveAliases(current?.ark, operatorNetwork)
   const [linkOpen, setLinkOpen] = useState(false)
+  const canLink = isTesterAuthHost && svcWallet && current && network === 'bitcoin' && !hasNetworkMismatch
   const receiver = useLnurlRail({
     enabled: isTesterAuthHost && (linkOpen || (isOpen && activeTab === 'claim')) && optedIn && !!current,
     identity: svcWallet?.identity,
@@ -316,7 +333,7 @@ export default function AliasPanel() {
   }, [scopeKey, svcWallet])
 
   // Reload scoped keys and reset transient state whenever the sheet opens or scope changes.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!isOpen) return
     setKeyErrors({})
     setKeysStorageError(false)
@@ -401,13 +418,24 @@ export default function AliasPanel() {
     }
   }, [])
 
-  const openSheet = (tab: AliasTab, useFounder = false) => {
+  const openSheet = (tab: AliasTab, useFounder = false, alias?: string) => {
+    setSelectedName(alias)
+    setRailsTarget(alias)
     resetClaimFlow()
     setClaimName('')
     setFounder(useFounder && activePilot && network === 'bitcoin')
     setActiveTab(tab)
     setIsOpen(true)
   }
+
+  useEffect(() => {
+    const draft = initInfo.aliasDraft
+    if (!draft || !svcWallet || !isTesterAuthHost || !hasScope || network !== 'bitcoin' || hasNetworkMismatch) return
+    setClaimName(draft.name)
+    setFounder(draft.founder)
+    setIsOpen(true)
+    setInitInfo({ ...initInfo, aliasDraft: undefined })
+  }, [initInfo, setInitInfo, svcWallet, isTesterAuthHost, hasScope, network, hasNetworkMismatch])
 
   const handleRailsBusyChange = useCallback((busy: boolean) => {
     setRailsBusy(busy)
@@ -419,6 +447,12 @@ export default function AliasPanel() {
     target?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
     target?.focus({ preventScroll: true })
   }
+
+  useEffect(() => {
+    if (!isOpen || activeTab !== 'keys' || !railsTarget) return
+    const frame = requestAnimationFrame(scrollToRails)
+    return () => cancelAnimationFrame(frame)
+  }, [isOpen, activeTab, railsTarget])
 
   const handleClose = () => {
     if (railsBusy) {
@@ -714,12 +748,12 @@ export default function AliasPanel() {
       <section
         aria-label='SatsPath'
         data-testid='alias-panel'
-        className='dw-alias-panel w-full rounded-2xl border border-border px-4 py-3.5 lg:p-5'
+        className='dw-alias-panel w-full rounded-[1.25rem] border border-border p-4 lg:p-6'
       >
         <div className='flex flex-col gap-3 lg:gap-5'>
           <div className='flex min-w-0 items-center gap-3'>
-            <div className='flex size-9 shrink-0 items-center justify-center rounded-full border border-border bg-background text-foreground lg:size-11'>
-              <AtSign size={20} strokeWidth={1.75} aria-hidden />
+            <div className='flex size-10 shrink-0 items-center justify-center rounded-xl bg-[var(--dw-ink)] lg:size-12'>
+              <BrandMark size={26} variant='light' />
             </div>
             <div className='min-w-0 flex-1'>
               <h2 className='dw-section__title'>SatsPath</h2>
@@ -734,7 +768,7 @@ export default function AliasPanel() {
                   </p>
                 ))
               ) : (
-                <div role='status' className='mt-0.5 text-[13px] leading-snug text-muted-foreground'>
+                <div role='status' className='mt-1 text-[13px] leading-snug text-muted-foreground lg:text-sm'>
                   {pending ? (
                     <>
                       {pendingNames?.map((name) => (
@@ -755,12 +789,29 @@ export default function AliasPanel() {
             </div>
           </div>
 
+          {current && isEligibleRailsContext(network) && !hasNetworkMismatch && arkDisabledAliases.length > 0 ? (
+            <div className='flex flex-col gap-1 border-t border-border pt-2' data-testid='alias-ark-disabled'>
+              <h3 className='text-xs font-medium text-muted-foreground'>{t('alias.arkDisabled')}</h3>
+              {arkDisabledAliases.map((alias) => (
+                <button
+                  key={alias}
+                  type='button'
+                  className='flex min-h-11 items-center justify-between gap-3 rounded-lg text-left text-xs hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)]'
+                  onClick={() => openSheet('keys', false, alias)}
+                >
+                  <span className='font-mono break-all text-muted-foreground'>{alias}</span>
+                  <span className='shrink-0 font-medium text-foreground underline'>{t('alias.manage')}</span>
+                </button>
+              ))}
+            </div>
+          ) : null}
+
           <div className='grid grid-cols-2 gap-2 lg:gap-2.5'>
             <button
               type='button'
               data-testid='alias-open-claim'
               onClick={() => openSheet('claim')}
-              className='min-h-11 min-w-0 rounded-xl bg-primary px-2 py-2 text-center text-[13px] font-medium leading-tight text-primary-foreground transition-transform duration-150 active:scale-[0.98] lg:col-span-2 lg:text-sm motion-safe:hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] motion-reduce:transition-none motion-reduce:active:scale-100'
+              className='min-h-11 min-w-0 rounded-full bg-primary px-2 py-2 text-center text-[13px] font-medium leading-tight text-primary-foreground transition-transform duration-150 active:scale-[0.98] lg:col-span-2 lg:text-sm motion-safe:hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] motion-reduce:transition-none motion-reduce:active:scale-100'
             >
               {t('alias.claimAction')}
             </button>
@@ -768,39 +819,28 @@ export default function AliasPanel() {
               type='button'
               data-testid='alias-open-keys'
               onClick={() => openSheet('keys')}
-              className='inline-flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-xl border border-border bg-background px-2 py-2 text-center text-[13px] font-medium leading-tight text-foreground transition duration-150 hover:bg-muted/60 active:scale-[0.98] lg:col-span-2 lg:text-sm motion-safe:hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] motion-reduce:transition-none motion-reduce:active:scale-100'
+              className='inline-flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-full border border-border bg-background px-2 py-2 text-center text-[13px] font-medium leading-tight text-foreground transition duration-150 hover:bg-muted/60 active:scale-[0.98] lg:col-span-2 lg:text-sm motion-safe:hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] motion-reduce:transition-none motion-reduce:active:scale-100'
             >
               <KeyRound size={13} strokeWidth={1.75} aria-hidden className='shrink-0' />
               <span className='min-w-0'>{t('alias.keysAction')}</span>
             </button>
-            {activePilot && network === 'bitcoin' && !hasNetworkMismatch ? (
-              <button
-                type='button'
-                data-testid='alias-open-founders'
-                onClick={() => openSheet('claim', true)}
-                className='col-span-2 inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-border bg-background px-2 py-2 text-xs font-semibold text-foreground hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)]'
-              >
-                <Crown size={15} strokeWidth={1.75} aria-hidden />
-                <span>Founders</span>
-                <span className='font-mono text-muted-foreground'>@satspath.com</span>
-              </button>
-            ) : null}
-            {isTesterAuthHost && svcWallet && current && network === 'bitcoin' && !hasNetworkMismatch ? (
-              <LinkWallet
-                key={scopeKey + current.ark}
-                open={linkOpen}
-                toggle={setLinkOpen}
-                wallet={svcWallet}
-                ark={current.ark}
-                bitcoin={current.bitcoin}
-                aliases={aliases}
-                lnurl={stableLnurl}
-                valid={isActiveWalletScopeValid}
-              />
-            ) : null}
           </div>
         </div>
       </section>
+
+      {canLink ? (
+        <LinkWallet
+          key={scopeKey + current.ark}
+          open={linkOpen}
+          toggle={setLinkOpen}
+          wallet={svcWallet}
+          ark={current.ark}
+          bitcoin={current.bitcoin}
+          aliases={aliases}
+          lnurl={stableLnurl}
+          valid={isActiveWalletScopeValid}
+        />
+      ) : null}
 
       <SheetModal ariaLabel={t('alias.sheetTitle')} dismissible={!railsBusy} isOpen={isOpen} onClose={handleClose}>
         <div
@@ -811,7 +851,7 @@ export default function AliasPanel() {
             <div className='flex min-w-0 items-center gap-2.5'>
               <BrandMark size={32} variant='auto' />
               <h2 className='truncate font-heading text-lg font-semibold tracking-[-0.02em] text-foreground'>
-                {t('alias.sheetTitle')}
+                {founder && activeTab === 'claim' ? 'SatsPath Founders' : t('alias.sheetTitle')}
               </h2>
             </div>
             <button
@@ -893,6 +933,15 @@ export default function AliasPanel() {
               data-testid='alias-claim-panel'
               className='flex flex-col gap-3'
             >
+              {activePilot &&
+              network === 'bitcoin' &&
+              !hasNetworkMismatch &&
+              !founder &&
+              !registeredAlias &&
+              claimStep === 'input' &&
+              !claiming ? (
+                <FoundersButton onClick={() => openSheet('claim', true)} />
+              ) : null}
               <div className='grid grid-cols-6 items-center gap-2 rounded-[10px] border border-border bg-background px-3 py-2'>
                 <span className='col-span-2 font-mono text-[10px] tracking-[0.12em] text-muted-foreground uppercase'>
                   {isPreviewHost ? t('alias.claimPreviewTargetLabel') : t('alias.claimDomainLabel')}
@@ -1175,10 +1224,25 @@ export default function AliasPanel() {
               data-testid='alias-keys-panel'
               className='flex flex-col gap-3'
             >
+              {canLink ? (
+                <button
+                  type='button'
+                  className='min-h-11 rounded-full border border-border bg-background px-3 py-2 text-sm font-semibold disabled:opacity-50'
+                  disabled={railsBusy}
+                  onClick={() => {
+                    handleClose()
+                    setLinkOpen(true)
+                  }}
+                >
+                  {t('linkWallet.title')}
+                </button>
+              ) : null}
               <NostrAliasCheck aliases={aliases} />
               <div ref={railsSectionRef}>
                 <AliasRails
                   candidates={managementCandidates}
+                  initialAlias={railsTarget}
+                  onSelection={setSelectedName}
                   wallet={svcWallet}
                   arkAddress={current?.ark}
                   network={network}
@@ -1191,6 +1255,11 @@ export default function AliasPanel() {
                 />
               </div>
               <div className='flex flex-col gap-1 rounded-[10px] border border-border bg-background px-3 py-2'>
+                {alias ? (
+                  <p className='text-sm font-medium break-all'>
+                    {alias} · {t('alias.keyChecks')}
+                  </p>
+                ) : null}
                 <p className='text-xs leading-snug text-muted-foreground'>{t('alias.keysPrivacyNotice')}</p>
                 <p className='text-xs font-medium leading-snug text-[var(--brand-red-text)]'>
                   {t('alias.keysNeverPrivate')}
@@ -1205,7 +1274,9 @@ export default function AliasPanel() {
                   {t('alias.keysScopeLabel')}
                 </span>
                 <span className='col-span-4 text-right font-mono text-xs break-all text-foreground'>
-                  {walletId && network ? `${network} · ${shortPublicScopeId(walletId)}` : '—'}
+                  {walletId && network
+                    ? `${alias ? alias + ' · ' : ''}${network} · ${shortPublicScopeId(walletId)}`
+                    : '—'}
                 </span>
               </div>
 

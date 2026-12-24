@@ -5,6 +5,7 @@ import AliasPanel from '../../components/AliasPanel'
 import { getLocalPublicKeysStorageKey, saveLocalPublicKeys } from '../../lib/aliasClaim'
 import { prove } from '../../lib/aliasTransfer'
 import { saveWalletToStorage } from '../../lib/storage'
+import { FlowContext, type InitInfo } from '../../providers/flow'
 import { OperatorContext } from '../../providers/operator'
 import { WalletContext } from '../../providers/wallet'
 import {
@@ -14,7 +15,7 @@ import {
   pilotBitcoinAddress as PILOT_BTC,
 } from '../fixtures/satspath'
 import lightning from '../fixtures/sdk-signed-lightning.json'
-import { mockOperatorContextValue, mockWalletContextValue, mockSvcWallet } from '../screens/mocks'
+import { mockFlowContextValue, mockOperatorContextValue, mockWalletContextValue, mockSvcWallet } from '../screens/mocks'
 
 vi.mock('../../components/SheetModal', () => ({
   default: ({ isOpen, children, ariaLabel }: { isOpen: boolean; children?: React.ReactNode; ariaLabel?: string }) =>
@@ -31,7 +32,7 @@ vi.mock('../../lib/receive/lnurlRail', async (original) => ({
     enabled ? { status: 'ready', receiver: { lnurl: pilotLnurl } } : { status: 'off' },
 }))
 const receiveNames = vi.hoisted(() =>
-  vi.fn(() => ({ aliases: [] as string[], managementCandidates: [] as string[], pending: false })),
+  vi.fn<() => { aliases: string[]; managementCandidates: string[]; arkDisabledAliases?: string[]; pending: boolean }>(),
 )
 vi.mock('../../hooks/useReceiveAliases', () => ({ useReceiveAliases: () => receiveNames() }))
 vi.mock('../../lib/aliasTransfer', () => ({ prove: vi.fn() }))
@@ -60,7 +61,12 @@ const setLocation = (protocol: string, hostname: string) => {
   })
 }
 
-const renderPanel = (options?: { walletPubkey?: string; network?: string; operatorNetwork?: string }) => {
+const renderPanel = (options?: {
+  walletPubkey?: string
+  network?: string
+  operatorNetwork?: string
+  draft?: InitInfo['aliasDraft']
+}) => {
   const walletPubkey = options?.walletPubkey ?? IDENTITY_PUBKEY
   const network = options?.network ?? 'bitcoin'
   const operatorNetwork = options?.operatorNetwork ?? network
@@ -84,7 +90,13 @@ const renderPanel = (options?: { walletPubkey?: string; network?: string; operat
           wallet: { ...mockWalletContextValue.wallet, pubkey: walletPubkey, network: network as '' },
         }}
       >
-        <AliasPanel />
+        {options?.draft ? (
+          <FlowContext.Provider value={{ ...mockFlowContextValue, initInfo: { aliasDraft: options.draft } }}>
+            <AliasPanel />
+          </FlowContext.Provider>
+        ) : (
+          <AliasPanel />
+        )}
       </WalletContext.Provider>
     </OperatorContext.Provider>,
   )
@@ -117,6 +129,40 @@ describe('AliasPanel', () => {
     expect(screen.getByTestId('alias-panel')).not.toHaveTextContent(IDENTITY_PUBKEY)
   })
 
+  it('lists Ark-disabled aliases separately and opens payment rails for the selected alias', async () => {
+    setLocation('https:', 'daemon.satspath.com')
+    saveWalletToStorage({ pubkey: IDENTITY_PUBKEY, network: 'bitcoin', nextRollover: 0 })
+    const active = 'active@daemon.satspath.com'
+    const inactive = 'other@satspath.com'
+    receiveNames.mockReturnValue({
+      aliases: [active],
+      managementCandidates: [active, inactive],
+      arkDisabledAliases: [inactive],
+      pending: false,
+    })
+    const request = vi.fn<typeof fetch>(async () =>
+      jsonResponse({
+        alias: inactive,
+        digest: createHash('sha256').update(PILOT_ARK).digest('hex'),
+        revision: 3,
+        rails: { ark: false, lightning: true, onchain: false },
+        pending: false,
+      }),
+    )
+    vi.stubGlobal('fetch', request)
+    renderPanel()
+    expect(screen.getByTestId('alias-home-value')).toHaveTextContent(active)
+    expect(await screen.findByTestId('alias-ark-disabled')).toHaveTextContent('Ark disabled')
+    fireEvent.click(screen.getByRole('button', { name: inactive + ' Manage' }))
+    await waitFor(() => expect(screen.getByTestId('alias-rails-select')).toHaveValue(inactive))
+    await waitFor(() => expect(screen.getByTestId('alias-rail-ark')).toHaveAttribute('aria-checked', 'false'))
+    expect(screen.getByTestId('alias-rail-lightning')).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByTestId('alias-keys-scope')).toHaveTextContent(inactive)
+    fireEvent.change(screen.getByTestId('alias-rails-select'), { target: { value: active } })
+    expect(screen.getByTestId('alias-keys-scope')).toHaveTextContent(active)
+    expect(request.mock.calls.every(([, init]) => !init?.method || init.method === 'GET')).toBe(true)
+  })
+
   it('passes unverified management candidates only to the rail manager in the Pub keys tab', async () => {
     setLocation('https:', 'daemon.satspath.com')
     saveWalletToStorage({ pubkey: IDENTITY_PUBKEY, network: 'bitcoin', nextRollover: 0 })
@@ -141,6 +187,7 @@ describe('AliasPanel', () => {
     renderPanel()
     // Directory match must never render as a verified home alias.
     expect(screen.queryByTestId('alias-home-value')).toBeNull()
+    expect(screen.queryByTestId('alias-ark-disabled')).toBeNull()
 
     fireEvent.click(screen.getByTestId('alias-open-keys'))
     await waitFor(() => expect(screen.getByTestId('alias-rails-select')).toHaveValue('alice@daemon.satspath.com'))
@@ -163,6 +210,19 @@ describe('AliasPanel', () => {
     expect(panel).not.toHaveTextContent(RECEIVER_PUBKEY)
     expect(panel).not.toHaveTextContent('wallet.example.com')
     expect(screen.queryByTestId('sheet-modal')).not.toBeInTheDocument()
+  })
+
+  it('keeps linking off home and opens it from Public keys on the hosted wallet', async () => {
+    setLocation('https:', 'daemon.satspath.com')
+    saveWalletToStorage({ pubkey: IDENTITY_PUBKEY, network: 'bitcoin', nextRollover: 0 })
+    renderPanel()
+    fireEvent.click(screen.getByTestId('alias-open-keys'))
+    const link = await screen.findByRole('button', { name: 'Link another wallet' })
+    expect(screen.getByTestId('alias-keys-panel')).toContainElement(link)
+    expect(screen.getByTestId('alias-panel')).not.toContainElement(link)
+    fireEvent.click(link)
+    expect(screen.queryByTestId('alias-keys-panel')).toBeNull()
+    expect(await screen.findByRole('heading', { name: 'Link another wallet' })).toBeVisible()
   })
 
   it('supports opening either tab and keyboard switching between tabs', () => {
@@ -274,6 +334,23 @@ describe('AliasPanel', () => {
     })
   })
 
+  it('hides Founders if the operator and wallet networks disagree', () => {
+    setLocation('https:', 'daemon.satspath.com')
+    renderPanel({ network: 'bitcoin', operatorNetwork: 'signet' })
+    expect(screen.queryByTestId('alias-open-founders')).toBeNull()
+  })
+
+  it('prefills a welcome draft without submitting a claim or storing a code', async () => {
+    setLocation('https:', 'daemon.satspath.com')
+    saveWalletToStorage({ pubkey: IDENTITY_PUBKEY, network: 'bitcoin', nextRollover: 0 })
+    const fetchMock = vi.fn<typeof fetch>()
+    vi.stubGlobal('fetch', fetchMock)
+    renderPanel({ draft: { name: 'paper', founder: true } })
+    expect(await screen.findByTestId('alias-claim-name-input')).toHaveValue('paper')
+    expect(screen.getByTestId('alias-claim-domain')).toHaveTextContent(/^satspath\.com$/)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
   it('offers founders only on the pilot and keeps their invitation out of the body and storage', async () => {
     setLocation('https:', 'daemon.satspath.com')
     saveWalletToStorage({ pubkey: IDENTITY_PUBKEY, network: 'bitcoin', nextRollover: 0 })
@@ -292,7 +369,10 @@ describe('AliasPanel', () => {
       )
     vi.stubGlobal('fetch', fetchMock)
     renderPanel()
-    fireEvent.click(screen.getByTestId('alias-open-founders'))
+    expect(screen.queryByTestId('alias-open-founders')).toBeNull()
+    fireEvent.click(screen.getByTestId('alias-open-claim'))
+    fireEvent.click(screen.getByRole('button', { name: 'SatsPath Founders Claim @satspath.com' }))
+    expect(screen.getByRole('heading', { name: 'SatsPath Founders' })).toBeInTheDocument()
     expect(screen.getByTestId('alias-claim-domain')).toHaveTextContent(/^satspath\.com$/)
     expect(screen.getByTestId('alias-nostr-publication')).toHaveTextContent('Nostr')
     fireEvent.change(screen.getByTestId('alias-claim-name-input'), { target: { value: 'alice' } })

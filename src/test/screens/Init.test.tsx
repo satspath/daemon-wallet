@@ -1,6 +1,9 @@
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import Init from '../../screens/Init/Init'
+import { ConfigProvider } from '../../providers/config'
+import { readConfigFromStorage } from '../../lib/storage'
+import { Themes } from '../../lib/types'
 import { OperatorContext } from '../../providers/operator'
 import { FlowContext } from '../../providers/flow'
 import { NavigationContext, Pages } from '../../providers/navigation'
@@ -14,6 +17,12 @@ import {
 } from './mocks'
 import { createPasskeyWallet, loginWithPasskey, PasskeyNotConfirmed, type PasskeyWallet } from '../../lib/passkey'
 import { translations } from '@/lib/i18n'
+import { aliasServiceAvailable } from '@/lib/aliasControl'
+
+vi.mock('@/lib/aliasControl', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/aliasControl')>()),
+  aliasServiceAvailable: vi.fn(() => false),
+}))
 
 vi.mock('../../lib/passkey', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/passkey')>()),
@@ -39,6 +48,27 @@ function withContexts(children: React.ReactNode) {
 function renderInitWithProvider() {
   return render(<DevModeProvider>{withContexts(<Init />)}</DevModeProvider>)
 }
+
+it('shares the welcome theme selection with the app and remembers it on reload', () => {
+  localStorage.clear()
+  const welcome = (
+    <ConfigProvider>
+      <DevModeProvider>{withContexts(<Init />)}</DevModeProvider>
+    </ConfigProvider>
+  )
+  const { unmount } = render(welcome)
+  const theme = () => screen.getByRole('combobox', { name: tr.settings.theme })
+  fireEvent.change(theme(), { target: { value: Themes.Dark } })
+  expect(document.documentElement).toHaveClass('palette-dark')
+  expect(readConfigFromStorage()?.theme).toBe(Themes.Dark)
+  unmount()
+  render(welcome)
+  expect(theme()).toHaveValue(Themes.Dark)
+  fireEvent.change(theme(), { target: { value: Themes.Light } })
+  expect(document.documentElement).not.toHaveClass('palette-dark')
+  fireEvent.change(theme(), { target: { value: Themes.Auto } })
+  expect(readConfigFromStorage()?.theme).toBe(Themes.Auto)
+})
 
 describe('Init screen — devMode triple-tap gesture (pristine wallet)', () => {
   beforeEach(() => {
@@ -91,6 +121,25 @@ describe('Init screen — passkey wallets', () => {
     localStorage.clear()
     vi.clearAllMocks()
     Object.defineProperty(navigator, 'credentials', { value: {}, configurable: true })
+  })
+
+  it('opens password selection before generating wallet credentials', () => {
+    const { navigate, setInitInfo } = renderWithSpies()
+    fireEvent.click(screen.getByText(tr.init.createWallet))
+    expect(setInitInfo).toHaveBeenCalledWith({ walletMode: 'static' })
+    expect(navigate).toHaveBeenCalledWith(Pages.InitPassword)
+  })
+
+  it('hides Founders outside the pilot unless passkey registration is available', () => {
+    const first = renderWithSpies()
+    expect(screen.queryByTestId('alias-open-founders')).toBeNull()
+    first.unmount()
+    vi.mocked(aliasServiceAvailable).mockReturnValueOnce(true)
+    const { navigate, setInitInfo, updateWallet } = renderWithSpies()
+    fireEvent.click(screen.getByRole('button', { name: 'SatsPath Founders Claim @satspath.com' }))
+    expect(navigate).toHaveBeenCalledWith(Pages.AliasFounders)
+    expect(setInitInfo).not.toHaveBeenCalled()
+    expect(updateWallet).not.toHaveBeenCalled()
   })
 
   it('keeps keyboard focus on the method switch and restores the original wallet actions', () => {

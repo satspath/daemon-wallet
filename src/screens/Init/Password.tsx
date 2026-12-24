@@ -1,19 +1,18 @@
-import { useContext, useState } from 'react'
+import { useContext, useState, useEffect, useRef } from 'react'
+import { generateMnemonic } from '@scure/bip39'
+import { wordlist } from '@scure/bip39/wordlists/english'
 import BrandMark from '../../components/BrandMark'
 import Button from '../../components/Button'
 import ButtonsOnBottom from '../../components/ButtonsOnBottom'
 import { NavigationContext, Pages } from '../../providers/navigation'
 import Padded from '../../components/Padded'
 import NewPassword from '../../components/NewPassword'
-import SignalField from '../../components/SignalField'
 import { FlowContext } from '../../providers/flow'
 import Content from '../../components/Content'
 import Header from '../../components/Header'
 import { isBiometricsSupported, registerUser } from '../../lib/biometrics'
-import { WalletContext } from '../../providers/wallet'
 import CenterScreen from '../../components/CenterScreen'
 import Text from '../../components/Text'
-import { consoleLog } from '../../lib/logs'
 import { defaultPassword } from '../../lib/constants'
 import { OnboardStaggerContainer, OnboardStaggerChild } from '../../components/OnboardLoadIn'
 import { useTranslation } from '../../providers/language'
@@ -47,27 +46,50 @@ function PasskeyLockLineIcon() {
 export default function InitPassword() {
   const { navigate } = useContext(NavigationContext)
   const { initInfo, setInitInfo } = useContext(FlowContext)
-  const { updateWallet, wallet } = useContext(WalletContext)
+  const attempt = useRef(0)
+  useEffect(
+    () => () => {
+      attempt.current++
+    },
+    [],
+  )
   const { t } = useTranslation()
 
   const [label, setLabel] = useState('')
   const [method, setMethod] = useState<Method>(Method.Password)
   const [password, setPassword] = useState<string | null>(null)
 
-  const registerUserBiometrics = () => {
-    registerUser()
-      .then(({ password, passkeyId }) => {
-        updateWallet({ ...wallet, lockedByBiometrics: true, passkeyId })
-        setInitInfo({ ...initInfo, password, restoring: false })
-        navigate(Pages.InitConnect)
-      })
-      .catch(consoleLog)
+  const finish = (secret: string, passkeyId?: string) => {
+    attempt.current++
+    setInitInfo({
+      walletMode: initInfo.walletMode ?? 'static',
+      aliasDraft: initInfo.aliasDraft,
+      mnemonic: generateMnemonic(wordlist),
+      password: secret,
+      restoring: false,
+      passkeyUnlock: passkeyId ? { lockedByBiometrics: true, passkeyId } : undefined,
+    })
+    navigate(Pages.InitConnect)
+  }
+
+  const usePassword = () => {
+    attempt.current++
+    setPassword(null)
+    setMethod(Method.Password)
+  }
+
+  const registerUserBiometrics = async () => {
+    const id = ++attempt.current
+    try {
+      const result = await registerUser()
+      if (id === attempt.current) finish(result.password, result.passkeyId)
+    } catch {
+      if (id === attempt.current) usePassword()
+    }
   }
 
   const handleContinue = () => {
-    const pass = password ? password : defaultPassword
-    setInitInfo({ ...initInfo, password: pass, restoring: false })
-    navigate(Pages.InitConnect)
+    if (password !== null) finish(password || defaultPassword)
   }
 
   return (
@@ -75,12 +97,10 @@ export default function InitPassword() {
       <Header text={t('init.createNewWallet')} back />
       <div className='dw-sub-plate-wrap'>
         <div className='dw-sub-plate' aria-hidden='true'>
-          <div className='dw-hero-plate__art'>
-            <SignalField variant='unlock' />
-          </div>
+          <div className='dw-hero-plate__art' />
           <div className='dw-sub-plate__scrim' />
           <div className='dw-sub-plate__brand'>
-            <BrandMark size={32} variant='light' />
+            <BrandMark size={32} />
             <span className='dw-sub-plate__label'>SatsPath</span>
           </div>
         </div>
@@ -119,13 +139,13 @@ export default function InitPassword() {
       <ButtonsOnBottom>
         {method === Method.Password ? (
           <>
-            <Button onClick={handleContinue} label={label} />
+            <Button disabled={password === null} onClick={handleContinue} label={label} />
             {isBiometricsSupported() ? (
               <Button onClick={() => setMethod(Method.Biometrics)} label={t('init.useBiometrics')} secondary />
             ) : null}
           </>
         ) : (
-          <Button onClick={() => setMethod(Method.Password)} label={t('init.usePassword')} secondary />
+          <Button onClick={usePassword} label={t('init.usePassword')} secondary />
         )}
       </ButtonsOnBottom>
     </div>

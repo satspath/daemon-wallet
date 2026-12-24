@@ -93,7 +93,8 @@ export function validateRoutes(routes) {
     if ((address === undefined) === (lnurl === undefined)) return false
     if (address !== undefined && !isDestination(address)) return false
     if (lnurl !== undefined && !(typeof lnurl === 'string' && LNURL_RE.test(lnurl))) return false
-    if (fallback !== undefined && (address === undefined || fallback === address || !isDestination(fallback))) return false
+    if (fallback !== undefined && (address === undefined || fallback === address || !isDestination(fallback)))
+      return false
     // Only the exception is stored, so an active route has a single canonical form to sign.
     if (enabled !== undefined && enabled !== false) return false
   }
@@ -168,7 +169,14 @@ async function verifyAssertion(cred, assertion, challenge, origins, rpId) {
   } catch {
     return null
   }
-  const ceremony = await checkCeremony({ clientDataJSON, authenticatorData, type: 'webauthn.get', challenge, origins, rpId })
+  const ceremony = await checkCeremony({
+    clientDataJSON,
+    authenticatorData,
+    type: 'webauthn.get',
+    challenge,
+    origins,
+    rpId,
+  })
   if (!ceremony) return null
   // A counter that stops increasing means a cloned authenticator (0 means the authenticator keeps none).
   if (ceremony.signCount !== 0 && ceremony.signCount <= cred.signCount) return null
@@ -188,15 +196,21 @@ async function verifyAssertion(cred, assertion, challenge, origins, rpId) {
 // ---------------------------------------------------------------------------
 // Service
 
-const json = (status, body) =>
-  new Response(JSON.stringify(body), {
+export const aliasJson = (status, body) =>
+  Response.json(body, {
     status,
-    headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+    headers: {
+      'cache-control': 'no-store',
+      'content-security-policy': "default-src 'none'; frame-ancestors 'none'",
+      'cross-origin-resource-policy': 'same-origin',
+      'referrer-policy': 'no-referrer',
+      'x-content-type-options': 'nosniff',
+    },
   })
 
-const err = (status, code) => json(status, { error: code })
+const err = (status, code) => aliasJson(status, { error: code })
 
-const parseAlias = (alias) => {
+export const parseAlias = (alias) => {
   if (typeof alias !== 'string') return null
   const at = alias.indexOf('@')
   const name = alias.slice(0, at)
@@ -204,8 +218,16 @@ const parseAlias = (alias) => {
   return at > 0 && NAME_RE.test(name) && DOMAINS.includes(domain) ? { name, domain, alias } : null
 }
 
+export const registrationTarget = ({ name, domain }) =>
+  typeof name === 'string' && typeof domain === 'string' ? parseAlias(`${name}@${domain}`) : null
+
 /** What the owner gets back after proving control. Never includes the credential. */
-const ownerRecord = (rec) => ({ alias: rec.alias, routes: rec.routes, revision: rec.revision, updatedAt: rec.updatedAt })
+const ownerRecord = (rec) => ({
+  alias: rec.alias,
+  routes: rec.routes,
+  revision: rec.revision,
+  updatedAt: rec.updatedAt,
+})
 
 /** What anyone can look up: active destinations only. */
 const publicRecord = (rec) => {
@@ -267,26 +289,33 @@ export function createAliasService({
 
   /** One entry per revision, written before the change it describes. */
   const audit = (action, alias, revision, before, after) =>
-    store.put(`audit:${alias}:${String(revision).padStart(8, '0')}`, { action, alias, revision, at: now(), before, after })
+    store.put(`audit:${alias}:${String(revision).padStart(8, '0')}`, {
+      action,
+      alias,
+      revision,
+      at: now(),
+      before,
+      after,
+    })
 
   async function challenge() {
     const nonce = b64url.encode(crypto.getRandomValues(new Uint8Array(24)))
     const expiresAt = now() + NONCE_TTL_MS
     await store.put('nonce:' + nonce, { expiresAt })
-    return json(200, { nonce, expiresAt })
+    return aliasJson(200, { nonce, expiresAt })
   }
 
   async function available(url) {
     const target = parseAlias(url.searchParams.get('alias'))
     if (!target) return err(400, 'invalid_alias')
-    return json(200, { alias: target.alias, available: !(await isTaken(target)) })
+    return aliasJson(200, { alias: target.alias, available: !(await isTaken(target)) })
   }
 
   async function lookup(alias) {
     const target = parseAlias(alias)
     if (!target) return err(400, 'invalid_alias')
     const rec = await store.get('alias:' + target.alias)
-    return rec ? json(200, publicRecord(rec)) : err(404, 'not_found')
+    return rec ? aliasJson(200, publicRecord(rec)) : err(404, 'not_found')
   }
 
   async function probe(url) {
@@ -295,7 +324,7 @@ export function createAliasService({
     if (!lightning) return err(503, 'lightning_disabled')
     try {
       const { minSendable, maxSendable } = await lightning.resolveAddress(address)
-      return json(200, { address, minSendable, maxSendable })
+      return aliasJson(200, { address, minSendable, maxSendable })
     } catch (e) {
       return e?.code === 'provider_not_allowed' ? err(400, e.code) : err(503, e?.code ?? 'lightning_unavailable')
     }
@@ -316,7 +345,7 @@ export function createAliasService({
 
   async function register(body) {
     const { name, domain, routes, nonce, credential, clientDataJSON, authenticatorData, foundersCode: code } = body
-    const target = parseAlias(`${name}@${domain}`)
+    const target = registrationTarget(body)
     if (!target) return err(400, 'invalid_alias')
     if (!validateRoutes(routes)) return err(400, 'invalid_routes')
     if (domain === FOUNDERS_DOMAIN && (!foundersCode || code !== foundersCode)) return err(401, 'founders_code')
@@ -368,12 +397,17 @@ export function createAliasService({
       routes,
       revision: 1,
       updatedAt: now(),
-      credential: { id: credential.id, publicKey: credential.publicKey, alg: credential.alg, signCount: ceremony.signCount },
+      credential: {
+        id: credential.id,
+        publicKey: credential.publicKey,
+        alg: credential.alg,
+        signCount: ceremony.signCount,
+      },
     }
     await audit('register', target.alias, 1, null, routes)
     await store.put('alias:' + target.alias, rec)
     await store.put('cred:' + credential.id, { alias: target.alias })
-    return json(201, ownerRecord(rec))
+    return aliasJson(201, ownerRecord(rec))
   }
 
   async function update(body) {
@@ -403,7 +437,7 @@ export function createAliasService({
     }
     await audit('update', target.alias, next.revision, rec.routes, routes)
     await store.put('alias:' + target.alias, next)
-    return json(200, ownerRecord(next))
+    return aliasJson(200, ownerRecord(next))
   }
 
   async function login(body) {
@@ -417,7 +451,7 @@ export function createAliasService({
     const ceremony = await verifyAssertion(rec.credential, assertion, expected, origins, rpId)
     if (!ceremony) return err(403, 'forbidden')
     await store.put('alias:' + rec.alias, { ...rec, credential: { ...rec.credential, signCount: ceremony.signCount } })
-    return json(200, ownerRecord(rec))
+    return aliasJson(200, ownerRecord(rec))
   }
 
   /** Returns a Response for /api/aliases/v2/* and LUD-16 lookups of aliases held here, else null. */

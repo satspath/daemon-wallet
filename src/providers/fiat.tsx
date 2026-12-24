@@ -28,6 +28,9 @@ export const FiatContext = createContext<FiatContextProps>({
 export const FiatProvider = ({ children }: { children: ReactNode }) => {
   const { config, updateConfig } = useContext(ConfigContext)
 
+  // A request can finish after saved preferences load or the user changes theme.
+  const configRef = useRef(config)
+  configRef.current = config
   const [loading, setLoading] = useState(false)
 
   const prices = useRef<FiatPrices>(emptyFiatPrices)
@@ -80,7 +83,7 @@ export const FiatProvider = ({ children }: { children: ReactNode }) => {
     setLoading(true)
     const pf = await getPriceFeed()
     if (pf) prices.current = pf
-    else updateConfig({ ...config, currency: Currencies.BTC }, false) // fallback to BTC if price feed fails
+    else updateConfig({ ...configRef.current, currency: Currencies.BTC }, false) // fallback to BTC if price feed fails
     setLoading(false)
   }
 

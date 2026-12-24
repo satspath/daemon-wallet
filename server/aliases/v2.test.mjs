@@ -1,10 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { b64url, challengeFor, createAliasService, memoryStore, validateRoutes } from './v2.mjs'
+import { AliasV2, handleAliasV2, payAliasV2 } from './v2-worker.mjs'
 import { createLightningResolver } from './lightning.mjs'
 
 const ORIGIN = 'https://daemon.satspath.com'
 const RP_ID = 'daemon.satspath.com'
+const testCode = crypto.randomUUID()
 const enc = new TextEncoder()
 const sha = async (b) => new Uint8Array(await crypto.subtle.digest('SHA-256', b))
 const cat = (...p) => {
@@ -91,16 +93,17 @@ const payOf = (user) => ({
   metadata: `[["text/plain","To ${user}"],["text/identifier","${user}@blink.sv"]]`,
 })
 
-function setup() {
-  const provider = makeProvider()
+function setup(handler, provider = makeProvider()) {
   const store = memoryStore()
-  const service = createAliasService({
-    store,
-    origins: [ORIGIN],
-    rpId: RP_ID,
-    foundersCode: 'sesame',
-    lightning: createLightningResolver({ enabled: () => true, checkHost: async () => {}, fetchImpl: provider.fetch }),
-  })
+  const service =
+    handler ??
+    createAliasService({
+      store,
+      origins: [ORIGIN],
+      rpId: RP_ID,
+      foundersCode: testCode,
+      lightning: createLightningResolver({ enabled: () => true, checkHost: async () => {}, fetchImpl: provider.fetch }),
+    })
   const call = async (method, path, body) => {
     const res = await service.handle(
       new Request('https://daemon.satspath.com' + path, {
@@ -146,15 +149,18 @@ test('registers an alias with only an on-chain route, then reports it taken', as
 test('the founders domain requires the code', async () => {
   const s = setup()
   const auth = await makeAuthenticator()
+  assert.equal((await s.register(auth, { domain: ['satspath.com'] })).body.error, 'invalid_alias')
   assert.equal((await s.register(auth, { domain: 'satspath.com' })).status, 401)
-  assert.equal((await s.register(auth, { domain: 'satspath.com', foundersCode: 'sesame' })).status, 201)
+  assert.equal((await s.register(auth, { domain: 'satspath.com', foundersCode: testCode })).status, 201)
 })
 
 test('a registration bound to other routes is rejected', async () => {
   const s = setup()
   const auth = await makeAuthenticator()
   const n = await s.nonce()
-  const att = auth.create(await challengeFor('register', n, { name: 'truja', domain: 'daemon.satspath.com', routes: ROUTES }))
+  const att = auth.create(
+    await challengeFor('register', n, { name: 'truja', domain: 'daemon.satspath.com', routes: ROUTES }),
+  )
   const res = await s.call('POST', '/api/aliases/v2/register', {
     name: 'truja',
     domain: 'daemon.satspath.com',
@@ -177,7 +183,10 @@ test('nonces are single use', async () => {
     ...auth.create(await challengeFor('register', n, { name: 'truja', domain: 'daemon.satspath.com', routes: ROUTES })),
   }
   assert.equal((await s.call('POST', '/api/aliases/v2/register', body)).status, 201)
-  assert.equal((await s.call('POST', '/api/aliases/v2/register', { ...body, name: 'other' })).body.error, 'expired_challenge')
+  assert.equal(
+    (await s.call('POST', '/api/aliases/v2/register', { ...body, name: 'other' })).body.error,
+    'expired_challenge',
+  )
 })
 
 test('the owner passkey updates routes; others and replays cannot', async () => {
@@ -204,7 +213,13 @@ test('a signature over different routes does not authorize the update', async ()
   const alias = 'truja@daemon.satspath.com'
   const n = await s.nonce()
   const assertion = await owner.get(await challengeFor('update', n, { alias, routes: BOTH, revision: 1 }))
-  const res = await s.call('POST', '/api/aliases/v2/update', { alias, routes: ROUTES, revision: 1, nonce: n, assertion })
+  const res = await s.call('POST', '/api/aliases/v2/update', {
+    alias,
+    routes: ROUTES,
+    revision: 1,
+    nonce: n,
+    assertion,
+  })
   assert.equal(res.status, 403)
 })
 
@@ -233,7 +248,11 @@ test('route validation', () => {
   assert.equal(validateRoutes({ lightning: { address: 'a@b.sv', lnurl: 'LNURL1X' } }), false)
   assert.equal(validateRoutes({ onchain: { addresses: [] } }), false)
   assert.equal(validateRoutes({ onchain: { addresses: ['tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx'] } }), false)
-  assert.equal(validateRoutes({ onchain: { addresses: ROUTES.onchain.addresses, descriptor: 'x' } }), false, 'no extra fields')
+  assert.equal(
+    validateRoutes({ onchain: { addresses: ROUTES.onchain.addresses, descriptor: 'x' } }),
+    false,
+    'no extra fields',
+  )
   assert.equal(validateRoutes({ keys: 'nsec1...' }), false)
 })
 
@@ -296,7 +315,11 @@ test('a destination that does not answer or is not approved cannot be added', as
   ])
     assert.equal((await s.update(owner, ALIAS, routes, 1)).body.error, error)
   const probe = (address) => s.call('GET', '/api/aliases/v2/lightning?address=' + encodeURIComponent(address))
-  assert.deepEqual((await probe('one@blink.sv')).body, { address: 'one@blink.sv', minSendable: 1000, maxSendable: 5000000 })
+  assert.deepEqual((await probe('one@blink.sv')).body, {
+    address: 'one@blink.sv',
+    minSendable: 1000,
+    maxSendable: 5000000,
+  })
   assert.equal((await probe('gone@blink.sv')).status, 503)
   assert.equal((await probe('a@169.254.169.254')).status, 400)
   assert.equal((await probe('truja@satspath.com')).status, 400)
@@ -337,8 +360,235 @@ test('two changes in flight: only one wins', async () => {
   const slow = s.update(owner, ALIAS, LN('one@blink.sv'), 1)
   while (!release) await new Promise((done) => setTimeout(done, 1))
   // Same passkey, second tab: on-chain only, so it does not wait for the provider.
-  const fast = await s.update(owner, ALIAS, { onchain: { addresses: ['bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr'] } }, 1)
+  const fast = await s.update(
+    owner,
+    ALIAS,
+    { onchain: { addresses: ['bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr'] } },
+    1,
+  )
   assert.equal(fast.status, 200)
   release()
   assert.equal((await slow).body.error, 'stale_revision')
+})
+
+// Construct a fresh object on every dispatch. Only the transaction store survives.
+function worker() {
+  let rows = new Map()
+  let alarm = null
+  let inTransaction = 0
+  const provider = makeProvider()
+  provider.beforeAnswer = async () => assert.equal(inTransaction, 0, 'no provider calls inside a transaction')
+  const storage = {
+    failWritesTo: null,
+    get: (key) => structuredClone(rows.get(key)),
+    async transaction(run) {
+      const pending = structuredClone(rows)
+      inTransaction++
+      const result = await run({
+        get: (key) => pending.get(key),
+        put: (key, value) => {
+          if (key === storage.failWritesTo) throw new Error('write failed')
+          pending.set(key, value)
+        },
+        delete: (keys) => [keys].flat().forEach((key) => pending.delete(key)),
+        getAlarm: () => alarm,
+        setAlarm: (time) => {
+          alarm = time
+        },
+        list: ({ prefix, limit }) =>
+          [...pending]
+            .filter(([key]) => key.startsWith(prefix))
+            .sort()
+            .slice(0, limit),
+      }).finally(() => inTransaction--)
+      rows = pending
+      return result
+    },
+  }
+  const env = {
+    FOUNDERS_CODE: crypto.randomUUID(),
+    LIGHTNING_DELEGATION: 'on',
+    ALIAS_V2_LIMIT: { limit: () => ({ success: true }) },
+    ALIAS_V2: {
+      idFromName: (name) => name,
+      get: (id) => {
+        assert.equal(id, 'registry')
+        return { fetch: (url, init) => new AliasV2({ storage }, env).fetch(new Request(url, init)) }
+      },
+    },
+  }
+  const legacy = {
+    slot: (_, name) => ({ get: () => (name === 'existing' ? { live: true } : null) }),
+    isProtectedName: (name) => name === 'chello',
+    checkHost: async () => {},
+    fetchImpl: provider.fetch,
+  }
+  const handle = (request) =>
+    new URL(request.url).pathname.startsWith('/.well-known/')
+      ? payAliasV2(request, env, legacy)
+      : handleAliasV2(request, env, legacy)
+  return { ...setup({ handle }, provider), env, legacy, storage, alarm: () => alarm, rows: () => rows }
+}
+
+test('Worker persists passkey control and only accepts the bound founders secret', async () => {
+  const s = worker()
+  const owner = await makeAuthenticator()
+  const domain = 'satspath.com'
+  const alias = 'truja@' + domain
+  const foundersCode = s.env.FOUNDERS_CODE
+  delete s.env.FOUNDERS_CODE
+  assert.equal((await s.register(owner, { domain, foundersCode })).status, 401)
+  s.env.FOUNDERS_CODE = foundersCode
+  assert.equal((await s.register(owner, { domain, foundersCode: crypto.randomUUID() })).status, 401)
+  assert.equal((await s.register(owner, { domain, foundersCode })).status, 201)
+  assert.equal((await s.update(owner, alias, BOTH, 1)).status, 200)
+  const nonce = await s.nonce()
+  const assertion = await owner.get(await challengeFor('login', nonce, {}))
+  const login = () => s.call('POST', '/api/aliases/v2/login', { nonce, assertion })
+  assert.deepEqual((await login()).body.routes, BOTH)
+  assert.equal((await login()).body.error, 'expired_challenge')
+  const lookup = await s.call('GET', '/api/aliases/v2/alias/' + alias)
+  assert.equal(lookup.body.revision, 2)
+  assert.equal(lookup.body.credential, undefined)
+  assert.ok(!JSON.stringify([...s.rows()]).includes(foundersCode))
+})
+
+test('A failed credential index write rolls back the alias claim', async () => {
+  const s = worker()
+  const auth = await makeAuthenticator()
+  s.storage.failWritesTo = 'cred:' + auth.id
+  assert.equal((await s.register(auth)).status, 503)
+  assert.equal(s.rows().has('alias:truja@' + RP_ID), false)
+  s.storage.failWritesTo = null
+  assert.equal((await s.register(auth)).status, 201)
+})
+
+test('Worker checks the passkey RP ID and origin independently of the HTTP origin', async () => {
+  const s = worker()
+  assert.equal((await s.register(await makeAuthenticator({ rpId: 'satspath.com' }))).status, 400)
+  assert.equal((await s.register(await makeAuthenticator({ origin: 'https://satspath.com' }))).status, 400)
+})
+
+test('Worker denies protected or existing aliases and fails closed if the directory is down', async () => {
+  const s = worker()
+  for (const name of ['chello', 'existing']) {
+    const check = await s.call('GET', '/api/aliases/v2/available?alias=' + name + '@' + RP_ID)
+    assert.equal(check.body.available, false)
+    assert.equal((await s.register(await makeAuthenticator(), { name })).status, 409)
+  }
+  s.legacy.slot = () => {
+    throw new Error('offline')
+  }
+  assert.equal((await s.register(await makeAuthenticator())).status, 503)
+})
+
+test('Worker checks host, POST origin, body size and rate before touching storage', async () => {
+  const s = worker()
+  const challenge = (host, origin) =>
+    s.service.handle(new Request(host + '/api/aliases/v2/challenge', { method: 'POST', headers: { origin } }))
+  assert.equal((await challenge('https://satspath.com', ORIGIN)).status, 404)
+  assert.equal((await challenge(ORIGIN, 'https://satspath.com')).status, 403)
+  assert.equal((await s.call('POST', '/api/aliases/v2/update', { data: 'x'.repeat(16384) })).status, 413)
+  s.env.ALIAS_V2_LIMIT.limit = () => ({ success: false })
+  assert.equal((await challenge(ORIGIN, ORIGIN)).status, 429)
+  delete s.env.ALIAS_V2
+  s.env.ALIAS_V2_LIMIT.limit = () => ({ success: true })
+  assert.equal((await challenge(ORIGIN, ORIGIN)).status, 503)
+  assert.equal(s.rows().size, 0)
+})
+
+test('Worker alarm removes expired challenges and schedules the next live one', async () => {
+  const s = worker()
+  const nonce = await s.nonce()
+  const expiresAt = s.rows().get('nonce:' + nonce).expiresAt
+  assert.equal(s.alarm(), expiresAt)
+  const past = Date.now() - 1000
+  s.rows().set('nonce:old', { expiresAt: past })
+  s.rows().set('expiry:' + past + ':nonce:old', 'nonce:old')
+  await new AliasV2({ storage: s.storage }, s.env).alarm()
+  assert.equal(s.rows().size, 2)
+  assert.ok(s.rows().has('nonce:' + nonce))
+  assert.equal(s.alarm(), expiresAt)
+})
+
+test('Worker applies the same JSON policy to service responses and edge errors', async () => {
+  const s = worker()
+  const post = (path) =>
+    s.service.handle(
+      new Request(ORIGIN + '/api/aliases/v2/' + path, {
+        method: 'POST',
+        headers: { origin: ORIGIN },
+      }),
+    )
+  s.env.WALLET_REVISION = 'a'.repeat(40)
+  for (const [path, status] of [
+    ['challenge', 200],
+    ['challenge?extra=1', 400],
+  ]) {
+    const response = await post(path)
+    assert.equal(response.status, status)
+    if (status === 200) assert.equal(response.headers.get('x-wallet-revision'), s.env.WALLET_REVISION)
+    assert.equal(response.headers.get('cache-control'), 'no-store')
+    assert.equal(response.headers.get('x-content-type-options'), 'nosniff')
+    assert.equal(response.headers.get('cross-origin-resource-policy'), 'same-origin')
+    assert.equal(response.headers.get('referrer-policy'), 'no-referrer')
+    assert.equal(response.headers.get('content-security-policy'), "default-src 'none'; frame-ancestors 'none'")
+    assert.equal(response.headers.has('access-control-allow-origin'), false)
+  }
+})
+
+test('Worker resolves payments, checks new destinations outside the transaction and honours the kill switch', async () => {
+  const s = worker()
+  const owner = await makeAuthenticator()
+  s.provider.down.add('gone')
+  assert.equal((await s.register(owner, { routes: LN('gone@blink.sv') })).body.error, 'lightning_unavailable')
+  assert.equal((await s.register(owner, { routes: LN('a@example.com') })).body.error, 'provider_not_allowed')
+  assert.equal((await s.register(owner, { routes: LN('one@blink.sv', { fallback: 'two@blink.sv' }) })).status, 201)
+  assert.deepEqual(await s.pay('truja'), payOf('one'))
+  s.provider.down.add('one')
+  assert.deepEqual(await s.pay('truja'), payOf('two'), 'authorized backup')
+  // An offline destination the owner already had does not block turning the route off.
+  const off = LN('one@blink.sv', { fallback: 'two@blink.sv', enabled: false })
+  assert.equal((await s.update(owner, ALIAS, off, 1)).status, 200)
+  assert.equal((await s.pay('truja')).status, 'ERROR')
+  s.provider.down.clear()
+  assert.equal((await s.update(owner, ALIAS, LN('one@blink.sv'), 2)).status, 200)
+
+  const probe = () => s.call('GET', '/api/aliases/v2/lightning?address=three@blink.sv')
+  assert.equal((await probe()).status, 200)
+  for (const name of ['nobody', 'chello', 'existing']) assert.equal(await s.pay(name), null)
+  assert.equal(await s.pay('truja', 'satspath.com'), null)
+
+  s.env.LIGHTNING_DELEGATION = 'off'
+  assert.equal(await s.pay('truja'), null)
+  assert.equal((await probe()).body.error, 'lightning_disabled')
+  assert.equal((await s.update(owner, ALIAS, LN('three@blink.sv'), 3)).body.error, 'lightning_disabled')
+  assert.equal((await s.update(owner, ALIAS, ROUTES, 3)).status, 200, 'other routes stay editable')
+  s.env.LIGHTNING_DELEGATION = 'on'
+  delete s.legacy.checkHost
+  assert.equal(await s.pay('truja'), null, 'never resolves without the address check')
+})
+
+test('A client cannot supply its own destination checks or read the private route', async () => {
+  const s = worker()
+  const owner = await makeAuthenticator()
+  await s.register(owner, { routes: LN('one@blink.sv', { fallback: 'two@blink.sv' }) })
+  s.provider.down.add('gone')
+  const nonce = await s.nonce()
+  const routes = LN('gone@blink.sv')
+  const assertion = await owner.get(await challengeFor('update', nonce, { alias: ALIAS, routes, revision: 1 }))
+  const response = await s.service.handle(
+    new Request(ORIGIN + '/api/aliases/v2/update', {
+      method: 'POST',
+      headers: {
+        origin: ORIGIN,
+        'content-type': 'application/json',
+        'x-lightning-checks': encodeURIComponent('{"gone@blink.sv":"ok"}'),
+      },
+      body: JSON.stringify({ alias: ALIAS, routes, revision: 1, nonce, assertion }),
+    }),
+  )
+  assert.equal((await response.json()).error, 'lightning_unavailable')
+  const direct = await s.service.handle(new Request('https://registry.internal/lightning/' + ALIAS))
+  assert.equal(direct.status, 404)
 })

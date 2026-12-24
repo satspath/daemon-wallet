@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react'
 import type { IWallet } from '@arkade-os/sdk'
 import { hex } from '@scure/base'
-import { fetchAliasRails, hasActiveRail, sha256Hex, type AliasRailsState } from '../lib/aliasRails'
+import { fetchAliasRails, isRailsEqual, hasActiveRail, sha256Hex, type AliasRailsState } from '../lib/aliasRails'
 import { verifyAliasQrProfile } from '../lib/aliasQr'
-import { validateCompressedPubkey } from '../lib/aliasClaim'
+import { readLocalPublicKeys, getLocalPublicKeysStorageKey, validateCompressedPubkey } from '../lib/aliasClaim'
 
 type QrWallet = Pick<IWallet, 'identity' | 'getAddress' | 'getBoardingAddress'>
-type QrResult = { key: string; wallet?: QrWallet; state?: AliasRailsState; author?: string }
+type QrResult = { key: string; wallet?: QrWallet; state?: AliasRailsState; author?: string; identity?: string }
 
 // The per-alias author and the active wallet's spending key are different identities.
 export function useAliasQr(
@@ -23,6 +23,8 @@ export function useAliasQr(
   useEffect(() => {
     setResult(undefined)
     if (!alias || !address || !wallet || !boardingAddress || network !== 'bitcoin') return
+    const scope = { alias, network, walletId: walletPubkey }
+    const storageKey = getLocalPublicKeysStorageKey(scope)
     let active: AbortController | undefined
     let expiry: number
     const check = async () => {
@@ -50,12 +52,32 @@ export function useAliasQr(
           res.state.digest !== (await sha256Hex(address))
         )
           throw new Error()
-        const { author, expiresAt } = await verifyAliasQrProfile(res.state, address, boardingAddress, signal)
+        const local = readLocalPublicKeys(scope)
+        if (!local.ok) throw new Error()
+        const { author, expiresAt, identity } = await verifyAliasQrProfile(
+          res.state,
+          address,
+          boardingAddress,
+          signal,
+          local.keys,
+        )
+        const latest = await fetchAliasRails(alias, { network, signal })
+        if (
+          !latest.ok ||
+          latest.state.pending ||
+          latest.state.alias !== alias ||
+          latest.state.revision !== res.state.revision ||
+          latest.state.digest !== res.state.digest ||
+          !isRailsEqual(latest.state.rails, res.state.rails) ||
+          latest.state.hasBolt12 !== res.state.hasBolt12 ||
+          latest.state.lightningAddress !== res.state.lightningAddress
+        )
+          throw new Error()
         const [ark, btc] = await Promise.all([wallet.getAddress(), wallet.getBoardingAddress()])
         if (signal.aborted) return
         const ttl = expiresAt * 1000 - Date.now()
         if (ark !== address || btc !== boardingAddress || !(ttl > 0)) throw new Error()
-        setResult({ key, wallet, state: res.state, author })
+        setResult({ key, wallet, state: res.state, author, identity })
         if (ttl <= 60000) expiry = window.setTimeout(() => setResult({ key, wallet }), ttl)
       } catch {
         if (!signal.aborted) setResult({ key, wallet })
@@ -64,11 +86,16 @@ export function useAliasQr(
       }
     }
     void check()
+    const changed = (event: StorageEvent) => {
+      if (event.key === null || event.key === storageKey) void check()
+    }
+    window.addEventListener('storage', changed)
     const timer = window.setInterval(check, 60000)
     document.addEventListener('visibilitychange', check)
     return () => {
       active?.abort()
       window.clearTimeout(expiry)
+      window.removeEventListener('storage', changed)
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', check)
     }

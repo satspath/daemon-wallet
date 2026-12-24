@@ -4,7 +4,7 @@
 y el pago van directos al proveedor: SatsPath no recibe, custodia ni reenvía fondos.
 
 ```
-Wallet pagadora ── GET /.well-known/lnurlp/truja ──▶ Worker (routeV2)
+Wallet pagadora ── GET /.well-known/lnurlp/truja ──▶ Worker (payAliasV2)
                                                        │ ¿alias v1? → resolver v1 existente
                                                        ▼
                                             AliasV2 (Durable Object, v2.mjs)
@@ -70,56 +70,36 @@ callback, y actualiza `LIGHTNING_PROVIDERS` en `src/lib/externalAlias.ts` (un te
 ## Despliegue
 
 El código del Worker es privado y no está en este repositorio. Estos pasos **no se han probado sobre
-él**. Despliega el Worker antes que la interfaz: un push a `master` publica la wallet automáticamente.
+él**. La base es la integración de alias v2 de [satspath.md](satspath.md#passkey-aliases-v2):
+`v2-worker.patch`, el Durable Object, el límite por IP y `FOUNDERS_CODE`. El despliegue automático de
+`server/deploy/deploy-worker.sh` ya copia `lightning.mjs`; `blink.mjs` debe existir en el Worker.
 
-1. Copia `lightning.mjs`, `v2.mjs`, `v2-worker.mjs`, `blink.mjs` y `external.mjs` junto al Worker.
-2. En `index.mjs`, exporta el Durable Object:
+Con ese parche solo, la delegación queda apagada: los alias v2 no aceptan destinos Lightning nuevos y no
+se resuelven pagos. Para conectarla, en el Worker privado:
+
+1. Copia `external.mjs` si el suyo no exporta `checkPublic`, y define las dependencias en `worker.mjs`:
 
    ```js
-   import { createAliasV2 } from './v2-worker.mjs'
+   import { handleAliasV2, payAliasV2, takenInV2 } from './v2-worker.mjs'
    import { checkPublic } from './external.mjs'
    import { providerRequest } from './routes.mjs'
-   export const AliasV2 = createAliasV2({
-     checkHost: (host) => checkPublic(host, providerRequest, fetch),
-     takenInV1,
-   })
+   const aliasV2 = { slot, isProtectedName, checkHost: (host) => checkPublic(host, providerRequest, fetch) }
    ```
 
-3. Escribe `takenInV1(env, name, domain)`. Debe devolver `true` para **todo** nombre que v1 sirva o
-   reserve: filas del registro (`slot(env, name, domain).railsSnapshot()`), `isProtectedName` y las
-   instancias antiguas del daemon. Si no puede leer el registro, debe lanzar un error.
-4. En `worker.mjs`, al principio de `fetch`, antes de las rutas actuales:
+2. Pasa `aliasV2` a `handleAliasV2(request, env, aliasV2)`.
+3. Antes de la ruta `lnurlp` actual, en los dos dominios:
 
    ```js
-   const v2 = await routeV2(request, env, { takenInV1 })
-   if (v2) return v2
+   const paid = await payAliasV2(request, env, aliasV2)
+   if (paid) return paid
    ```
 
+4. Comprueba que `slot(env, name, domain).get()` e `isProtectedName` cubren **todo** nombre que v1 sirva o
+   reserve, incluidas las instancias antiguas del daemon.
 5. En los registros v1 (`/api/aliases/register`, `/api/aliases/founders` y transferencias), responde
-   `409` si `await takenInV2(request, env, name, domain)`, antes de reservar. **Sin este paso, un
-   registro v1 posterior podría quedarse con los pagos de un alias v2.**
-6. En `wrangler.toml`, con un `namespace_id` y un `tag` de migración libres:
-
-   ```toml
-   [[durable_objects.bindings]]
-   name = "ALIAS_V2"
-   class_name = "AliasV2"
-
-   [[migrations]]
-   tag = "alias-v2"
-   new_sqlite_classes = ["AliasV2"]
-
-   [[ratelimits]]
-   name = "ALIAS_V2_LIMIT"
-   namespace_id = "49176"
-   simple = { limit = 120, period = 60 }
-
-   [vars]
-   LIGHTNING_DELEGATION = "off"
-   ```
-
-   Guarda `FOUNDERS_CODE` como secreto. Sin él no se pueden registrar alias v2 en `@satspath.com`.
-
+   `409` si `await takenInV2(env, name, domain)`, antes de reservar. **Sin este paso, un registro v1
+   posterior podría quedarse con los pagos de un alias v2.**
+6. Añade la variable `LIGHTNING_DELEGATION = "off"`.
 7. Despliega con el flag en `off` y ejecuta los tests del Worker. Nada debe cambiar.
 8. Cambia el flag a `on`, registra un alias de prueba y compruébalo:
 
@@ -164,8 +144,8 @@ Límites: otras wallets que lean Arkade en el nombre BIP-353 estándar dejarán 
 
 ## Apagado y rollback
 
-- **Inmediato:** `LIGHTNING_DELEGATION = "off"`. Todas las peticiones vuelven al Worker actual. Los
-  alias v2 dejan de resolver y de poder editarse, pero sus datos se conservan.
+- **Inmediato:** `LIGHTNING_DELEGATION = "off"`. Los pagos vuelven al Worker actual y los alias v2
+  dejan de resolver Lightning. Sus otras rutas se pueden editar y sus datos se conservan.
 - **Completo:** `wrangler rollback` a la versión anterior. No borres la clase `AliasV2`: eliminaría los
   alias registrados.
 - **Un solo alias:** su dueño desactiva «Recibir por Lightning» o firma otro destino.

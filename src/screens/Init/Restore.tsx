@@ -8,7 +8,6 @@ import BrandMark from '../../components/BrandMark'
 import Content from '../../components/Content'
 import FlexCol from '../../components/FlexCol'
 import LoadingLogo from '../../components/LoadingLogo'
-import SignalField from '../../components/SignalField'
 import { consoleError } from '../../lib/logs'
 import Button from '../../components/Button'
 import Header from '../../components/Header'
@@ -164,20 +163,18 @@ export default function InitRestore() {
       <Header text={t('init.restoreWallet')} back />
       <div className='dw-sub-plate-wrap'>
         <div className='dw-sub-plate' aria-hidden='true'>
-          <div className='dw-hero-plate__art'>
-            <SignalField variant='unlock' />
-          </div>
+          <div className='dw-hero-plate__art' />
           <div className='dw-sub-plate__scrim' />
           <div className='dw-sub-plate__brand'>
-            <BrandMark size={32} variant='light' />
+            <BrandMark size={32} />
             <span className='dw-sub-plate__label'>SatsPath</span>
           </div>
         </div>
       </div>
       <Content noRefresh>
         <Padded>
-          <OnboardStaggerContainer>
-            <OnboardStaggerChild>
+          <OnboardStaggerContainer fill>
+            <OnboardStaggerChild fill>
               <FlexCol between>
                 <FlexCol>
                   <InputNsec

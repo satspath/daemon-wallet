@@ -497,6 +497,9 @@ describe('Receive screen, rail composition', () => {
       expect(screen.queryByTestId('satspath-qr-image')).toBeNull()
       fireEvent.click(sheet.getByRole('button', { name: 'Verify and show QR' }))
       expect(qrValues.at(-1)).toBe('satspath:other@daemon.satspath.com')
+      expect(sheet.queryByRole('button', { name: 'Bitcoin' })).toBeNull()
+      fireEvent.click(sheet.getByRole('button', { name: 'Lightning' }))
+      expect(qrValues.at(-1)).toBe('receiver@blink.sv')
       const amount = screen.getByTestId('satspath-qr-amount')
       fireEvent.change(amount, { target: { value: '1200' } })
       expect(qrValues.at(-1)).toBe('satspath:other@daemon.satspath.com?sats=1200')
@@ -1010,6 +1013,7 @@ describe('Receive screen, token rails', () => {
       fireEvent.click(screen.getByTestId('header-back-btn'))
       fireEvent.click(await screen.findByRole('button', { name: 'Add amount' }))
       expect(screen.queryByText('Set an amount first')).not.toBeInTheDocument()
+      fireEvent.click(await screen.findByRole('spinbutton'))
       for (const key of '2000000') fireEvent.click(await screen.findByTestId(`keyboard-${key}`))
       fireEvent.click(screen.getByTestId('save-amount'))
 
@@ -1049,6 +1053,7 @@ describe('Receive screen, token rails', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Edit amount' }))
       fireEvent.click(await screen.findByTestId('clear-amount'))
       fireEvent.click(await screen.findByRole('button', { name: 'Add amount' }))
+      fireEvent.click(await screen.findByRole('spinbutton'))
       for (const key of '3000000') fireEvent.click(await screen.findByTestId(`keyboard-${key}`))
       fireEvent.click(screen.getByTestId('save-amount'))
 

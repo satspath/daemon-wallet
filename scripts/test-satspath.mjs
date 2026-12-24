@@ -475,11 +475,14 @@ async function checkWelcomeMark(page) {
   for (const { width, height } of viewports) {
     await page.setViewportSize({ width, height })
     for (const dark of [true, false]) {
-      await page.evaluate((enabled) => document.documentElement.classList.toggle('palette-dark', enabled), dark)
-      // The welcome plate stays dark in both palettes, so the mark must always be the light artwork.
+      await page.emulateMedia({ colorScheme: dark ? 'dark' : 'light' })
+      await page.waitForFunction((enabled) => document.documentElement.classList.contains('palette-dark') === enabled, dark)
+      const variant = dark ? 'Carbon' : 'Marfil'
       assert.equal(await image.count(), 1, 'Expected a single visible welcome mark')
       await image.evaluate((img) => img.decode())
-      assert.equal(await image.getAttribute('src'), '/brand/SatsPath-04-Carbon.svg')
+      assert.equal(await image.getAttribute('src'), `/brand/SatsPath-04-${variant}.svg`)
+      const landscape = await page.locator('.dw-init-landscape').evaluate((el) => getComputedStyle(el).backgroundImage)
+      assert.ok(landscape.includes(dark ? '/brand/cordillera-noche.jpg' : '/brand/cordillera.jpg'), 'Wrong welcome landscape')
       assert.equal(await image.getAttribute('alt'), '')
       assert.equal(await row.getByRole('img').count(), 0, 'The welcome mark should be decorative')
       const box = await image.boundingBox()
@@ -1014,7 +1017,7 @@ async function run() {
       await appPage.getByRole('button', { name: 'Create wallet', exact: true, disabled: false }).waitFor({ timeout: 15_000 })
       await appPage.getByRole('heading', { name: 'Daemon Wallet', level: 1, exact: true }).waitFor({ state: 'visible', timeout: 15_000 })
       await checkWelcomeMark(appPage)
-      const language = appPage.getByRole('combobox')
+      const language = appPage.locator('.dw-init-language').getByRole('combobox')
       for (const [code, action] of [['es', 'Crear wallet'], ['pt', 'Criar carteira'], ['en', 'Create wallet']]) {
         await language.selectOption(code)
         await appPage.getByRole('button', { name: action, exact: true }).waitFor({ timeout: 5000 })
@@ -1035,6 +1038,16 @@ async function run() {
         console.log(`PASS screenshot saved: ${screenshotPath}`)
       }
 
+      // Verify the real onboarding path without creating credentials.
+      await appPage.getByRole('button', { name: 'Create wallet', exact: true }).click()
+      const password = appPage.getByTestId('new-password').locator('input')
+      await password.waitFor()
+      await password.fill('unmatched')
+      await appPage.locator('.buttons-on-bottom button').first().filter({ hasText: /match/i }).waitFor()
+      assert.equal(await appPage.locator('.buttons-on-bottom button').first().isDisabled(), true)
+      await appPage.getByTestId('header-back-btn').click()
+      await appPage.getByRole('button', { name: 'Create wallet', exact: true }).waitFor()
+
       // Exercise a deferred screen without entering any credentials. A missing
       // chunk must let the user go back even when a full reload would fail.
       const restore = appPage.getByRole('button', { name: 'Restore wallet', exact: true })
@@ -1046,6 +1059,17 @@ async function run() {
       await appPage.reload({ waitUntil: 'domcontentloaded' })
       await restore.click()
       await appPage.getByTestId('header-title-restore-wallet').waitFor({ timeout: 10_000 })
+      // A deferred page must use the same paper, controls and system bar as welcome.
+      for (const dark of [true, false]) {
+        await appPage.emulateMedia({ colorScheme: dark ? 'dark' : 'light' })
+        const paper = dark ? '#12110f' : '#f6f1e6'
+        await appPage.waitForFunction((color) => document.querySelector('meta[name="theme-color"]').content === color, paper)
+        const surface = await appPage.evaluate(() => {
+          const background = (selector) => getComputedStyle(document.querySelector(selector)).backgroundColor
+          return ['body', '.header', '.buttons-on-bottom'].map(background)
+        })
+        assert.deepEqual(surface, Array(3).fill(dark ? 'rgb(18, 17, 15)' : 'rgb(246, 241, 230)'))
+      }
       await appPage.getByTestId('header-back-btn').click()
       await restore.waitFor({ timeout: 10_000 })
       console.log('PASS deferred restore screen and recovery from a failed chunk')
@@ -1067,11 +1091,15 @@ async function run() {
       assert.deepEqual(appCspViolations, [])
       console.log('PASS installed iPhone profile: stored wallet reaches unlock')
 
-      // A missing entry bundle must not strand the user on a blank page.
+      // The CSP-approved bootstrap and startup CSS must work even without React.
+      await appPage.emulateMedia({ colorScheme: 'dark' })
       await appPage.route('**/assets/index-*.js', (route) => route.abort('failed'))
       await appPage.reload({ waitUntil: 'domcontentloaded' })
+      const startupPaper = await appPage.locator('.startup').evaluate((el) => getComputedStyle(el).backgroundColor)
+      assert.equal(startupPaper, 'rgb(18, 17, 15)')
       await appPage.locator('.startup a').waitFor({ state: 'visible', timeout: 12_000 })
-      console.log('PASS failed bundle: startup retry visible')
+      assert.deepEqual(appCspViolations, [])
+      console.log('PASS failed bundle: dark Papel startup and retry visible under CSP')
       await appContext.close()
       console.log('PASS built app: offline and onboarding marks centered in light/dark on phone and desktop')
     } else {

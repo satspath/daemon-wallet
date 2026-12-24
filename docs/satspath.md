@@ -6,6 +6,12 @@ A typed amount is the exact number of whole sats the recipient should receive. *
 
 When you compare routes with **Max**, the wallet deducts the quoted fee and checks the routes again for the resulting amount. Lightning providers may see your full spendable balance and receive multiple invoice requests. Review the recipient amount, fee and total before signing. A zero-fee route can use the full balance immediately. If the wallet cannot quote a Bitcoin exit for the full balance plus fees, Max checks the available exit amount after input and output fees. This only sets the amount for a fresh comparison. The final quote must still cover the exact recipient amount and add up to the spendable balance. If the fee consumes the balance or the total cannot match it within four comparisons, the wallet stops without preparing a payment.
 
+## Papel onboarding
+
+Create wallet opens password selection before generating a mnemonic. The explicit no-password option preserves the existing passwordless mode. Passkey creation on the welcome screen still uses its own flow.
+
+On the production Bitcoin wallet, when standalone passkey aliases are unavailable, **Create alias** and **Founders** carry only a local name and domain choice into wallet setup. No name is registered at this point. The wallet opens the existing claim sheet for review, where the Founders code is requested at confirmation. From an existing wallet, use **Claim alias → SatsPath Founders**. Use **Public keys → Link another wallet** to transfer an alias. Existing wallet-backed aliases require restoring the linked wallet.
+
 ## Supported networks
 
 | Wallet network | On-chain Bitcoin | Lightning | Arkade |
@@ -32,16 +38,26 @@ These are eligibility checks only; not every route is guaranteed to be available
 
 The SDK receives no spending credentials. Standard handoffs use `createWalletAdapter(sdk).prepare(...)` from the pinned package. The wallet discards in-flight results and active quotes whenever inputs change, the sheet closes, the wallet identity changes, or the network, operator, permissions, or spendable balance change.
 
+## Papel appearance
+
+Use the sun or moon menu beside the language selector on the welcome screen, or open **Settings → Theme** in the wallet. Both controls share one preference. **Auto** follows system changes. **Light** and **Dark** persist across reloads. The two landscape engravings ship with the app and use the same layout.
+
+Papel colors and type live in `src/tokens.css`. The root palette applies to wallet screens, sheets and confirmation overlays, including elements mounted outside the page. Shared controls use `src/satspath.css` and the Tailwind aliases in `src/app.css`. Keep the QR itself on white in both modes.
+
+Change first-paint colors in the startup CSS in `index.html`, the config provider and the web manifest. The inline script uses a temporary dark browser bar color until the config provider loads. Production pins that script by hash. Any edit inside the script requires a coordinated [CSP review and server update](../server/deploy/README.md) before deployment, even if `pnpm csp:check` passes locally.
+
 ## Claim and receive on the mainnet pilot
 
-[Architecture diagram in Spanish](./daemon-wallet-architecture.svg) · [Editable Mermaid diagram](./daemon-wallet-architecture.mmd)
+[Wallet, payments and daemon overview in Spanish](./daemon-wallet-architecture.svg) · [Editable technical diagram in Mermaid](./daemon-wallet-architecture.mmd)
+
+On Bitcoin mainnet, the pilot wallet shows **SatsPath Founders** above **Claim alias** when the wallet and operator networks match. With passkey alias registration enabled, the welcome screen also offers **SatsPath Founders**. This shortcut opens the alias registration form with `@satspath.com` selected and an empty access code. Ordinary registration still defaults to `@daemon.satspath.com`.
 
 The alias panel uses the Arkade and Bitcoin boarding addresses from `getDisplayAddresses` after Executor registration. Both pilot domains require all three routes. If the local Lightning receiver is off, expand **Activate Lightning with Arkade** and review the disclosure before enabling it. The wallet waits for the active receiver’s stable LNURL before review. The service rejects incomplete claims before reservation. Linking these destinations publicly can reveal that they belong to one wallet.
 
 Use [the HTTPS wallet](https://daemon.satspath.com) for both types of claim. Local HTTP previews cannot submit credentials.
 
 - **Claim alias** registers `@daemon.satspath.com` using `POST /api/aliases/register`. Anyone can submit the name, domain and reviewed routes without an access code. The service stores each name independently of the four legacy daemon instances. Per Cloudflare location the public endpoint allows 600 requests per minute per shared IP and six attempts per minute per Lightning receiver.
-- **Founders · @satspath.com** registers `@satspath.com` through `POST /api/aliases/founders`. The confirmation sends the shared code in the authorization header and the reviewed routes as JSON. The wallet clears the field on submission. The service checks the origin and the private verifier and limits attempts to six per minute per client IP at each Cloudflare location. Anyone with the phrase can claim an available name. The code cannot replace a reserved destination. Root reservations use an independent registry. Existing records for `chello`, `mutinynet-ark` and `signet-onchain` are protected.
+- **SatsPath Founders · @satspath.com** registers `@satspath.com` through `POST /api/aliases/founders`. The confirmation sends the shared code in the authorization header and the reviewed routes as JSON. The wallet clears the field on submission. The service checks the origin and the private verifier and limits attempts to six per minute per client IP at each Cloudflare location. Anyone with the phrase can claim an available name. The code cannot replace a reserved destination. Root reservations use an independent registry. Existing records for `chello`, `mutinynet-ark` and `signet-onchain` are protected.
 
 In the records below, `<domain>` is the selected domain. The wallet rechecks wallet scope, network, operator, addresses and receiver, then requires a matching publication receipt. Wait 45 seconds after a timeout and retry with the same alias and destinations. A different destination is rejected. A removed published record requires operator intervention.
 
@@ -54,7 +70,11 @@ The dashboard and Receive show pending matches separately until a fresh DNSSEC r
 
 In **Receive → Other formats → SatsPath QR**, select an alias, tap **Verify and show QR**, then choose **Use as unified QR**. The first verification of each name per Receive visit discloses the name to its domain and the configured Nostr relays. The default SatsPath alias QR uses the same checks. The wallet refreshes the proof every minute and when returning to the screen. If verification fails, retry or choose a separate payment format.
 
-**Verified public keys** shows the per-alias Nostr author and the active wallet's compressed public key. These keys serve different purposes. The wallet checks the NIP-05 author against both signatures, the signed alias, active methods and destinations. It also matches the wallet key and current SDK addresses, including the registry digest of the Arkade address even when Arkade is disabled. Enabled Arkade routes also require the matching DNS proof. An external Lightning address must match the signed profile and registry. The unified QR then carries only the SatsPath alias and optional sats. A compatible payer resolves the current published rails, including any external Lightning destination. Wallet-specific payment addresses are never appended. Choose a separate rail to leave alias mode.
+In **SatsPath → Public keys**, the payment method selector also selects the local key checks. These are separate for each full alias, wallet and network. Older wallet-wide entries stay local and are never applied to an alias automatically. To reuse a key, enter it for the selected alias. Saving an expected key does not rotate the service identity, change the operator or publish a new receiver. Publish supported receiver changes separately with the wallet signature.
+
+An identity key must match the signed profile. An operator key must match the operator encoded in the active Arkade address when Arkade is enabled. The hosted Lightning profile has no static receiver key. Saving a fixed Lightning receiver key prevents verification while that method is enabled. Remove the local expectation to resume the hosted flow. The wallet reads the registration again after profile verification and hides the code if publication changed during the check.
+
+**Verified public keys** shows the per-alias Nostr author, the signed profile identity and the active wallet's compressed public key. These keys serve different purposes. The wallet checks the NIP-05 author against both signatures, the signed alias, active methods and destinations. It also matches the wallet key and current SDK addresses, including the registry digest of the Arkade address even when Arkade is disabled. Enabled Arkade routes also require the matching DNS proof. An external Lightning address must match the signed profile and registry. The unified QR then carries only the SatsPath alias and optional sats. A compatible payer resolves the current published rails, including any external Lightning destination. Wallet-specific payment addresses are never appended. Choose a separate rail to leave alias mode.
 
 Receive labels the verified Lightning address and lets you copy it by tapping the name. In the Arkade format the deposit address and the alias have separate copy actions. Tapping the QR copies the encoded payment request. A different device may require local activation of Arkade Lightning. The wallet tries the other verified names if the first callback fails to match the active receiver.
 
@@ -67,6 +87,8 @@ With **Arkade** off and **Lightning** enabled for this wallet or a supported Bli
 To receive Lightning in Blink, enter your `@blink.sv` address in **Lightning from another wallet** and choose **Save on this device only**. This saves a local preference. In **Payment rails**, select the alias, enable Lightning, explicitly choose the saved Blink address and review the full public destination. Turn off Arkade and Bitcoin on-chain for Lightning only. Choose **Publish alias changes** to sign. Future Lightning payments to this alias go to that account. You can restore the wallet as receiver with another signed change. Leaving the receiver unchanged preserves the registered destination, even if you saved a different local preference.
 
 This comparison covers native Arkade Lightning receivers and Blink on public `@daemon.satspath.com` and founders’ `@satspath.com` aliases. Other external addresses, BOLT 12 offers and the reserved legacy names keep their previous behavior. An ordinary Lightning address lookup alone never authorizes a SatsPath payment.
+
+On the SatsPath home card, **Ark disabled** lists matching directory entries with Arkade explicitly switched off. Choose **Manage** to open **Payment rails** with that alias selected. Opening the panel does not change any payment route. A failed DNS check alone never marks an alias as disabled.
 
 The selector includes matching directory entries even when the Arkade payment record is disabled. A directory match alone cannot verify a receiving address. The wallet checks the registered address digest and signs a short-lived change for that alias, its current revision and the selected methods. This requires the wallet that owns the registered Arkade address. The service keeps all three destinations so they can be reactivated.
 
@@ -167,6 +189,29 @@ If a mobile network blocks direct DNS over HTTPS, the hosted site may relay the 
 
 The private deployment uses the changes in `server/aliases/worker.patch` against the previous Worker release (642d660b). Copy the DNS, transfer and replace modules alongside the Worker entrypoint. Bundle ownership.mjs as browser ESM against this checkout’s SDK with esbuild. Run `node --test server/aliases/*.test.mjs` and the Worker tests before deployment. Preserve Durable Object bindings, alarms and existing DNS configuration. The two hosted domains share zone quota. Each full alias uses two TXT records. Check remaining quota before a registration event.
 
+### Passkey aliases v2
+
+The private Worker serves `/api/aliases/v2/*` only on `https://daemon.satspath.com`. The WebAuthn RP ID stays `daemon.satspath.com` for both alias domains. A single SQLite-backed Durable Object serializes v2 claims, credential lookups, revision changes and nonce consumption in transactions. Its alarm removes expired challenges in batches. Keep its binding and registry name stable across releases.
+
+1. In a staging checkout of the private Worker with the alias patches above and `server/deploy/wallet-assets.patch` applied, set `WALLET` to the absolute path of this checkout and run the following commands.
+
+   ```sh
+   git apply --check "$WALLET/server/aliases/v2-worker.patch"
+   git apply "$WALLET/server/aliases/v2-worker.patch"
+   cp "$WALLET/server/aliases/v2.mjs" "$WALLET/server/aliases/v2-worker.mjs" "$WALLET/server/aliases/lightning.mjs" .
+   node --test *.test.mjs
+   wrangler deploy --dry-run
+   ```
+
+2. Verify that `index.mjs` exports `AliasV2`, the `ALIAS_V2` binding is present and the `alias-v2` migration follows all existing migrations. If the private config uses an inline bindings array, add the new entry to that array. Check that rate limit namespace `49176` is unused. The initial policy allows 60 requests per minute per IP at each Cloudflare location. Check shared-network traffic before adjusting it.
+3. Set `FOUNDERS_CODE` as an encrypted Worker secret in the target environment using the dashboard or the interactive `wrangler secret put FOUNDERS_CODE` prompt during the edge release. Keep the value out of files, request logs and build variables. If absent, registration under `satspath.com` is denied. The Vite mock code has no production fallback.
+4. Confirm that the Worker route covers the v2 prefix and that cache rules respect `no-store`. Keep WAF protection active and verify the API returns JSON rather than an HTML challenge. Exclude request bodies and credentials from traces. POST requests require the exact wallet origin and accept no query string. Registration, login and updates require JSON of at most 16 KiB.
+5. Run `node --test server/aliases/v2.test.mjs` in the wallet checkout. Test `GET /api/aliases/v2/available` without parameters for HTTP 400 JSON, then check a test alias with a passkey through registration, lookup, login and update before enabling the UI. Confirm old alias routes still work.
+
+**Release constraints.** The adapter rejects protected names and existing legacy rows. The legacy writer cannot see new v2 claims. Before accepting live claims, pause competing legacy registrations or make both writers use a common reservation mechanism. The API stores and returns routes. New Lightning destinations are refused until [Lightning delegation](lightning-delegation.md#despliegue) is connected and enabled, which also serves LUD-16. Publishing BIP-353 and signed Nostr profiles remains a separate integration. The [production workflow](../server/deploy/README.md#automatic-worker-release) deploys the Worker before the wallet only when the release is enabled.
+
+For the wallet document, review HTTPS redirects and certificate coverage before enabling HSTS on the wallet host. Start with a short lifetime and leave subdomains and preload out of the initial rollout. A suitable Permissions Policy for the wallet is `camera=(self), publickey-credentials-create=(self), publickey-credentials-get=(self), microphone=(), geolocation=()`. Test QR scanning, passkeys and embedded providers first. Apply at the edge or coordinate changes to the [pinned header files](../server/deploy/README.md) and the Worker asset header allowlist.
+
 ### WebKit verification
 
 When WebKit refuses to instantiate the compiled SDK in the page, the production build can run hosted alias discovery and Nostr signature verification in a second mode of the isolated compiler worker. This mode checks a build-time SHA-256 digest of the SDK bytes, has no network access and accepts discovery, verification and separate wallet adapter jobs. iPhones on the hosted wallet use this mode directly for display checks. DNS packets go through the same two-provider transport and local DNSSEC checks. A manual retry prefers the hosted relay for 30 seconds. The UI reports a short error code instead of exposing resolver details or wallet data. The separate prepare operation supports hosted mainnet DNSSEC names for Ark and on-chain payments. For hosted Lightning the page fetches the exact well-known profile and passes its bytes to the isolated verifier for signature and canonical profile checks. The worker itself only requests DNS packets and fixed Arkade operator metadata from the page. The normal handoff checks still run before signing. Display results never authorize payments.
@@ -192,5 +237,7 @@ The main SatsPath alias code uses the SatsPath mark on a white background in bot
 Choose **SatsPath QR** in the same menu to select a verified alias or add an amount. The QR contains `satspath:user@domain` with an optional whole-satoshi amount such as `?sats=1000`. Invalid amounts hide the QR. Other parameters are rejected. The QR disappears if verification expires.
 
 On WebKit the wallet fetches public operator information in parallel with DNSSEC, without including the alias or credentials. Ark verification allows up to 20 seconds total across operator key attempts for cold DNSSEC and operator lookups. Pricing still uses the 8-second budget and all expiry checks apply.
+
+The SatsPath QR sheet also offers direct Bitcoin, Arkade, Lightning and BIP21 requests for the verified destinations. An exact amount omits reusable Lightning addresses from direct requests because they cannot specify an invoice amount. Offers are not converted to Lightning addresses. Use SatsPath for dynamic resolution. Direct codes can retain old destinations after a route change. Tap the request to copy it. On the main screen with a manually selected alias, tapping the name copies the alias and the copy button copies the complete request.
 
 Scanning a QR with an amount opens a fee comparison automatically. Without an amount, enter sats and request comparison. Automatic previews never request a Lightning invoice. To include Lightning, explicitly request comparison with an invoice. Review the selected destination, fee, amount and total before signing. Editing the amount or alias invalidates the quote.

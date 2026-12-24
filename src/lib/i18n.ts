@@ -82,7 +82,7 @@ export const translations = {
         'Could not confirm. Check the alias, wallet compatibility and code expiration. Verify the destinations before trying again.',
     },
     alias: {
-      cardDescription: 'Alias and public keys',
+      cardDescription: 'Receive payments with one name across Bitcoin, Lightning and Arkade.',
       claimAction: 'Claim alias',
       claimAnotherAction: 'Claim another',
       claimConfirmAction: 'Confirm and claim',
@@ -95,6 +95,8 @@ export const translations = {
       enableLightning: 'Activate Lightning with Arkade',
       noLightning: 'An alias requires Arkade, Bitcoin and Lightning. Enable Lightning to continue.',
       checkingLightning: 'Checking Lightning address…',
+      keyChecks:
+        'Local QR checks. Identity and Arkade operator must match. Hosted Lightning has no fixed receiver key. A saved receiver key blocks this QR while Lightning is active.',
       copyAlias: 'Copy alias',
       lightningAlias: 'SatsPath alias',
       lightningUnverified: 'Could not verify this alias for Lightning. Check the receiver in Advanced.',
@@ -232,6 +234,8 @@ export const translations = {
       railsScopeNotice: 'Only for this alias. Publishing may take a few minutes.',
       railsSelectLabel: 'Alias to manage',
       railsTitle: 'Payment rails',
+      arkDisabled: 'Ark disabled',
+      manage: 'Manage',
       railsUnsavedHint: 'Unsaved changes.',
       sheetTitle: 'SatsPath identity',
       tabClaim: 'Claim',
@@ -241,6 +245,8 @@ export const translations = {
     ownAlias: {
       createAlias: 'Create alias',
       haveAlias: 'I already have an alias',
+      walletRestore: 'Restore the wallet linked to your alias. An alias alone cannot unlock a wallet.',
+      walletClaim: 'Create your wallet first. You’ll review the claim and enter any required code inside the wallet.',
       tagline: 'Your alias, your keys. Add the payment routes you already use.',
       nameTitle: 'Choose your alias',
       nameLabel: 'Your alias',
@@ -1529,7 +1535,7 @@ export const translations = {
         'No se pudo confirmar. Revisá el alias, la compatibilidad de la wallet y el vencimiento del código. Verificá los destinos antes de reintentar.',
     },
     alias: {
-      cardDescription: 'Alias y claves públicas',
+      cardDescription: 'Cobra con un solo nombre en Bitcoin, Lightning y Arkade.',
       claimAction: 'Reclamar alias',
       claimAnotherAction: 'Reclamar otro',
       claimConfirmAction: 'Confirmar y reclamar',
@@ -1543,6 +1549,8 @@ export const translations = {
       enableLightning: 'Activar Lightning con Arkade',
       noLightning: 'El alias requiere Arkade, Bitcoin y Lightning. Activá Lightning para continuar.',
       checkingLightning: 'Verificando la dirección Lightning…',
+      keyChecks:
+        'Comprobaciones locales del QR. Deben coincidir identidad y operador Arkade. Lightning alojado no publica una clave fija. Guardar una clave de receptor bloquea este QR mientras Lightning esté activo.',
       copyAlias: 'Copiar alias',
       lightningAlias: 'Alias de SatsPath',
       lightningUnverified: 'No se pudo verificar este alias para Lightning. Revisá el receptor en Avanzado.',
@@ -1685,6 +1693,8 @@ export const translations = {
       railsScopeNotice: 'Solo para este alias. La publicación puede tardar unos minutos.',
       railsSelectLabel: 'Alias a gestionar',
       railsTitle: 'Rieles de pago',
+      arkDisabled: 'Ark desactivado',
+      manage: 'Gestionar',
       railsUnsavedHint: 'Cambios sin guardar.',
       sheetTitle: 'Identidad SatsPath',
       tabClaim: 'Reclamar',
@@ -1694,6 +1704,8 @@ export const translations = {
     ownAlias: {
       createAlias: 'Crear alias',
       haveAlias: 'Ya tengo un alias',
+      walletRestore: 'Restaura la wallet vinculada a tu alias. El alias por sí solo no permite acceder a la wallet.',
+      walletClaim: 'Primero crea tu wallet. Dentro podrás revisar el registro e ingresar el código si corresponde.',
       tagline: 'Tu alias, tus llaves. Agrega las rutas de pago que ya usas.',
       nameTitle: 'Elige tu alias',
       nameLabel: 'Tu nombre de alias',
@@ -2996,7 +3008,7 @@ export const translations = {
         'Não foi possível confirmar. Confira o alias, a compatibilidade da carteira e a validade do código. Verifique os destinos antes de tentar novamente.',
     },
     alias: {
-      cardDescription: 'Apelido e chaves públicas',
+      cardDescription: 'Receba com um único nome em Bitcoin, Lightning e Arkade.',
       claimAction: 'Reivindicar apelido',
       claimAnotherAction: 'Registrar outro',
       claimConfirmAction: 'Confirmar e registrar',
@@ -3010,6 +3022,8 @@ export const translations = {
       enableLightning: 'Ativar Lightning com Arkade',
       noLightning: 'O apelido requer Arkade, Bitcoin e Lightning. Ative Lightning para continuar.',
       checkingLightning: 'Verificando o endereço Lightning…',
+      keyChecks:
+        'Verificações locais do QR. Identidade e operador Arkade devem coincidir. Lightning hospedado não publica chave fixa. Salvar uma chave do receptor bloqueia este QR enquanto Lightning estiver ativo.',
       copyAlias: 'Copiar apelido',
       lightningAlias: 'Apelido SatsPath',
       lightningUnverified: 'Não foi possível verificar o apelido para Lightning. Confira o receptor em Avançado.',
@@ -3154,6 +3168,8 @@ export const translations = {
       railsScopeNotice: 'Apenas para este alias. A publicação pode levar alguns minutos.',
       railsSelectLabel: 'Alias para gerenciar',
       railsTitle: 'Trilhos de pagamento',
+      arkDisabled: 'Ark desativado',
+      manage: 'Gerenciar',
       railsUnsavedHint: 'Alterações não salvas.',
       sheetTitle: 'Identidade SatsPath',
       tabClaim: 'Reivindicar',
@@ -3163,6 +3179,8 @@ export const translations = {
     ownAlias: {
       createAlias: 'Criar alias',
       haveAlias: 'Já tenho um alias',
+      walletRestore: 'Restaure a carteira vinculada ao seu alias. O alias sozinho não desbloqueia a carteira.',
+      walletClaim: 'Primeiro crie sua carteira. Nela você poderá revisar o registro e inserir o código se necessário.',
       tagline: 'Seu alias, suas chaves. Adicione as rotas de pagamento que você já usa.',
       nameTitle: 'Escolha seu alias',
       nameLabel: 'Seu nome de alias',

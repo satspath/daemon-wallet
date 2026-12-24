@@ -1,42 +1,82 @@
-/*
- * Design tokens for Daemon Wallet (SatsPath)
- * Single source of truth for colors, typography, spacing.
- * Light theme is :root (ivory), dark theme is html.palette-dark (ink).
- */
+/* Papel uses the same mountain composition in daylight and at night.
+   The selected image is loaded by the surfaces that display it. */
+:root {
+  --dw-paper: #f6f1e6;
+  --dw-landscape: url('/brand/cordillera.jpg');
+  --dw-print: multiply;
+  --dw-serif: Georgia, 'Times New Roman', serif;
+  --dw-ink: #241e19;
+  --dw-text: var(--dw-ink);
+  --dw-contrast: #fffaf3;
+  --dw-muted: #61564a;
+  --dw-signal: #bd3721;
+  --dw-action-text: #9b2f20;
+  --dw-focus: #991d0f;
+  --dw-plate-bg: #faf5e9;
+  --dw-plate-rim: #bfb19b;
+  --dw-plate-shadow: 0 3px 0 #d4c8b6;
+  --dw-surface: #f7f4ee;
+  --dw-surface-hover: #efebe1;
+  --dw-tint: #efe6d9;
+  --dw-rule: rgb(67 49 30 / 0.16);
+  --dw-rule-strong: #bcb1a1;
+  --dw-founders: #9f3023;
+  --dw-founders-hover: #822015;
+  --dw-founders-text: #fff9ef;
+}
+
+html.palette-dark {
+  --dw-paper: #12110f;
+  --dw-landscape: url('/brand/cordillera-noche.jpg');
+  --dw-print: screen;
+  --dw-text: #f7ebd7;
+  --dw-contrast: #211a13;
+  --dw-muted: #c1b5a3;
+  --dw-signal: #ff764c;
+  --dw-action-text: #ffc598;
+  --dw-focus: #ffab79;
+  --dw-plate-bg: #171511;
+  --dw-plate-rim: #564431;
+  --dw-plate-shadow: 0 3px 0 #33291e;
+  --dw-surface: #191714;
+  --dw-surface-hover: #26221c;
+  --dw-tint: #30291f;
+  --dw-rule: rgb(232 204 164 / 0.16);
+  --dw-rule-strong: #65533e;
+  --dw-founders: #ff815b;
+  --dw-founders-hover: #ff9670;
+  --dw-founders-text: #29130a;
+}
 
 :root {
-  /* SatsPath / Daemon Wallet brand palette */
-  --brand-ink: #050506;
-  --brand-smoke: #17191c;
-  --brand-etched: #a7a9a7;
-  --brand-ivory: #eeeae2;
-  --brand-red: #ff273f;
-  --brand-red-text: #a9162a;
-  --brand-red-deep: #a9162a;
+  /* The same semantic colors reach lazy screens, drawers and body portals. */
+  color-scheme: light;
+  --brand-ink: var(--dw-ink);
+  --brand-smoke: #191714;
+  --brand-etched: #c1b5a3;
+  --brand-ivory: #f7ebd7;
+  --brand-red: var(--dw-signal);
+  --brand-red-text: var(--dw-action-text);
+  --brand-red-deep: #822015;
+  --bg: var(--dw-paper);
+  --fg: var(--dw-text);
+  --fg-rgb: 36, 30, 25;
+  --brand-primary: var(--fg);
+  --brand-primary-fg: var(--dw-contrast);
+  --brand-focus: var(--dw-focus);
 
-  /* Background & foreground (ivory ground, ink foreground) */
-  --bg: var(--brand-ivory);
-  --fg: var(--brand-ink);
-  --fg-rgb: 5, 5, 6;
-
-  /* Primary interactive surface & focus tokens */
-  --brand-primary: var(--brand-ink);
-  --brand-primary-fg: var(--brand-ivory);
-  --brand-focus: var(--brand-red-text);
-
-  /* Legacy ramp name retained for compatibility — remapped to restrained
-   * ivory / etched / smoke / ink tones with readable red accent text. */
-  --purple-50: #f7f5f0;
-  --purple-100: #e6e1d7;
-  --purple-200: #cfccc5;
-  --purple-300: #a7a9a7;
-  --purple-400: #767876;
-  --purple-500: #a9162a;
-  --purple-600: #17191c;
-  --purple-700: #050506;
-  --purple-800: #17191c;
-  --purple-900: #0d0e10;
-  --purple-950: #050506;
+  /* Legacy ramp for older controls */
+  --purple-50: var(--dw-surface);
+  --purple-100: var(--dw-tint);
+  --purple-200: var(--dw-rule-strong);
+  --purple-300: var(--dw-plate-rim);
+  --purple-400: var(--dw-muted);
+  --purple-500: var(--dw-action-text);
+  --purple-600: var(--neutral-900);
+  --purple-700: var(--fg);
+  --purple-800: var(--neutral-900);
+  --purple-900: var(--neutral-950);
+  --purple-950: var(--fg);
 
   /* Green ramp — base #60b18a placed at 500 (success) */
   --green-50: #effaf4;
@@ -111,24 +151,24 @@
   --liz: var(--brand-red);
 
   /* Semantic single-shade aliases (backward compat) */
-  --green: var(--green-500);
+  --green: var(--success);
   --greenbg: var(--green-900);
-  --red: var(--red-700);
+  --red: var(--danger);
   --redbg: #590c16;
-  --orange: var(--orange-500);
+  --orange: var(--warning);
   --orangebg: color-mix(in srgb, var(--orange-500) 9%, transparent);
   --yellow: var(--yellow-500);
   --yellowoutlier: #debb20;
-  --grey: #585b58;
-  --danger: var(--red-700);
-  --warning: var(--orange-700);
-  --success: var(--green-500);
+  --grey: var(--dw-muted);
+  --danger: var(--brand-red-text);
+  --warning: var(--orange-800);
+  --success: var(--green-800);
 
   /* Named colors */
-  --black: var(--brand-ink);
-  --white: var(--brand-ivory);
+  --black: var(--fg);
+  --white: var(--bg);
   --cream: var(--brand-ink);
-  --logo-color: var(--brand-ink);
+  --logo-color: var(--fg);
 
   /* Neutral ramp — solid grays via color-mix(fg, bg). Numeric = fg-mix percentage. */
   --neutral-50: color-mix(in oklab, var(--fg) 5%, var(--bg));
@@ -136,7 +176,7 @@
   --neutral-200: color-mix(in oklab, var(--fg) 20%, var(--bg));
   --neutral-300: color-mix(in oklab, var(--fg) 30%, var(--bg));
   --neutral-400: color-mix(in oklab, var(--fg) 40%, var(--bg));
-  --neutral-500: color-mix(in oklab, var(--fg) 55%, var(--bg));
+  --neutral-500: color-mix(in oklab, var(--fg) 64%, var(--bg));
   --neutral-600: color-mix(in oklab, var(--fg) 65%, var(--bg));
   --neutral-700: color-mix(in oklab, var(--fg) 75%, var(--bg));
   --neutral-800: color-mix(in oklab, var(--fg) 84%, var(--bg));
@@ -144,21 +184,21 @@
   --neutral-950: color-mix(in oklab, var(--fg) 96%, var(--bg));
 
   /* UI */
-  --fade-rgb: 238, 234, 226;
+  --fade-rgb: 246, 241, 230;
   --toggle-background: var(--brand-ivory);
-  --bullet-icon-bg: color-mix(in srgb, var(--brand-ink) 7%, var(--brand-ivory));
+  --bullet-icon-bg: var(--dw-tint);
 
   /* Legacy aliases — map old names to new tokens for backward compat */
   --background-color: var(--bg);
   --text-color: var(--fg);
   --heading-font: var(--font-family-heading);
 
-  /* Typography families — Geist for headings & actions (sentence case),
+  /* Typography families — Papel serif for headings, Geist for actions,
    * Geist Mono for data, amounts, addresses, and aliases. */
   --font-family-sans:
     'Geist', 'Geist Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen', 'Ubuntu', 'Cantarell',
     'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
-  --font-family-heading: var(--font-family-sans);
+  --font-family-heading: var(--dw-serif);
   --font-family-mono: 'Geist Mono', monospace;
 
   /* Body / UI scale — Geist. text-base is 16px so iOS Safari doesn't zoom
@@ -190,7 +230,7 @@
   --text-9xl-size: 8rem; /* 128px */
   --text-9xl-line: 1;
 
-  /* Heading / display scale — Geist. Exposed as `text-heading-*` in
+  /* Heading / display scale. Exposed as `text-heading-*` in
      @theme, which bundles font, weight, line-height, and letter-spacing. */
   --heading-sm-size: 1.125rem; /* 18px — small section label */
   --heading-sm-line: 1.5rem; /* 24px — 1.33 */
@@ -223,10 +263,12 @@
   /* Shadows — three-layer (outline + soft + depth).
      Named --elevation-* so app.css @theme can map `--shadow-sm: var(--elevation-sm)`
      without a CSS var cycle. */
-  --elevation-sm: 0 0 0 1px rgb(5 5 6 / 0.06), 0 1px 2px -1px rgb(5 5 6 / 0.06), 0 2px 4px 0 rgb(5 5 6 / 0.04);
-  --elevation-md: 0 0 0 1px rgb(5 5 6 / 0.08), 0 2px 4px -1px rgb(5 5 6 / 0.08), 0 4px 8px 0 rgb(5 5 6 / 0.05);
-  --elevation-lg: 0 0 0 1px rgb(5 5 6 / 0.08), 0 6px 12px -2px rgb(5 5 6 / 0.1), 0 10px 20px 0 rgb(5 5 6 / 0.06);
-  --elevation-xl: 0 0 0 1px rgb(5 5 6 / 0.1), 0 12px 24px -4px rgb(5 5 6 / 0.12), 0 20px 32px 0 rgb(5 5 6 / 0.08);
+  --elevation-sm: 0 0 0 1px rgb(67 49 30 / 0.06), 0 1px 2px -1px rgb(67 49 30 / 0.06), 0 2px 4px 0 rgb(67 49 30 / 0.04);
+  --elevation-md: 0 0 0 1px rgb(67 49 30 / 0.08), 0 2px 4px -1px rgb(67 49 30 / 0.08), 0 4px 8px 0 rgb(67 49 30 / 0.05);
+  --elevation-lg:
+    0 0 0 1px rgb(67 49 30 / 0.08), 0 6px 12px -2px rgb(67 49 30 / 0.1), 0 10px 20px 0 rgb(67 49 30 / 0.06);
+  --elevation-xl:
+    0 0 0 1px rgb(67 49 30 / 0.1), 0 12px 24px -4px rgb(67 49 30 / 0.12), 0 20px 32px 0 rgb(67 49 30 / 0.08);
 
   /* Touch targets — 44px iOS HIG minimum, 48px Material comfort */
   --size-touch-min: 2.75rem; /* 44px */
@@ -237,39 +279,21 @@
 }
 
 html.palette-dark {
-  --bg: var(--brand-ink);
-  --fg: var(--brand-ivory);
-  --fg-rgb: 238, 234, 226;
-
-  --brand-primary: var(--brand-ivory);
-  --brand-primary-fg: var(--brand-ink);
-  --brand-focus: var(--brand-red);
-  --brand-red-text: var(--brand-red);
-
-  --black: var(--brand-ivory);
-  --white: var(--brand-ink);
-  --cream: var(--brand-etched);
-  --grey: var(--brand-etched);
+  color-scheme: dark;
+  --fg-rgb: 247, 235, 215;
+  --fade-rgb: 18, 17, 15;
+  --cream: var(--dw-muted);
   --greenbg: var(--green-950);
-  --orange: var(--orange-400);
   --orangebg: var(--orange-950);
-  --purple10: color-mix(in srgb, var(--brand-ivory) 8%, transparent);
-  --purple20: color-mix(in srgb, var(--brand-ivory) 16%, transparent);
-  --purplebg: var(--brand-smoke);
-  --purpletext: var(--brand-red);
-  --red: var(--brand-red);
   --redbg: var(--red-950);
   --yellow: var(--yellow-400);
   --yellowoutlier: #ffdd46;
-  --fade-rgb: 5, 5, 6;
-  --logo-color: var(--brand-ivory);
-  --toggle-background: var(--brand-ivory);
-  --danger: var(--brand-red);
-  --bullet-icon-bg: var(--brand-smoke);
+  --success: var(--green-300);
+  --warning: var(--orange-300);
 
   /* Shadows — restrained dark mode rims using etched/ivory alpha. */
-  --elevation-sm: 0 0 0 1px rgb(238 234 226 / 0.08), 0 1px 2px -1px rgb(0 0 0 / 0.5), 0 2px 4px 0 rgb(0 0 0 / 0.35);
-  --elevation-md: 0 0 0 1px rgb(238 234 226 / 0.1), 0 2px 4px -1px rgb(0 0 0 / 0.55), 0 4px 8px 0 rgb(0 0 0 / 0.4);
-  --elevation-lg: 0 0 0 1px rgb(238 234 226 / 0.1), 0 6px 12px -2px rgb(0 0 0 / 0.6), 0 10px 20px 0 rgb(0 0 0 / 0.45);
-  --elevation-xl: 0 0 0 1px rgb(238 234 226 / 0.12), 0 12px 24px -4px rgb(0 0 0 / 0.65), 0 20px 32px 0 rgb(0 0 0 / 0.5);
+  --elevation-sm: 0 0 0 1px rgb(232 204 164 / 0.08), 0 1px 2px -1px rgb(0 0 0 / 0.5), 0 2px 4px 0 rgb(0 0 0 / 0.35);
+  --elevation-md: 0 0 0 1px rgb(232 204 164 / 0.1), 0 2px 4px -1px rgb(0 0 0 / 0.55), 0 4px 8px 0 rgb(0 0 0 / 0.4);
+  --elevation-lg: 0 0 0 1px rgb(232 204 164 / 0.1), 0 6px 12px -2px rgb(0 0 0 / 0.6), 0 10px 20px 0 rgb(0 0 0 / 0.45);
+  --elevation-xl: 0 0 0 1px rgb(232 204 164 / 0.12), 0 12px 24px -4px rgb(0 0 0 / 0.65), 0 20px 32px 0 rgb(0 0 0 / 0.5);
 }

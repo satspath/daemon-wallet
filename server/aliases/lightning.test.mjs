@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { createLightningResolver, lnurlpName, selectDestinations } from './lightning.mjs'
 import { isPublicIp, pinnedFetch, publicLookup } from './pinned-fetch.mjs'
-import { createAliasV2, routeV2, takenInV2 } from './v2-worker.mjs'
+import { AliasV2, payAliasV2, takenInV2 } from './v2-worker.mjs'
 
 // Unusual spacing on purpose: the invoice commits to the SHA-256 of these exact characters.
 const metadataFor = (address) => `[["text/plain",  "Pago a ${address} ⚡"], ["text/identifier","${address}"]]`
@@ -232,29 +232,27 @@ test('DNS rebinding: the socket uses the answer that was checked, resolved once'
 })
 
 // ---------------------------------------------------------------------------
-// Worker adapter
+// Worker adapter. Registration and updates through the Worker are covered in v2.test.mjs.
 
-function makeEnv({ on = 'on', v1 = [], fetchImpl, limit = async () => ({ success: true }) } = {}) {
+function makeEnv({ v1 = [], limit = async () => ({ success: true }) } = {}) {
   const data = new Map()
-  const storage = {
-    get: async (k) => structuredClone(data.get(k)),
-    put: async (k, v) => void data.set(k, structuredClone(v)),
-    delete: async (k) => data.delete(k),
-  }
+  const storage = { get: async (k) => structuredClone(data.get(k)) }
   const deps = {
     checkHost: async () => {},
-    fetchImpl: fetchImpl ?? (async (url) => jsonResponse(payFor(url.split('/').pop() + '@blink.sv'))),
-    takenInV1: async (_env, name, domain) => v1.includes(`${name}@${domain}`),
+    fetchImpl: async (url) => jsonResponse(payFor(url.split('/').pop() + '@blink.sv')),
+    isProtectedName: (name) => name === 'chello',
+    slot: (_env, name, domain) => ({
+      get: async () => (v1.includes(`${name}@${domain}`) ? { live: true } : undefined),
+    }),
   }
-  const env = { LIGHTNING_DELEGATION: on, ALIAS_V2_LIMIT: { limit } }
-  let object
+  const env = { LIGHTNING_DELEGATION: 'on', ALIAS_V2_LIMIT: { limit } }
   env.ALIAS_V2 = {
     idFromName: (name) => name,
-    get: () => (object ??= new (createAliasV2(deps))({ storage }, env)),
+    get: () => ({ fetch: (url, init) => new AliasV2({ storage }, env).fetch(new Request(url, init)) }),
   }
   const record = (alias, lightning) => data.set('alias:' + alias, { alias, routes: { lightning }, revision: 1 })
-  const call = (url, init) => routeV2(new Request(url, init), env, deps)
-  return { env, call, record, data }
+  const call = (url, init) => payAliasV2(new Request(url, init), env, deps)
+  return { env, call, record, deps }
 }
 
 test('the Worker answers LUD-16 for v2 aliases on both domains, uncached and open to browsers', async () => {
@@ -270,28 +268,25 @@ test('the Worker answers LUD-16 for v2 aliases on both domains, uncached and ope
 })
 
 test('existing aliases, unknown names and other paths fall through to the current Worker', async () => {
-  const { call, record, env } = makeEnv({ v1: ['truja@satspath.com'] })
-  record('truja@satspath.com', { address: A })
+  const { call, record, deps } = makeEnv({ v1: ['truja@satspath.com'] })
+  for (const alias of ['truja@satspath.com', 'chello@satspath.com', 'ana@satspath.com']) record(alias, { address: A })
   assert.equal(await call('https://satspath.com/.well-known/lnurlp/truja'), null, 'v1 wins')
+  assert.equal(await call('https://satspath.com/.well-known/lnurlp/chello'), null, 'protected')
   assert.equal(await call('https://satspath.com/.well-known/lnurlp/nobody'), null)
-  assert.equal(await call('https://other.example/.well-known/lnurlp/truja'), null)
-  assert.equal(await call('https://satspath.com/api/aliases/v2/available?alias=a@satspath.com'), null)
-  const failing = {
-    takenInV1: async () => {
-      throw new Error('down')
-    },
+  assert.equal(await call('https://other.example/.well-known/lnurlp/ana'), null)
+  assert.equal(await call('https://satspath.com/other'), null)
+  assert.ok(await call('https://satspath.com/.well-known/lnurlp/ana'))
+  deps.slot = () => {
+    throw new Error('down')
   }
-  assert.equal(await routeV2(new Request('https://satspath.com/.well-known/lnurlp/truja'), env, failing), null)
-  const free = await call('https://daemon.satspath.com/api/aliases/v2/available?alias=truja@satspath.com')
-  assert.equal((await free.json()).available, false, 'a v1 name cannot be claimed in v2')
+  assert.equal(await call('https://satspath.com/.well-known/lnurlp/ana'), null)
 })
 
 test('the v1 registration can see v2 names', async () => {
   const { env, record } = makeEnv()
   record('ana@satspath.com', { address: A })
-  const request = new Request('https://daemon.satspath.com/api/aliases/register', { method: 'POST' })
-  assert.equal(await takenInV2(request, env, 'ana', 'satspath.com'), true)
-  assert.equal(await takenInV2(request, env, 'eva', 'satspath.com'), false)
+  assert.equal(await takenInV2(env, 'ana', 'satspath.com'), true)
+  assert.equal(await takenInV2(env, 'eva', 'satspath.com'), false)
 })
 
 test('switching the flag off restores the current Worker at once', async () => {
@@ -300,17 +295,14 @@ test('switching the flag off restores the current Worker at once', async () => {
   assert.ok(await call('https://satspath.com/.well-known/lnurlp/truja'))
   env.LIGHTNING_DELEGATION = 'off'
   assert.equal(await call('https://satspath.com/.well-known/lnurlp/truja'), null)
-  assert.equal(await call('https://daemon.satspath.com/api/aliases/v2/challenge', { method: 'POST' }), null)
 })
 
-test('rate limits are keyed by client and fail closed', async () => {
+test('payment lookups are rate limited by client', async () => {
   const keys = []
-  const limited = makeEnv({ limit: async ({ key }) => (keys.push(key), { success: false }) })
-  limited.record('truja@satspath.com', { address: A })
+  const { call, record } = makeEnv({ limit: async ({ key }) => (keys.push(key), { success: false }) })
+  record('truja@satspath.com', { address: A })
   const headers = { 'cf-connecting-ip': '203.0.113.7' }
-  const res = await limited.call('https://satspath.com/.well-known/lnurlp/truja', { headers })
-  assert.equal(res.status, 429)
-  assert.equal((await res.json()).status, 'ERROR')
+  assert.equal((await call('https://satspath.com/.well-known/lnurlp/truja', { headers })).status, 429)
   assert.deepEqual(keys, ['pay:203.0.113.7'])
   const broken = makeEnv({
     limit: async () => {

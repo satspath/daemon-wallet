@@ -1,64 +1,65 @@
 flowchart TB
-  subgraph CLI["Dispositivo · daemon.satspath.com"]
-    PWA["Daemon Wallet · PWA React"]
-    SW["Arkade · claves de gasto locales"]
-    WASM["SDK SatsPath · WASM"]
+  subgraph Device["Dispositivo · Daemon Wallet"]
+    UI["PWA React · crear, restaurar o desbloquear"]
+    SW["Service Worker de Arkade · firma local"]
+    DB[("Almacenamiento local · saldo, actividad y preferencias")]
+    VERIFY["SatsPath WASM · verifica DNSSEC y perfiles sin claves de gasto"]
+    QUOTE["PaymentRouter · compara costes y vigencia"]
+    CONFIRM["Revisar importe, destino y comisión · confirmar"]
+    RECEIVE["Recibir · QR por método o alias verificado"]
+    UI --> SW <--> DB
+    UI -->|"Enviar a un alias"| VERIFY --> QUOTE
+    UI -->|"Destino directo"| QUOTE
+    QUOTE --> CONFIRM -->|"Revalidar y firmar"| SW
+    UI --> RECEIVE
   end
-  subgraph CF["Cloudflare · servicio de alias"]
-    CFW["Worker · interfaz, directorio, LNURL y NIP-05"]
-    CODE["Worker · valida el código de Founders"]
-    DOB["Durable Objects · destinos y clave Nostr por alias"]
-    ALM["Alarma · firma, publica y verifica la lectura"]
+  subgraph Edge["Cloudflare · servicio de alias"]
+    API["Worker · API de alias · registro público o Founders con código"]
+    REG[("Durable Objects · reservas, destinos y directorio")]
+    SIGN["Publicación y renovación · clave de perfil por alias"]
+    LN["LNURL y /invoice · factura con consentimiento"]
+    V2[("v2 opcional · passkey y rutas en SQLite, publicación aparte")]
+    API --> REG --> SIGN
+    REG --> LN
   end
-  subgraph VPS["VPS de OVH · registro de @daemon.satspath.com"]
-    CADDY["Caddy · TLS y autenticación del origen"]
-    BRIDGE["Bridge de Node.js · registro privado en SQLite"]
-    DAEMON["4 instancias de satspathd · solo en localhost"]
+  subgraph Origin["Origen privado · VPS"]
+    WEB["Caddy · sirve la PWA al Worker"]
+    BRIDGE["Bridge local · registro histórico"]
+    OLD["4 instancias heredadas de satspathd"]
+    BRIDGE --- OLD
   end
-  subgraph EXT["Publicación y verificación"]
-    DOH["DNS sobre HTTPS · Google y Cloudflare"]
-    DNS["DNS · TXT de Arkade y Bitcoin en dominios separados"]
-    NOSTR["Relays Nostr · metadatos y perfil de SatsPath"]
+  subgraph Public["Identidad y descubrimiento"]
+    DNS["TXT · Arkade, Bitcoin en btc y compromiso de perfil según métodos"]
+    DOH["Google y Cloudflare · DNS sobre HTTPS"]
+    PROFILE["NIP-05 y relays Nostr · perfil público firmado"]
+    DNS --> DOH
   end
-  subgraph PAYG["Servicios de cobro"]
-    ARK["Operador · arkade.computer"]
-    AM["Arkade Money · LNURL y facturas"]
-    PAY["Wallet Lightning del pagador"]
+  subgraph Payment["Redes y proveedores"]
+    ARK["Operador arkd · VTXO, activos y liquidación"]
+    BTC["Bitcoin · depósitos y salidas"]
+    SWAP["Solvers · swaps Lightning"]
+    PROVIDER["Arkade Money o Blink · factura BOLT11"]
   end
-  PWA <-->|"HTTPS · reclamo y consulta"| CFW
-  PWA -->|"Firma local"| SW
-  PWA -->|"Verifica el alias"| WASM
-  PWA -->|"Consulta al operador"| ARK
-  WASM -.->|"Dos pruebas DNSSEC para Recibir"| DOH
-  DOH -.->|"Consulta TXT"| DNS
-  WASM -.->|"Verificación opcional del perfil"| NOSTR
-  CFW ==>|"A · @daemon.satspath.com"| CADDY
-  CADDY ==>|"Red local"| BRIDGE
-  BRIDGE ==>|"Una instancia por nombre"| DAEMON
-  CFW -->|"B · @satspath.com"| CODE
-  CODE -->|"Reserva de Founders"| DOB
-  CFW -->|"Rutas confirmadas de ambos dominios"| DOB
-  CFW -->|"Publica TXT de ambos dominios"| DNS
-  DOB -->|"Al confirmar y 7 días antes del vencimiento"| ALM
-  ALM -.->|"Eventos 0 y 30078 · vigencia del perfil de 30 días"| NOSTR
-  CFW -.->|"Comprueba el receptor Lightning activo"| AM
-  PAY -->|"Consulta el alias Lightning"| CFW
-  PAY -->|"Solicita la factura al proveedor"| AM
+  WEB -->|"Archivos vía Worker"| UI
+  UI -->|"Registro o cambios firmados de métodos"| API
+  UI -.->|"Control de alias sin crear wallet"| V2
+  SIGN -->|"TXT por método"| DNS
+  SIGN -->|"Eventos 0 y 30078 · renovación 7 días antes de caducar"| PROFILE
+  DOH -->|"Dos pruebas coincidentes"| VERIFY
+  REG -->|"Directorio"| RECEIVE
+  VERIFY -->|"Verificación del alias"| RECEIVE
+  PROFILE -->|"Comprobar QR de alias"| RECEIVE
+  QUOTE <-->|"Factura del piloto"| LN
+  LN <--> PROVIDER
+  SW <--> ARK
+  SW <--> SWAP
+  ARK <--> BTC
+  DB -.->|"Copia opcional de datos cifrados"| BACKUP["Nostr · copia de seguridad"]
 
-  style CLI fill:#eff6ff,stroke:#2563eb,color:#1e3a8a
-  style PAYG fill:#f0f9ff,stroke:#0284c7,color:#0c4a6e
-  style CF fill:#fff7ed,stroke:#ea580c,color:#7c2d12
-  style VPS fill:#f5f3ff,stroke:#7c3aed,color:#4c1d95
-  style EXT fill:#ecfdf5,stroke:#059669,color:#064e3b
-
-  classDef cliNode fill:#ffffff,stroke:#2563eb,color:#0f172a
-  classDef payNode fill:#ffffff,stroke:#0284c7,color:#0f172a
-  classDef cfNode fill:#ffffff,stroke:#ea580c,color:#0f172a
-  classDef vpsNode fill:#ffffff,stroke:#7c3aed,color:#0f172a
-  classDef extNode fill:#ffffff,stroke:#059669,color:#0f172a
-
-  class PWA,SW,WASM cliNode
-  class PAY,ARK,AM payNode
-  class CFW,CODE,DOB,ALM cfNode
-  class CADDY,BRIDGE,DAEMON vpsNode
-  class DOH,DNS,NOSTR extNode
+  style Device fill:#f5f4ef,stroke:#767470,color:#18191b
+  style Edge fill:#fff2f2,stroke:#af2338,color:#751023
+  style Origin fill:#f5f6fc,stroke:#65739b,color:#2a3760
+  style Public fill:#eff8f7,stroke:#46756d,color:#174039
+  style Payment fill:#fdf7ec,stroke:#a97d30,color:#6a4614
+  classDef core fill:#202125,stroke:#202125,color:#f5f4ed
+  class UI,API,ARK,WEB,DNS core

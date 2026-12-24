@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useState } from 'react'
+import { type ChangeEvent, useContext, useEffect, useMemo, useState } from 'react'
 import { Fingerprint } from 'lucide-react'
 import Button from '../../components/Button'
 import ButtonsOnBottom from '../../components/ButtonsOnBottom'
@@ -9,6 +9,8 @@ import InputPassword from '../../components/InputPassword'
 import Padded from '../../components/Padded'
 import SegmentedControl from '../../components/SegmentedControl'
 import { TextSecondary } from '../../components/Text'
+import { FlowContext } from '../../providers/flow'
+import { isExactTesterAuthOrigin } from '../../lib/aliasClaim'
 import { NavigationContext, Pages } from '../../providers/navigation'
 import { useTranslation } from '../../providers/language'
 import { ALIAS_DOMAINS, FOUNDERS_DOMAIN, isAliasName, publicRoutes, type AliasDomain } from '../../lib/externalAlias'
@@ -28,11 +30,13 @@ type Step = 'name' | 'routes' | 'review'
 type Availability = 'idle' | 'checking' | 'available' | 'taken' | 'unknown'
 
 export default function AliasCreate() {
-  const { navigate } = useContext(NavigationContext)
+  const { navigate, screen } = useContext(NavigationContext)
   const { t } = useTranslation()
   const [step, setStep] = useState<Step>('name')
   const [name, setName] = useState('')
-  const [domain, setDomain] = useState<AliasDomain>('daemon.satspath.com')
+  const [domain, setDomain] = useState<AliasDomain>(
+    screen === Pages.AliasFounders ? FOUNDERS_DOMAIN : 'daemon.satspath.com',
+  )
   const [foundersCode, setFoundersCode] = useState('')
   const [availability, setAvailability] = useState<Availability>('idle')
   const [draft, setDraft] = useState<RoutesDraft>({ onchain: '', lightning: '' })
@@ -45,6 +49,8 @@ export default function AliasCreate() {
   const validName = isAliasName(name)
   const parsed = useMemo(() => parseDraft(draft), [draft])
   const live = aliasServiceAvailable()
+  const walletClaim = !live && isExactTesterAuthOrigin()
+  const { setInitInfo } = useContext(FlowContext)
 
   // Debounced availability check; nothing is sent while the name is invalid.
   useEffect(() => {
@@ -63,13 +69,17 @@ export default function AliasCreate() {
   }, [alias, validName, live])
 
   const needsCode = domain === FOUNDERS_DOMAIN
-  const nameReady =
-    validName && availability !== 'taken' && availability !== 'checking' && (!needsCode || !!foundersCode)
+  const nameReady = walletClaim
+    ? validName
+    : validName && availability !== 'taken' && availability !== 'checking' && (!needsCode || !!foundersCode)
 
   const back = () => {
     setError('')
     if (step === 'review') return setStep('routes')
-    if (step === 'routes') return setStep('name')
+    if (step === 'routes') {
+      setFoundersCode('')
+      return setStep('name')
+    }
     navigate(Pages.Init)
   }
 
@@ -98,7 +108,10 @@ export default function AliasCreate() {
       navigate(Pages.AliasHome)
     } catch (e) {
       setError(controlErrorText(e instanceof AliasControlFailure ? e.code : 'failed', t))
-      if (e instanceof AliasControlFailure && (e.code === 'taken' || e.code === 'founders_code')) setStep('name')
+      if (e instanceof AliasControlFailure && (e.code === 'taken' || e.code === 'founders_code')) {
+        setFoundersCode('')
+        setStep('name')
+      }
     } finally {
       setClaiming(false)
     }
@@ -132,7 +145,7 @@ export default function AliasCreate() {
       <Content noRefresh>
         <Padded>
           <div className='own-alias-body'>
-            {!live ? <p className='own-alias-note'>{t('ownAlias.errPreviewHost')}</p> : null}
+            {!live && !walletClaim ? <p className='own-alias-note'>{t('ownAlias.errPreviewHost')}</p> : null}
             {step === 'name' ? (
               <>
                 <Input
@@ -155,19 +168,26 @@ export default function AliasCreate() {
                   <SegmentedControl
                     options={[...ALIAS_DOMAINS]}
                     selected={domain}
-                    onChange={(v) => setDomain(v as AliasDomain)}
+                    onChange={(v) => {
+                      if (v !== domain) setFoundersCode('')
+                      setDomain(v as AliasDomain)
+                    }}
                     getLabel={(v) => '@' + v}
                   />
                 </div>
-                {needsCode ? (
+                {needsCode && !walletClaim ? (
                   <div className='own-alias-field'>
-                    <InputPassword label={t('ownAlias.foundersLabel')} onChange={(v: string) => setFoundersCode(v)} />
+                    <InputPassword
+                      label={t('ownAlias.foundersLabel')}
+                      onChange={(event: ChangeEvent<HTMLInputElement>) => setFoundersCode(event.currentTarget.value)}
+                    />
                     <TextSecondary wrap>{t('ownAlias.foundersHint')}</TextSecondary>
                   </div>
                 ) : null}
               </>
             ) : null}
 
+            {walletClaim ? <TextSecondary wrap>{t('ownAlias.walletClaim')}</TextSecondary> : null}
             {step === 'routes' ? (
               <>
                 <TextSecondary wrap>{t('ownAlias.routesHint')}</TextSecondary>
@@ -230,7 +250,11 @@ export default function AliasCreate() {
           <Button
             label={t('ownAlias.continue')}
             disabled={!nameReady}
-            onClick={() => setStep('routes')}
+            onClick={() => {
+              if (!walletClaim) return setStep('routes')
+              setInitInfo({ walletMode: 'static', aliasDraft: { name, founder: needsCode } })
+              navigate(Pages.InitPassword)
+            }}
             testId='alias-next'
           />
         ) : step === 'routes' ? (

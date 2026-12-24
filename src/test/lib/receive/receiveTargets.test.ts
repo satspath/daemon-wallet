@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   receiveMethods,
+  aliasRequests,
   receiveTarget,
   type ReceiveInputs,
   type ReceiveMethod,
@@ -99,4 +100,23 @@ describe('receiveMethods', () => {
   it('respects the limits that blank an address', () => {
     expect(receiveMethods({ ...base, btc: '' })).not.toContain('btc')
   })
+})
+
+it('builds only published alias routes and avoids amountless Lightning for exact requests', () => {
+  const state = {
+    alias: 'bob@satspath.com',
+    revision: 2,
+    digest: 'f'.repeat(64),
+    pending: false,
+    rails: { lightning: true, ark: false, onchain: true },
+    lightningAddress: 'external@blink.sv',
+  }
+  const links = aliasRequests(state, 'ark1hidden', 'bc1x')
+  expect(links.Arkade).toBeUndefined()
+  expect(links.Lightning).toBe(state.lightningAddress)
+  expect(links.BIP21).toBe(encodeBitcoinLink({ address: 'bc1x', lightning: state.lightningAddress }))
+  const exact = aliasRequests(state, 'ark1hidden', 'bc1x', 500)
+  expect(exact.Lightning).toBeUndefined()
+  expect(exact.BIP21).toBe(exact.Bitcoin)
+  expect(aliasRequests({ ...state, pending: true }, 'ark1hidden', 'bc1x')).toEqual({})
 })

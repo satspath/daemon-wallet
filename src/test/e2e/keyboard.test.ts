@@ -16,8 +16,9 @@ const tr = translations.en
 // helper function to navigate to keyboard
 async function openKeyboard(page: Page) {
   await navigateHome(page)
-  await page.getByText(tr.wallet.receive).click()
+  await page.getByTestId('home-action-receive').click()
   await page.getByText(tr.receive.addAmount).click()
+  await page.locator('input[name="receive-amount-sheet"]').click()
   await page.waitForSelector(`text=${tr.common.save}`, { state: 'visible' })
 }
 

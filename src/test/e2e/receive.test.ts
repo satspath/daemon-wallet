@@ -68,6 +68,7 @@ test.skip('changing amount should update the invoice (sats mode)', async ({ page
 
   // fill amount to receive if provided
   await page.getByText(tr.receive.addAmount).click()
+  if (isMobile) await page.locator('input[name="receive-amount-sheet"]').click()
   if (isMobile) {
     await handleKeyboardInput(page, sats)
   } else {
@@ -124,6 +125,7 @@ test.skip('changing amount should update the invoice (fiat mode)', async ({ page
 
   // fill amount to receive if provided
   await page.getByText(tr.receive.addAmount).click()
+  if (isMobile) await page.locator('input[name="receive-amount-sheet"]').click()
   if (isMobile) {
     await handleKeyboardInput(page, usds, 2)
   } else {

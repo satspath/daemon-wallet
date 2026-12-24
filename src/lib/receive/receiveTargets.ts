@@ -63,3 +63,22 @@ export function receiveTarget(method: ReceiveMethod, i: ReceiveInputs): ReceiveT
       return i.quote ? target(i.quote.value, 'token', i.quote.destination) : undefined
   }
 }
+
+/** Only include signed destinations. A reusable Lightning address cannot bind an exact invoice amount. */
+export function aliasRequests(
+  state: import('../aliasRails').AliasRailsState,
+  arkAddress: string,
+  boardingAddress: string,
+  sats?: number,
+) {
+  if (state.pending) return {}
+  const address = state.rails.onchain ? boardingAddress : ''
+  const ark = state.rails.ark ? arkAddress : ''
+  const lightning = state.rails.lightning && !sats && !state.hasBolt12 ? (state.lightningAddress ?? state.alias) : ''
+  return {
+    BIP21: address || ark ? encodeBitcoinLink({ address, ark, lightning, sats }) : undefined,
+    Bitcoin: address ? (sats ? encodeBitcoinLink({ address, sats }) : address) : undefined,
+    Arkade: ark ? (sats ? encodeBitcoinLink({ ark, sats }) : ark) : undefined,
+    Lightning: lightning || undefined,
+  }
+}

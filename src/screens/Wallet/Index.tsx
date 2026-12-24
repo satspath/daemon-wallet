@@ -8,7 +8,6 @@ import { operatorErrorText } from '../../lib/operator'
 import { ConfigContext } from '../../providers/config'
 import HomeIcon from '../../icons/Home'
 import Content from '../../components/Content'
-import FlexCol from '../../components/FlexCol'
 import { NavigationContext } from '../../providers/navigation'
 import { NudgeContext } from '../../providers/nudge'
 import { AnnouncementContext } from '../../providers/announcements'
@@ -60,7 +59,6 @@ export default function Wallet() {
   const dismissed = (config?.dismissedBanners ?? []).includes('pwa-install')
   const showPwaBanner = pwaCanInstall() && (isIOS() || isAndroid()) && !pwaInstalled && !dismissed
   const pwaBannerVisible = Boolean(nudgeCheckComplete && showPwaBanner)
-  const hasHomeNotices = Boolean(nudgeVisible || pwaBannerVisible)
 
   const pwaDescription = isIOS() ? t('wallet.installIosDescription') : t('wallet.installAndroidDescription')
 
@@ -136,10 +134,7 @@ export default function Wallet() {
           maskedBalance={maskedPortfolioBalance}
         />
         <WalletStaggerContainer animate={shouldStagger} className='home-stack dw-home-stack' hold={bootAnimActive}>
-          <WalletStaggerChild
-            animate={shouldStagger}
-            className={shouldStagger && !bootAnimActive ? 'dw-hero-zone dw-hero-zone--enter' : 'dw-hero-zone'}
-          >
+          <WalletStaggerChild animate={shouldStagger} className='dw-hero-zone'>
             <div className='dw-hero-chassis'>
               <PortfolioHero ref={balanceRef} collapseProgress={balanceCollapseProgress} />
               <HomeQuickActions operatorUnavailable={operatorInfo.unreachable || Boolean(revalidatingOperator)} />
@@ -156,35 +151,7 @@ export default function Wallet() {
             </div>
           </WalletStaggerChild>
 
-          {hasHomeNotices ? (
-            <WalletStaggerChild animate={shouldStagger}>
-              <FlexCol gap='0.75rem'>
-                {nudgeVisible ? nudge : null}
-                {pwaBannerVisible ? (
-                  <DismissibleBanner
-                    id='pwa-install'
-                    icon={<HomeIcon />}
-                    title={t('wallet.addArkadeToHome')}
-                    description={pwaDescription}
-                    action={
-                      canPromptInstall()
-                        ? {
-                            label: t('wallet.install'),
-                            onClick: async () => {
-                              const outcome = await promptPwaInstall().catch(() => null)
-                              if (outcome) dismissPwaBanner()
-                            },
-                          }
-                        : undefined
-                    }
-                    onDismiss={dismissPwaBanner}
-                    visible={pwaBannerVisible}
-                  />
-                ) : null}
-              </FlexCol>
-            </WalletStaggerChild>
-          ) : null}
-
+          {nudgeVisible ? <WalletStaggerChild animate={shouldStagger}>{nudge}</WalletStaggerChild> : null}
           <WalletStaggerChild animate={shouldStagger}>
             <div className='dw-dashboard-grid'>
               <div className='dw-slot dw-slot--assets'>
@@ -198,6 +165,29 @@ export default function Wallet() {
               </div>
             </div>
           </WalletStaggerChild>
+          {pwaBannerVisible ? (
+            <WalletStaggerChild animate={shouldStagger}>
+              <DismissibleBanner
+                id='pwa-install'
+                icon={<HomeIcon />}
+                title={t('wallet.addArkadeToHome')}
+                description={pwaDescription}
+                action={
+                  canPromptInstall()
+                    ? {
+                        label: t('wallet.install'),
+                        onClick: async () => {
+                          const outcome = await promptPwaInstall().catch(() => null)
+                          if (outcome) dismissPwaBanner()
+                        },
+                      }
+                    : undefined
+                }
+                onDismiss={dismissPwaBanner}
+                visible={pwaBannerVisible}
+              />
+            </WalletStaggerChild>
+          ) : null}
         </WalletStaggerContainer>
       </div>
     </Content>

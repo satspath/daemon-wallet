@@ -77,7 +77,7 @@ const SERVER_ERRORS: Record<string, AliasControlError> = {
 
 /** The hosted wallet talks to the real service; the dev server talks to the local mock. */
 export const aliasServiceAvailable = (loc: Pick<Location, 'protocol' | 'hostname'> = window.location): boolean =>
-  (loc.protocol === 'https:' && loc.hostname === 'daemon.satspath.com') ||
+  (import.meta.env.VITE_ALIAS_V2 === 'true' && loc.protocol === 'https:' && loc.hostname === 'daemon.satspath.com') ||
   (import.meta.env.DEV && loc.hostname === 'localhost')
 
 export const passkeysSupported = (): boolean =>

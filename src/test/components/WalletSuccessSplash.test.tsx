@@ -60,11 +60,13 @@ describe('WalletSuccessSplash', () => {
     expect(splash.parentElement).toBe(document.body)
     expect(pageContainer).not.toContainElement(splash)
     expect(document.documentElement).toHaveClass('wallet-success-surface-active')
-    expect(themeColorMeta).toHaveAttribute('content', '#050506')
+    expect(themeColorMeta).toHaveAttribute('content', '#fff')
+    setDocumentThemeColor('#12110f')
+    expect(themeColorMeta).toHaveAttribute('content', '#12110f')
 
     unmount()
     expect(document.documentElement).not.toHaveClass('wallet-success-surface-active')
-    expect(themeColorMeta).toHaveAttribute('content', '#fff')
+    expect(themeColorMeta).toHaveAttribute('content', '#12110f')
     pageContainer.remove()
   })
 

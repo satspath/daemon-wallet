@@ -1,72 +1,221 @@
-// Connects the v2 alias service to the private Cloudflare Worker. See docs/lightning-delegation.md.
-//
-// One Durable Object holds every v2 alias, so nonces, revisions and claims are serialized.
-// The existing (v1) registry always wins: a v2 record can never shadow an alias it already serves.
-import { createAliasService } from './v2.mjs'
-import { createLightningResolver, lnurlError, lnurlpName } from './lightning.mjs'
+import { aliasJson, createAliasService, parseAlias, registrationTarget } from './v2.mjs'
+import { createLightningResolver, LightningError, lnurlError, lnurlpName, lnurlReply } from './lightning.mjs'
 
-const DAEMON = 'daemon.satspath.com'
-const FOUNDERS = 'satspath.com'
-const API = '/api/aliases/v2/'
+const RP_ID = 'daemon.satspath.com'
+const ORIGIN = 'https://' + RP_ID
+const PREFIX = '/api/aliases/v2/'
+const HOSTS = [RP_ID, 'satspath.com']
+// Only this module can address the registry with these. Public requests keep the ORIGIN URL and
+// get a new set of headers, so neither can be supplied from outside.
+const ROUTE_URL = 'https://registry.internal/lightning/'
+const CHECKS = 'x-lightning-checks'
+const EXPIRY_BATCH = 64 // Two keys per challenge, up to 128 deletes per call.
+const error = (status, code) => aliasJson(status, { error: code })
 
-/** Kill switch: anything but "on" leaves every request to the existing Worker. */
-const isOn = (env) => env.LIGHTNING_DELEGATION === 'on'
-
-const stub = (env) => env.ALIAS_V2.get(env.ALIAS_V2.idFromName('v2'))
+/** Kill switch for Lightning delegation. It also needs the Worker's public-address check. */
+const lightningResolver = (env, { checkHost, fetchImpl }) =>
+  env.LIGHTNING_DELEGATION === 'on' && checkHost
+    ? createLightningResolver({ checkHost, fetchImpl, enabled: () => true })
+    : undefined
 
 /**
- * @param {{ checkHost: (host: string) => Promise<void>,
- *   takenInV1: (env: any, name: string, domain: string) => Promise<boolean>, fetchImpl?: typeof fetch }} deps
+ * Providers are contacted here, never inside the registry transaction. The registry decides which
+ * of these results matter: a destination the owner already had may be offline.
  */
-export const createAliasV2 = ({ checkHost, takenInV1, fetchImpl }) =>
-  class AliasV2 {
-    constructor(ctx, env) {
-      this.service = createAliasService({
-        store: {
-          get: (key) => ctx.storage.get(key),
-          put: (key, value) => ctx.storage.put(key, value),
-          delete: (key) => ctx.storage.delete(key),
-        },
-        origins: ['https://' + DAEMON],
-        rpId: DAEMON,
-        foundersCode: env.FOUNDERS_CODE,
-        isReserved: (name, domain) => takenInV1(env, name, domain),
-        lightning: createLightningResolver({ checkHost, fetchImpl, enabled: () => isOn(env) }),
-        limit: async (kind, ip) => (await env.ALIAS_V2_LIMIT.limit({ key: kind + ':' + ip })).success,
-      })
-    }
-
-    async fetch(request) {
-      return (await this.service.handle(request)) ?? new Response(null, { status: 404 })
-    }
-  }
-
-/** Call first in the Worker's fetch handler. Null means: continue with the existing routes. */
-export async function routeV2(request, env, { takenInV1 }) {
-  if (!isOn(env)) return null
-  const { hostname, pathname } = new URL(request.url)
-  if (hostname === DAEMON && pathname.startsWith(API)) return stub(env).fetch(request)
-
-  const name = lnurlpName(pathname)
-  if (!name || (hostname !== DAEMON && hostname !== FOUNDERS)) return null
+async function checkDestinations(body, resolver) {
+  let lightning
   try {
-    if (await takenInV1(env, name, hostname)) return null
+    lightning = JSON.parse(new TextDecoder().decode(body))?.routes?.lightning
   } catch {
-    return null // The existing routes answer when their registry cannot be read here.
+    return {} // The service answers bad_json.
   }
+  const addresses = [lightning?.address, lightning?.fallback].filter((a) => typeof a === 'string' && a.length <= 320)
+  const results = await Promise.all(
+    addresses.map(async (address) => {
+      if (!resolver) return [address, 'lightning_disabled']
+      try {
+        await resolver.resolveAddress(address)
+        return [address, 'ok']
+      } catch (e) {
+        return [address, e.code]
+      }
+    }),
+  )
+  return Object.fromEntries(results)
+}
+
+// Bound chunked uploads at the edge, before forwarding anything to the shared object.
+async function readBody(request) {
+  const bytes = new Uint8Array(16_384)
+  if (!request.body) return new Uint8Array(0)
+  const reader = request.body.getReader()
+  let offset = 0
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    if (offset + value.byteLength > bytes.length) {
+      await reader.cancel()
+      return null
+    }
+    bytes.set(value, offset)
+    offset += value.byteLength
+  }
+  return bytes.subarray(0, offset)
+}
+
+export async function handleAliasV2(request, env, { slot, isProtectedName, checkHost, fetchImpl }) {
+  const url = new URL(request.url)
+  if (url.origin !== ORIGIN || !url.pathname.startsWith(PREFIX)) return error(404, 'not_found')
+  const { method } = request
+  if (method !== 'GET' && method !== 'POST') return error(405, 'method_not_allowed')
+  if (method === 'POST' && request.headers.get('origin') !== ORIGIN) return error(403, 'origin')
+  if (method === 'POST' && url.search) return error(400, 'query_not_allowed')
+
   try {
-    const response = await stub(env).fetch(request)
-    return response.status === 404 ? null : response
+    const key = request.headers.get('cf-connecting-ip') || 'unknown'
+    if (!(await env.ALIAS_V2_LIMIT.limit({ key })).success) return error(429, 'rate_limited')
+
+    const route = url.pathname.slice(PREFIX.length)
+    const resolver = lightningResolver(env, { checkHost, fetchImpl })
+    if (method === 'GET' && route === 'lightning') {
+      // Answered without storage: the service only validates the address and asks the provider.
+      return await createAliasService({ store: null, origins: [ORIGIN], rpId: RP_ID, lightning: resolver }).handle(
+        request,
+      )
+    }
+    let target, body
+    if (method === 'GET' && route === 'available') target = parseAlias(url.searchParams.get('alias'))
+    if (method === 'POST' && route !== 'challenge') {
+      if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type') || ''))
+        return error(415, 'json_only')
+      body = await readBody(request)
+      if (!body) return error(413, 'too_large')
+      if (route === 'register') {
+        try {
+          target = registrationTarget(JSON.parse(new TextDecoder().decode(body)))
+        } catch {
+          return error(400, 'bad_json')
+        }
+      }
+    }
+
+    // The legacy directory owns these names even when the v2 database is empty.
+    if (target && (isProtectedName(target.name) || (await slot(env, target.name, target.domain).get()))) {
+      return method === 'GET' ? aliasJson(200, { alias: target.alias, available: false }) : error(409, 'taken')
+    }
+
+    const registry = env.ALIAS_V2.get(env.ALIAS_V2.idFromName('registry'))
+    const headers = method === 'POST' ? { origin: ORIGIN, 'content-type': 'application/json' } : {}
+    if (route === 'register' || route === 'update')
+      headers[CHECKS] = encodeURIComponent(JSON.stringify(await checkDestinations(body, resolver)))
+    return await registry.fetch(request.url, { method, headers, body })
+  } catch {
+    return error(503, 'unavailable')
+  }
+}
+
+/**
+ * LUD-16 for aliases held in the registry. Call it before the Worker's own lnurlp route, on both
+ * hosts. Null means: continue with the existing routes. The v1 directory always wins.
+ */
+export async function payAliasV2(request, env, { slot, isProtectedName, checkHost, fetchImpl }) {
+  const { hostname, pathname } = new URL(request.url)
+  const name = lnurlpName(pathname)
+  const resolver = lightningResolver(env, { checkHost, fetchImpl })
+  if (!name || !HOSTS.includes(hostname) || !resolver) return null
+  let route
+  try {
+    if (isProtectedName(name) || (await slot(env, name, hostname).get())) return null
+    const registry = env.ALIAS_V2.get(env.ALIAS_V2.idFromName('registry'))
+    const response = await registry.fetch(ROUTE_URL + name + '@' + hostname)
+    if (response.status !== 200) return null
+    route = await response.json()
+  } catch {
+    return null // The existing routes answer when either registry cannot be read.
+  }
+  if (request.method !== 'GET') return lnurlError('Method not allowed', 405)
+  try {
+    const key = 'pay:' + (request.headers.get('cf-connecting-ip') || 'unknown')
+    if (!(await env.ALIAS_V2_LIMIT.limit({ key })).success) return lnurlError('Too many requests', 429)
+    return lnurlReply(await resolver.resolveRoute(route))
   } catch {
     return lnurlError()
   }
 }
 
-/** The v1 registration must refuse names held here. Throws if the registry cannot answer. */
-export async function takenInV2(request, env, name, domain) {
-  const url = `https://${DAEMON}${API}alias/${encodeURIComponent(`${name}@${domain}`)}`
-  const headers = { 'cf-connecting-ip': request.headers.get('cf-connecting-ip') ?? 'unknown' }
-  const { status } = await stub(env).fetch(new Request(url, { headers }))
+/** For the v1 registration: it must refuse names held here. Throws if the registry cannot answer. */
+export async function takenInV2(env, name, domain) {
+  const registry = env.ALIAS_V2.get(env.ALIAS_V2.idFromName('registry'))
+  const { status } = await registry.fetch(ROUTE_URL + name + '@' + domain)
   if (status !== 200 && status !== 404) throw new Error('alias_v2')
   return status === 200
+}
+
+// One registry keeps alias ownership, the reverse credential index and challenges
+// in the same transaction. The existing AliasRoutes objects keep their own alarms.
+export class AliasV2 {
+  constructor(ctx, env) {
+    this.storage = ctx.storage
+    this.env = env
+  }
+
+  async fetch(request) {
+    if (request.url.startsWith(ROUTE_URL)) {
+      const rec = await this.storage.get('alias:' + request.url.slice(ROUTE_URL.length))
+      return rec ? Response.json(rec.routes.lightning ?? null) : new Response(null, { status: 404 })
+    }
+    const checks = JSON.parse(decodeURIComponent(request.headers.get(CHECKS) ?? '{}'))
+    // Transaction callbacks may retry. Read the stream once outside the transaction.
+    const body = request.body ? await request.arrayBuffer() : undefined
+    return this.storage.transaction(async (tx) => {
+      const store = {
+        get: (key) => tx.get(key),
+        delete: (key) => tx.delete(key),
+        async put(key, value) {
+          await tx.put(key, value)
+          if (key.startsWith('nonce:')) {
+            await tx.put('expiry:' + value.expiresAt + ':' + key, key)
+            if ((await tx.getAlarm()) === null) await tx.setAlarm(value.expiresAt)
+          }
+        },
+      }
+      const service = createAliasService({
+        store,
+        rpId: RP_ID,
+        origins: [ORIGIN],
+        foundersCode: this.env.FOUNDERS_CODE,
+        lightning: {
+          async resolveAddress(address) {
+            const result = Object.hasOwn(checks, address) ? checks[address] : 'lightning_unavailable'
+            if (result !== 'ok') throw new LightningError(result)
+          },
+        },
+      })
+      const response = await service.handle(
+        new Request(request.url, { method: request.method, headers: request.headers, body }),
+      )
+      // The service converts storage failures to 500. Never commit half a registration.
+      if (!response || response.status >= 500) throw new Error('Alias transaction failed')
+      if (this.env.WALLET_REVISION) response.headers.set('x-wallet-revision', this.env.WALLET_REVISION)
+      return response
+    })
+  }
+
+  async alarm() {
+    await this.storage.transaction(async (tx) => {
+      const now = Date.now()
+      const entries = await tx.list({ prefix: 'expiry:', limit: EXPIRY_BATCH })
+      const expired = []
+      for (const [index, key] of entries) {
+        const expiresAt = Number(index.split(':')[1])
+        if (expiresAt > now) {
+          await tx.setAlarm(expiresAt)
+          break
+        }
+        expired.push(index, key)
+      }
+      if (expired.length) await tx.delete(expired)
+      if (expired.length === EXPIRY_BATCH * 2) await tx.setAlarm(now + 1000)
+    })
+  }
 }

@@ -276,11 +276,7 @@ function getGeometry(variant: SignalFieldVariant) {
   return (fields[variant] ??= builders[variant]())
 }
 
-/**
- * Original parametric SatsPath "En registro" optical engraving field.
- * Always renders on dark ink / smoked glass plates with ivory guilloche threads
- * and a single vivid #FF273F signal path terminating at a lit signal point.
- */
+/** The engraving follows the same ink and signal colors as the rest of Papel. */
 export default function SignalField({ variant = 'hero', className }: SignalFieldProps) {
   const rawId = useId()
   const uid = useMemo(() => rawId.replace(/[^a-zA-Z0-9_-]/g, ''), [rawId])
@@ -315,14 +311,14 @@ export default function SignalField({ variant = 'hero', className }: SignalField
           <rect x='0' y='0' width={geometry.width} height={geometry.height} fill={`url(#${fadeId})`} />
         </mask>
         <linearGradient id={signalFadeId} x1='0%' y1='0%' x2='100%' y2='0%'>
-          <stop offset='0%' stopColor='#FF273F' stopOpacity='0.14' />
-          <stop offset='35%' stopColor='#FF273F' stopOpacity='0.78' />
-          <stop offset='100%' stopColor='#FF273F' stopOpacity='1' />
+          <stop offset='0%' stopColor='var(--dw-signal)' stopOpacity='0.14' />
+          <stop offset='35%' stopColor='var(--dw-signal)' stopOpacity='0.78' />
+          <stop offset='100%' stopColor='var(--dw-signal)' stopOpacity='1' />
         </linearGradient>
         <radialGradient id={haloId} cx='50%' cy='50%' r='50%'>
-          <stop offset='0%' stopColor='#FF273F' stopOpacity='0.65' />
-          <stop offset='40%' stopColor='#FF273F' stopOpacity='0.24' />
-          <stop offset='100%' stopColor='#FF273F' stopOpacity='0' />
+          <stop offset='0%' stopColor='var(--dw-signal)' stopOpacity='0.65' />
+          <stop offset='40%' stopColor='var(--dw-signal)' stopOpacity='0.24' />
+          <stop offset='100%' stopColor='var(--dw-signal)' stopOpacity='0' />
         </radialGradient>
       </defs>
 
@@ -333,7 +329,7 @@ export default function SignalField({ variant = 'hero', className }: SignalField
           y1={round(terminal.y)}
           x2={geometry.width}
           y2={round(terminal.y)}
-          stroke='#A7A9A7'
+          stroke='var(--dw-muted)'
           strokeOpacity='0.16'
           strokeWidth='0.6'
           strokeDasharray='2 5'
@@ -344,7 +340,7 @@ export default function SignalField({ variant = 'hero', className }: SignalField
           <path
             key={thread.id}
             d={thread.d}
-            stroke='#A7A9A7'
+            stroke='var(--dw-muted)'
             strokeOpacity={thread.opacity}
             strokeWidth={thread.strokeWidth}
           />
@@ -355,7 +351,7 @@ export default function SignalField({ variant = 'hero', className }: SignalField
           <path
             key={thread.id}
             d={thread.d}
-            stroke='#EEEAE2'
+            stroke='var(--dw-text)'
             strokeOpacity={thread.opacity}
             strokeWidth={thread.strokeWidth}
           />
@@ -366,7 +362,7 @@ export default function SignalField({ variant = 'hero', className }: SignalField
           className='sf-trace'
           pathLength={1}
           d={geometry.signalPath}
-          stroke='#FF273F'
+          stroke='var(--dw-signal)'
           strokeOpacity='0.16'
           strokeWidth='5.5'
           strokeLinecap='round'
@@ -396,11 +392,16 @@ export default function SignalField({ variant = 'hero', className }: SignalField
           cy={round(terminal.y)}
           r={variant === 'unlock' ? 7.5 : 10}
           fill='none'
-          stroke='#FF273F'
+          stroke='var(--dw-signal)'
           strokeWidth='0.85'
           strokeOpacity='0.48'
         />
-        <circle cx={round(terminal.x)} cy={round(terminal.y)} r={variant === 'unlock' ? 2.75 : 3.4} fill='#FF273F' />
+        <circle
+          cx={round(terminal.x)}
+          cy={round(terminal.y)}
+          r={variant === 'unlock' ? 2.75 : 3.4}
+          fill='var(--dw-signal)'
+        />
         <circle
           cx={round(terminal.x)}
           cy={round(terminal.y)}

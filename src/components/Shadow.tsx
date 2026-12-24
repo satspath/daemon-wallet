@@ -39,11 +39,11 @@ export default function Shadow({
       : purple
         ? 'var(--brand-primary)'
         : red
-          ? 'var(--brand-red)'
+          ? 'var(--danger)'
           : lighter
             ? 'var(--neutral-50)'
             : inverted
-              ? 'var(--brand-red)'
+              ? 'var(--danger)'
               : 'var(--neutral-100)',
     border: border ? `1px solid var(--${borderPurple ? 'brand-primary' : 'neutral-100'})` : undefined,
     borderRadius: squared ? undefined : '0.5rem',
@@ -52,7 +52,7 @@ export default function Shadow({
       : purple
         ? 'var(--brand-primary-fg)'
         : red || inverted
-          ? 'var(--brand-ink)'
+          ? 'var(--dw-contrast)'
           : '',
     cursor: onClick ? 'pointer' : undefined,
     overflow: 'hidden',
