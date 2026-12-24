@@ -105,8 +105,14 @@ export const translations = {
         'This checks the alias with the domain and relays. A known public key skips the domain query. It does not authorize payments or save keys.',
       nostrPin: 'Optional Nostr public key (64 hex characters)',
       nostrOk: 'Payment profile verified. Nostr author',
-      keysAbsent:
-        'No public keys in the alias registry. Save your keys, then select this alias in Payment rails and approve publication.',
+      autoKeyPublish: 'Detect and publish keys for {alias}',
+      autoKeyArk:
+        'Publishes the signed profile identity and verified Arkade operator to the alias registry and Nostr. Public copies may persist.',
+      autoKeyIdentity:
+        'Publishes the signed profile identity to the alias registry and Nostr. Public copies may persist.',
+      autoKeyError: 'Could not verify the profile against this wallet or existing keys. Nothing published.',
+      manualKeyOptions: 'Manual key settings',
+      keysAbsent: 'No keys registered. In Payment rails, select this alias and choose Detect and publish keys.',
       keysMatched: 'The registry and the signed Nostr card contain the same public keys.',
       keysDiffer: 'Published keys match the Nostr card but differ from this device.',
       keysMismatch: 'The registry and the signed Nostr card do not match.',
@@ -1655,8 +1661,13 @@ export const translations = {
         'Consulta el alias en su dominio y en los relays. Si indicás una clave pública, se omite la consulta al dominio. No autoriza pagos ni guarda claves.',
       nostrPin: 'Clave pública Nostr opcional (64 caracteres hexadecimales)',
       nostrOk: 'Perfil de pagos verificado. Autor Nostr',
-      keysAbsent:
-        'No hay claves públicas en el registro. Guardá las claves, elegí este alias en Rieles de pago y confirmá la publicación.',
+      autoKeyPublish: 'Detectar y publicar claves de {alias}',
+      autoKeyArk:
+        'Publica la identidad del perfil firmado y el operador Arkade verificado en el registro y Nostr. Pueden quedar copias públicas.',
+      autoKeyIdentity: 'Publica la identidad del perfil firmado en el registro y Nostr. Pueden quedar copias públicas.',
+      autoKeyError: 'No se pudo verificar el perfil con esta wallet o las claves existentes. No se publicó nada.',
+      manualKeyOptions: 'Configuración manual de claves',
+      keysAbsent: 'Sin claves registradas. Elegí este alias en Rieles de pago y pulsá Detectar y publicar claves.',
       keysMatched: 'Las claves públicas del registro coinciden con la tarjeta firmada de Nostr.',
       keysDiffer: 'Las claves publicadas coinciden con Nostr pero difieren de las de este dispositivo.',
       keysMismatch: 'El registro y la tarjeta firmada de Nostr no coinciden.',
@@ -3225,8 +3236,16 @@ export const translations = {
         'Consulta o apelido no domínio e nos relays. Com uma chave pública, a consulta ao domínio é omitida. Não autoriza pagamentos nem salva chaves.',
       nostrPin: 'Chave pública Nostr opcional (64 caracteres hexadecimais)',
       nostrOk: 'Perfil de pagamento verificado. Autor Nostr',
+      autoKeyPublish: 'Detectar e publicar chaves de {alias}',
+      autoKeyArk:
+        'Publica a identidade do perfil assinado e o operador Arkade verificado no registro e no Nostr. Cópias públicas podem permanecer.',
+      autoKeyIdentity:
+        'Publica a identidade do perfil assinado no registro e no Nostr. Cópias públicas podem permanecer.',
+      autoKeyError:
+        'Não foi possível verificar o perfil com esta carteira ou as chaves existentes. Nada foi publicado.',
+      manualKeyOptions: 'Configuração manual de chaves',
       keysAbsent:
-        'Não há chaves públicas no registro. Salve as chaves, selecione este alias nos trilhos de pagamento e confirme a publicação.',
+        'Sem chaves registradas. Selecione o alias nos trilhos de pagamento e toque em Detectar e publicar chaves.',
       keysMatched: 'As chaves públicas do registro correspondem ao cartão assinado no Nostr.',
       keysDiffer: 'As chaves publicadas correspondem ao Nostr mas diferem das deste dispositivo.',
       keysMismatch: 'O registro e o cartão assinado do Nostr não correspondem.',

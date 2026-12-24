@@ -1339,79 +1339,82 @@ export default function AliasPanel() {
                     disabled={!canPersistKeys}
                   />
                 )}
-                {KEY_FIELDS.map((field) => {
-                  const label = keyFieldLabel(field)
-                  const errorText = keyErrors[field]
-                  const inputId = `alias-key-${field}`
-                  const errorId = `alias-key-error-${field}`
-                  const isIdentityField = field === 'identityPubkey'
-                  const helpId = isIdentityField ? 'alias-key-identity-help' : undefined
-                  const describedBy = [errorText ? errorId : null, helpId, 'alias-keys-format-hint']
-                    .filter(Boolean)
-                    .join(' ')
-                  const placeholder = isIdentityField ? '02…' : '03…'
+                <details data-testid='alias-manual-keys'>
+                  <summary>{t('alias.manualKeyOptions')}</summary>
+                  {KEY_FIELDS.map((field) => {
+                    const label = keyFieldLabel(field)
+                    const errorText = keyErrors[field]
+                    const inputId = `alias-key-${field}`
+                    const errorId = `alias-key-error-${field}`
+                    const isIdentityField = field === 'identityPubkey'
+                    const helpId = isIdentityField ? 'alias-key-identity-help' : undefined
+                    const describedBy = [errorText ? errorId : null, helpId, 'alias-keys-format-hint']
+                      .filter(Boolean)
+                      .join(' ')
+                    const placeholder = isIdentityField ? '02…' : '03…'
 
-                  return (
-                    <div key={field} className='flex flex-col gap-1'>
-                      <div className='flex items-center justify-between gap-2'>
-                        <label
-                          htmlFor={inputId}
-                          className='font-mono text-[10px] tracking-[0.1em] text-muted-foreground uppercase'
-                        >
-                          {label}
-                        </label>
-                        {draftKeys[field] ? (
-                          <button
-                            type='button'
-                            data-testid={`alias-remove-${field}`}
-                            aria-label={`${t('alias.keysRemoveAction')} ${label}`}
-                            onClick={() => handleRemoveKeyDraft(field)}
-                            className='rounded-[6px] px-1.5 py-0.5 font-mono text-[10px] tracking-[0.08em] text-[var(--brand-red-text)] uppercase focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)]'
+                    return (
+                      <div key={field} className='flex flex-col gap-1'>
+                        <div className='flex items-center justify-between gap-2'>
+                          <label
+                            htmlFor={inputId}
+                            className='font-mono text-[10px] tracking-[0.1em] text-muted-foreground uppercase'
                           >
-                            {t('alias.keysRemoveAction')}
-                          </button>
+                            {label}
+                          </label>
+                          {draftKeys[field] ? (
+                            <button
+                              type='button'
+                              data-testid={`alias-remove-${field}`}
+                              aria-label={`${t('alias.keysRemoveAction')} ${label}`}
+                              onClick={() => handleRemoveKeyDraft(field)}
+                              className='rounded-[6px] px-1.5 py-0.5 font-mono text-[10px] tracking-[0.08em] text-[var(--brand-red-text)] uppercase focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)]'
+                            >
+                              {t('alias.keysRemoveAction')}
+                            </button>
+                          ) : null}
+                        </div>
+                        <input
+                          id={inputId}
+                          type='text'
+                          autoComplete='off'
+                          autoCorrect='off'
+                          autoCapitalize='none'
+                          spellCheck={false}
+                          placeholder={placeholder}
+                          value={draftKeys[field]}
+                          aria-invalid={Boolean(errorText)}
+                          aria-describedby={describedBy}
+                          data-testid={`alias-input-${field}`}
+                          onChange={(event) => handleKeyInputChange(field, event.target.value)}
+                          className='w-full min-w-0 rounded-[10px] border border-border bg-background px-3 py-2 font-mono text-base text-foreground placeholder:text-muted-foreground/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] sm:text-xs'
+                        />
+                        {isIdentityField ? (
+                          <p
+                            id={helpId}
+                            data-testid='alias-identity-key-help'
+                            className='text-xs leading-snug text-muted-foreground'
+                          >
+                            {t('alias.keysIdentityHelp')}
+                          </p>
+                        ) : null}
+                        {errorText ? (
+                          <p
+                            id={errorId}
+                            role='alert'
+                            data-testid={`alias-error-${field}`}
+                            className='text-xs leading-relaxed text-[var(--brand-red-text)]'
+                          >
+                            {errorText}
+                          </p>
                         ) : null}
                       </div>
-                      <input
-                        id={inputId}
-                        type='text'
-                        autoComplete='off'
-                        autoCorrect='off'
-                        autoCapitalize='none'
-                        spellCheck={false}
-                        placeholder={placeholder}
-                        value={draftKeys[field]}
-                        aria-invalid={Boolean(errorText)}
-                        aria-describedby={describedBy}
-                        data-testid={`alias-input-${field}`}
-                        onChange={(event) => handleKeyInputChange(field, event.target.value)}
-                        className='w-full min-w-0 rounded-[10px] border border-border bg-background px-3 py-2 font-mono text-base text-foreground placeholder:text-muted-foreground/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] sm:text-xs'
-                      />
-                      {isIdentityField ? (
-                        <p
-                          id={helpId}
-                          data-testid='alias-identity-key-help'
-                          className='text-xs leading-snug text-muted-foreground'
-                        >
-                          {t('alias.keysIdentityHelp')}
-                        </p>
-                      ) : null}
-                      {errorText ? (
-                        <p
-                          id={errorId}
-                          role='alert'
-                          data-testid={`alias-error-${field}`}
-                          className='text-xs leading-relaxed text-[var(--brand-red-text)]'
-                        >
-                          {errorText}
-                        </p>
-                      ) : null}
-                    </div>
-                  )
-                })}
-                <p id='alias-keys-format-hint' className='text-xs text-muted-foreground'>
-                  {t('alias.keysFormatHint')}
-                </p>
+                    )
+                  })}
+                  <p id='alias-keys-format-hint' className='text-xs text-muted-foreground'>
+                    {t('alias.keysFormatHint')}
+                  </p>
+                </details>
               </div>
 
               {isDirty && canPersistKeys ? (

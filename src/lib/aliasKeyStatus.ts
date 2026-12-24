@@ -30,7 +30,12 @@ export async function checkAliasKeys(alias: string, author: string, signal: Abor
   ])
   if (!registry.ok) return 'keysUnknown'
   const status = compareAliasCard(registry.state, author, events)
-  if (status === 'keysMatched' && saved && keyValues(saved) !== keyValues(registry.state.publicKeys))
+  if (
+    status === 'keysMatched' &&
+    saved &&
+    keyValues(saved) !== keyValues() &&
+    keyValues(saved) !== keyValues(registry.state.publicKeys)
+  )
     return 'keysDiffer'
   return status
 }
