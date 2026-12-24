@@ -26,6 +26,8 @@ export interface Bip353Status {
   alias: string
   enabled: boolean
   fixed?: boolean
+  /** The owner turned on-chain off here. Only they turn it on again. */
+  onchain_off?: boolean
   verification_status: 'none' | 'verified'
   current_address: string | null
   bolt12: string | null

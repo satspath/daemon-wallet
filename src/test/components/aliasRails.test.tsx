@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import AliasRails from '../../components/AliasRails'
 import { prove } from '../../lib/aliasTransfer'
 import { OperatorContext } from '../../providers/operator'
-import { pilotArkAddress as ARK_ADDR } from '../fixtures/satspath'
+import { pilotArkAddress as ARK_ADDR, pilotBitcoinAddress } from '../fixtures/satspath'
 import { mockOperatorContextValue } from '../screens/mocks'
 
 vi.mock('../../lib/aliasTransfer', () => ({
@@ -79,6 +79,7 @@ describe('AliasRails', () => {
     vi.useRealTimers()
     Object.defineProperty(window, 'location', { configurable: true, value: originalLocation })
     vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
     vi.clearAllMocks()
   })
 
@@ -656,5 +657,59 @@ describe('AliasRails', () => {
     expect(onBusyChange).toHaveBeenLastCalledWith(false)
     view.unmount()
     expect(onBusyChange).toHaveBeenLastCalledWith(false)
+  })
+
+  it.each([
+    ['Lightning is turned off', 'alias-rail-lightning', 1],
+    ['Lightning stays on without an offer', 'alias-rail-ark', 0],
+  ])('after saving, publishes the address of this wallet only when Phoenix allows it: %s', async (_, rail, times) => {
+    vi.stubEnv('VITE_BIP353', 'true')
+    let rails = { ark: true, lightning: true, onchain: true }
+    let revision = 1
+    const published: Record<string, unknown>[] = []
+    const status = (address: string | null) => ({
+      alias: ALIAS_A,
+      enabled: address !== null,
+      fixed: address !== null,
+      verification_status: address ? 'verified' : 'none',
+      current_address: address,
+      bolt12: null,
+      bolt12_expires_at: null,
+      dns: { name: 'n', status: 'off', uri: null, error: null, ttl: 60, verified_at: null },
+    })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async (input, init) => {
+        const url = String(input)
+        const body = init?.body ? JSON.parse(String(init.body)) : undefined
+        if (url.endsWith('/challenge')) return json({ nonce: 'nonce' })
+        if (url.includes('/bip353/boarding')) {
+          published.push(body)
+          return json(status(body.address))
+        }
+        if (url.includes('/bip353/')) return json(status(null))
+        if (init?.method === 'POST') {
+          rails = body.rails
+          revision += 1
+          return json({ status: 'accepted', alias: ALIAS_A, revision }, 202)
+        }
+        return json({ alias: ALIAS_A, digest: DIGEST, revision, rails, pending: false })
+      }),
+    )
+    const wallet = {
+      getAddress: async () => ARK_ADDR,
+      getBoardingAddress: async () => pilotBitcoinAddress,
+    } as unknown as ServiceWorkerWallet
+    renderRails({ candidates: [ALIAS_A], wallet })
+    expect(await screen.findByTestId('bip353-native')).toBeInTheDocument()
+    expect(published).toEqual([])
+
+    fireEvent.click(screen.getByTestId(rail))
+    fireEvent.click(screen.getByTestId('alias-rails-save'))
+    expect(await screen.findByTestId('alias-rails-confirmed')).toBeInTheDocument()
+    if (times) expect(await screen.findByTestId('bip353-address')).toHaveTextContent(pilotBitcoinAddress)
+    else await act(() => new Promise((r) => setTimeout(r, 50)))
+    expect(published).toHaveLength(times)
+    if (times) expect(published[0]).toMatchObject({ alias: ALIAS_A, address: pilotBitcoinAddress })
   })
 })

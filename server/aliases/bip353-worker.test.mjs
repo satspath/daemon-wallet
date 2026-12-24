@@ -268,7 +268,11 @@ test('awaits async verifyOwner strictly and refuses POST queries', async () => {
   assert.equal((await enable(w, V1, byWallet(w, 'ark1other'), wallet)).status, 403)
   assert.equal((await enable(w, V1, byWallet(w, 'ark1truja'), wallet)).status, 200)
   w.deps.verifyOwner = async () => 'yes'
-  assert.equal((await w.send('bip353/disable', { alias: V1, ...(await byWallet(w, 'ark1truja')('disable', { alias: V1 })) })).status, 403)
+  assert.equal(
+    (await w.send('bip353/disable', { alias: V1, ...(await byWallet(w, 'ark1truja')('disable', { alias: V1 })) }))
+      .status,
+    403,
+  )
 })
 
 test('native descriptor needs both contracts and follows the live boarding rail', async () => {
@@ -299,11 +303,21 @@ test('native descriptor needs both contracts and follows the live boarding rail'
   assert.equal(result.body.fixed, true)
   assert.equal(result.body.dns.uri, 'bitcoin:' + address)
   assert.equal((await post(body)).status, 403)
+  assert.equal(result.body.onchain_off, false)
+  const nonce = await w.nonce()
+  const off = await challengeFor('bip353-disable', nonce, { alias: V1 })
+  const proof = { type: 'default', params, signature: hex.encode(schnorr.sign(off, key)) }
+  const disabled = await w.send('bip353/disable', { alias: V1, nonce, proof })
+  assert.deepEqual([disabled.body.enabled, disabled.body.onchain_off], [false, true])
+  assert.equal((await w.send('bip353/status?alias=' + V1)).body.onchain_off, true)
+  assert.equal((await post(await request())).body.onchain_off, false)
   w.paid.add(address)
   await w.object(V1).alarm()
   assert.equal([...w.publisher.rows.values()][0].value, 'bitcoin:' + address)
   w.rows[V1].rails.onchain = false
   await w.object(V1).alarm()
   assert.equal(w.publisher.rows.size, 0)
+  // Following the rail is not the owner's own switch.
+  assert.equal((await w.send('bip353/status?alias=' + V1)).body.onchain_off, false)
   assert.equal((await post(await request())).status, 403)
 })

@@ -741,6 +741,8 @@ function AliasRailsEditor({
                   )
               : undefined
           }
+          autoPublish={Boolean(confirmationMatches)}
+          lightning={state?.rails.lightning}
           sign={walletSigner(wallet, arkAddress, operatorInfo.unilateralExitDelay)}
         />
       ) : null}

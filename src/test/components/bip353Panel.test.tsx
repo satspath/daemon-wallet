@@ -6,6 +6,7 @@ import { testOffer } from '../../../server/aliases/fixtures/offer.mjs'
 import { descriptorHash, parseDescriptor } from '../../../server/aliases/descriptor.mjs'
 import Bip353Panel from '../../components/Bip353Panel'
 import { AliasControlFailure } from '../../lib/aliasControl'
+import { Bip353Failure } from '../../lib/bip353'
 import { translations } from '@/lib/i18n'
 
 const tr = translations.en.bip353
@@ -226,4 +227,77 @@ it('previews the fixed boarding address before signing and never requests an ext
   expect(await screen.findByTestId('bip353-address')).toHaveTextContent(address)
   expect(publish).toHaveBeenCalledTimes(1)
   expect(screen.queryByText(tr.reuse)).toBeNull()
+})
+
+describe('publishing the address of this wallet on its own', () => {
+  const address = testWallet('tr').address(0)!
+  const offer = testOffer({ description: 'x' })
+  const published = {
+    ...OFF,
+    enabled: true,
+    fixed: true,
+    current_address: address,
+    dns: { ...OFF.dns, uri: 'bitcoin:' + address, status: 'published' as const },
+    verification_status: 'verified' as const,
+  }
+  const setup = (status: object, props: object, publish = vi.fn(async () => published)) => {
+    vi.stubGlobal('fetch', async (url: string) =>
+      Response.json(url.includes('/offer') ? { ...OFF, bolt12: offer } : { ...OFF, ...status }),
+    )
+    const boarding = vi.fn(async () => ({ address, descriptor: 'addr(' + address + ')', publish }))
+    const element = (extra = {}) => (
+      <Bip353Panel alias={ALIAS} sign={vi.fn(async () => ({}))} boarding={boarding} {...props} {...extra} />
+    )
+    return { publish, boarding, element, ...render(element()) }
+  }
+  const settle = () => new Promise((r) => setTimeout(r, 30))
+
+  it.each([
+    ['an offer', { bolt12: offer }, {}],
+    ['Lightning off', {}, { lightning: false }],
+  ])('publishes once after saving the rails with %s', async (_, status, props) => {
+    const { publish, rerender, element } = setup(status, { ...props, autoPublish: true })
+    expect(await screen.findByTestId('bip353-address')).toHaveTextContent(address)
+    rerender(element())
+    await settle()
+    expect(publish).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['Phoenix would stop paying', {}, { autoPublish: true }],
+    ['the owner turned it off', { bolt12: offer, onchain_off: true }, { autoPublish: true }],
+    ['nothing was saved', { bolt12: offer }, { lightning: false }],
+    ['the on-chain rail is off', { bolt12: offer }, { autoPublish: true, boarding: undefined }],
+  ])('does nothing when %s', async (_, status, props) => {
+    const { boarding } = setup(status, props)
+    expect(await screen.findByTestId('bip353-start')).toBeInTheDocument()
+    await settle()
+    expect(boarding).not.toHaveBeenCalled()
+  })
+
+  it('says so before an offer is saved, then publishes both', async () => {
+    const { publish } = setup({}, {})
+    fireEvent.click(await screen.findByTestId('bip353-offer-add'))
+    fireEvent.change(screen.getByTestId('bip353-offer-text'), { target: { value: offer } })
+    fireEvent.click(screen.getByTestId('bip353-offer-review-button'))
+    expect(await screen.findByText(tr.auto)).toBeInTheDocument()
+    expect(publish).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByTestId('bip353-offer-save'))
+    expect(await screen.findByTestId('bip353-address')).toHaveTextContent(address)
+    expect(publish).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['dns_busy', false],
+    ['dns_unavailable', true],
+  ])('tries once and keeps the button after %s', async (code, shown) => {
+    const fail = vi.fn(async () => Promise.reject(new Bip353Failure(code)))
+    const { rerender, element } = setup({ bolt12: offer }, { autoPublish: true }, fail)
+    await waitFor(() => expect(fail).toHaveBeenCalled())
+    await waitFor(() => expect(screen.getByTestId('bip353-native')).toBeEnabled())
+    rerender(element())
+    await settle()
+    expect(fail).toHaveBeenCalledTimes(1)
+    expect(Boolean(screen.queryByTestId('bip353-error'))).toBe(shown)
+  })
 })
