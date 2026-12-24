@@ -230,6 +230,8 @@ Deploy the worker changes before enabling the wallet UI. The wallet reads and up
 
 Passkey-controlled (v2) aliases use a separate resolver with an approved provider list. See [Lightning Address delegation](./lightning-delegation.md) (Spanish).
 
+An alias can also publish a rotating on-chain address of the owner's wallet, a BOLT12 offer, or both, in one BIP-321 URI at its standard BIP-353 name. It is off by default and needs the separate Ark record. See [BIP-353 on-chain](./bip353.md) (Spanish).
+
 ### In-person alias QR
 
 The main SatsPath alias code uses the SatsPath mark on a white background in both themes. In **Receive → Other formats**, choose **Lightning address · QR** to show the verified Lightning address without a scheme or amount.

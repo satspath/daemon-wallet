@@ -1,0 +1,258 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { defineAliasBip353, handleBip353Request } from './bip353-worker.mjs'
+import { memoryPublisher, recordName } from './bip353-dns.mjs'
+import { testWallet } from './fixtures/bip322-sign.mjs'
+import { testOffer } from './fixtures/offer.mjs'
+import { makeAuthenticator } from './fixtures/passkey.mjs'
+import { AliasV2, handleAliasV2 } from './v2-worker.mjs'
+import { b64url, challengeFor } from './v2.mjs'
+
+const ORIGIN = 'https://daemon.satspath.com'
+const ALIAS = 'nuevo@daemon.satspath.com'
+const V1 = 'truja@satspath.com'
+
+/** Durable Object storage: enough of it for both classes. */
+function storage() {
+  const map = new Map()
+  const api = {
+    map,
+    alarm: null,
+    get: async (k) => structuredClone(map.get(k)),
+    put: async (k, v) => void map.set(k, structuredClone(v)),
+    delete: async (k) => map.delete(k),
+    list: async ({ prefix }) => new Map([...map].filter(([k]) => k.startsWith(prefix)).sort()),
+    getAlarm: async () => api.alarm,
+    setAlarm: async (at) => void (api.alarm = at),
+    transaction: (work) => work(api),
+  }
+  return api
+}
+
+function world() {
+  const publisher = memoryPublisher()
+  const rows = { [V1]: { live: true, arkAddress: 'ark1truja' } }
+  const slot = (_, name, domain) => ({ get: async () => rows[`${name}@${domain}`] })
+  const paid = new Set()
+  const chain = {
+    used: async (a) => paid.has(a),
+    payments: async (a) => (paid.has(a) ? [{ txid: a, sats: 1, height: 1 }] : []),
+  }
+  const verifyDns = async (alias) => {
+    const [row] = await publisher.getRecord(recordName(alias))
+    return row ? { ok: true, uri: row.value, ttl: publisher.ttl } : { ok: false, code: 'missing' }
+  }
+  const AliasBip353 = defineAliasBip353({ slot, chain, publisher, verifyDns })
+  const env = {
+    BIP353: 'on',
+    BIP353_KEY: btoa('k'.repeat(32)),
+    ALIAS_V2_LIMIT: { limit: async () => ({ success: true }) },
+  }
+  const registry = storage()
+  env.ALIAS_V2 = {
+    idFromName: (n) => n,
+    get: () => ({ fetch: (u, i) => new AliasV2({ storage: registry }, env).fetch(new Request(u, i)) }),
+  }
+  const objects = new Map()
+  const object = (name) => {
+    if (!objects.has(name)) objects.set(name, new AliasBip353({ storage: storage() }, env))
+    return objects.get(name)
+  }
+  env.ALIAS_BIP353 = {
+    idFromName: (n) => n,
+    get: (n) => ({ fetch: (u, i) => object(n).fetch(new Request(u, i)) }),
+  }
+  const deps = {
+    slot,
+    isProtectedName: () => false,
+    // Stands in for the Ark ownership check: the proof must cover these exact message bytes.
+    verifyOwner: (address, proof, message) => proof.key === address && proof.signed === b64url.encode(message),
+  }
+  const send = async (path, body, init = {}) => {
+    const request = new Request(ORIGIN + '/api/aliases/v2/' + path, {
+      method: body ? 'POST' : 'GET',
+      headers: { origin: ORIGIN, ...(body ? { 'content-type': 'application/json' } : {}) },
+      body: body && JSON.stringify(body),
+      ...init,
+    })
+    const response = await (path.startsWith('bip353/') ? handleBip353Request : handleAliasV2)(request, env, deps)
+    return { status: response.status, body: await response.json(), headers: response.headers }
+  }
+  const nonce = async () => (await send('challenge', {})).body.nonce
+  return { env, rows, publisher, paid, object, objects, send, nonce, registry, deps }
+}
+
+const byPasskey = (w, passkey) => async (action, payload) => {
+  const nonce = await w.nonce()
+  return { nonce, assertion: await passkey.get(await challengeFor('bip353-' + action, nonce, payload)) }
+}
+const byWallet = (w, key) => async (action, payload) => {
+  const nonce = await w.nonce()
+  return { nonce, proof: { key, signed: b64url.encode(await challengeFor('bip353-' + action, nonce, payload)) } }
+}
+
+async function claim(w, passkey) {
+  const nonce = await w.nonce()
+  const input = {
+    name: 'nuevo',
+    domain: 'daemon.satspath.com',
+    routes: { onchain: { addresses: [testWallet().address(0)] } },
+  }
+  const reply = await w.send('register', {
+    ...input,
+    nonce,
+    ...passkey.create(await challengeFor('register', nonce, input)),
+  })
+  assert.equal(reply.status, 201)
+}
+
+async function enable(w, alias, sign, wallet = testWallet()) {
+  const register = { alias, descriptor: wallet.descriptor }
+  const step = await w.send('bip353/register', { ...register, ...(await sign('register', register)) })
+  if (step.status !== 200) return step
+  const { challenge, address, index, message } = step.body
+  const activate = { alias, challenge, address }
+  return w.send('bip353/activate', {
+    ...activate,
+    signature: wallet.sign(index, message),
+    ...(await sign('activate', activate)),
+  })
+}
+
+test('a passkey alias publishes, rotates on the alarm and turns off', async () => {
+  const w = world()
+  const passkey = await makeAuthenticator()
+  await claim(w, passkey)
+  const sign = byPasskey(w, passkey)
+  const wallet = testWallet()
+  const on = await enable(w, ALIAS, sign)
+  assert.equal(on.status, 200, JSON.stringify(on.body))
+  assert.equal(on.body.dns.status, 'published')
+  assert.equal(on.headers.get('cache-control'), 'no-store')
+
+  const object = w.object(ALIAS)
+  assert.ok(object.storage.alarm > Date.now())
+  w.paid.add(wallet.address(0))
+  await object.alarm()
+  const status = await w.send('bip353/status?alias=' + ALIAS)
+  assert.equal(status.body.current_address, wallet.address(1))
+  assert.ok(!JSON.stringify(status.body).includes('hash'))
+
+  assert.equal(
+    (await w.send('bip353/disable', { alias: ALIAS, ...(await sign('disable', { alias: ALIAS })) })).status,
+    200,
+  )
+  assert.equal(w.publisher.rows.size, 0)
+})
+
+test('the wallet that claimed an alias controls it, and losing it withdraws the record', async () => {
+  const w = world()
+  const on = await enable(w, V1, byWallet(w, 'ark1truja'))
+  assert.equal(on.status, 200, JSON.stringify(on.body))
+  assert.equal([...w.publisher.rows.values()][0].name, 'truja.user._bitcoin-payment.satspath.com')
+  w.rows[V1] = { live: true, arkAddress: 'ark1new' }
+  await w.object(V1).alarm()
+  assert.equal(w.publisher.rows.size, 0)
+})
+
+test('nobody else can point an alias at their wallet', async () => {
+  const w = world()
+  const passkey = await makeAuthenticator()
+  await claim(w, passkey)
+  const attacker = await makeAuthenticator()
+  const forbidden = async (promise) => assert.equal((await promise).status, 403)
+  await forbidden(enable(w, ALIAS, byPasskey(w, attacker)))
+  await forbidden(enable(w, V1, byPasskey(w, passkey)))
+  await forbidden(enable(w, V1, byWallet(w, 'ark1attacker')))
+
+  // An approval covers one action, one payload and one use.
+  const sign = byPasskey(w, passkey)
+  const off = { alias: ALIAS, ...(await sign('disable', { alias: ALIAS })) }
+  assert.equal((await w.send('bip353/disable', off)).status, 200)
+  await forbidden(w.send('bip353/disable', off))
+  const other = testWallet('wpkh', 1).descriptor
+  const approval = await sign('register', { alias: ALIAS, descriptor: testWallet().descriptor })
+  await forbidden(w.send('bip353/register', { alias: ALIAS, descriptor: other, ...approval }))
+  await forbidden(
+    w.send('bip353/register', { alias: ALIAS, descriptor: other, ...(await sign('disable', { alias: ALIAS })) }),
+  )
+  assert.equal(
+    (
+      await w.send('bip353/disable', {
+        alias: 'nadie@satspath.com',
+        nonce: await w.nonce(),
+        assertion: approval.assertion,
+      })
+    ).status,
+    404,
+  )
+  assert.equal(w.publisher.rows.size, 0)
+})
+
+test('off by default, same origin only, and no internal route is reachable', async () => {
+  const w = world()
+  w.env.BIP353 = undefined
+  assert.deepEqual((await w.send('bip353/status?alias=' + V1)).body, { error: 'bip353_disabled' })
+  w.env.BIP353 = 'on'
+  const evil = { headers: { origin: 'https://evil.example', 'content-type': 'application/json' } }
+  assert.equal((await w.send('bip353/disable', { alias: V1 }, evil)).status, 403)
+  assert.equal((await w.send('bip353/status?alias=bad')).status, 400)
+  assert.equal((await w.send('bip353/tick', { alias: V1 })).status, 404)
+  assert.equal((await w.send('authorize', { alias: V1 })).status, 404)
+  assert.equal((await w.send('bip353/disable', { alias: V1, pad: 'x'.repeat(17_000) })).status, 413)
+})
+
+test('an offer needs its own approval, and other routes of the alias do not touch it', async () => {
+  const w = world()
+  const passkey = await makeAuthenticator()
+  await claim(w, passkey)
+  const sign = byPasskey(w, passkey)
+  const bolt12 = testOffer()
+  const body = { alias: ALIAS, offer: bolt12 }
+  const approval = await sign('offer', body)
+  assert.equal(
+    (await w.send('bip353/offer', { ...body, offer: testOffer({ issuer: 'evil' }), ...approval })).status,
+    403,
+  )
+  const stranger = byPasskey(w, await makeAuthenticator())
+  assert.equal((await w.send('bip353/offer', { ...body, ...(await stranger('offer', body)) })).status, 403)
+  assert.equal(w.publisher.rows.size, 0)
+
+  const set = await w.send('bip353/offer', { ...body, ...(await sign('offer', body)) })
+  assert.equal(set.status, 200, JSON.stringify(set.body))
+  assert.equal(set.body.dns.uri, 'bitcoin:?lno=' + bolt12)
+  assert.ok(w.object(ALIAS).storage.alarm > Date.now())
+  await w.object(ALIAS).alarm()
+  assert.equal((await enable(w, ALIAS, sign)).status, 200)
+  const uri = [...w.publisher.rows.values()][0].value
+  assert.equal(uri, `bitcoin:${testWallet().address(0)}?lno=${bolt12}`)
+
+  const routes = { onchain: { addresses: [testWallet('wpkh', 1).address(0)] } }
+  const nonce = await w.nonce()
+  const input = { alias: ALIAS, routes, revision: 1 }
+  const changed = await w.send('update', {
+    ...input,
+    nonce,
+    assertion: await passkey.get(await challengeFor('update', nonce, input)),
+  })
+  assert.equal(changed.status, 200, JSON.stringify(changed.body))
+  assert.equal([...w.publisher.rows.values()][0].value, uri)
+
+  const none = { alias: ALIAS, offer: null }
+  assert.equal((await w.send('bip353/offer', { ...none, ...(await sign('offer', none)) })).body.bolt12, null)
+  const bad = { alias: ALIAS, offer: 'lnurl1dp68gurn8ghj7' }
+  const refused = await w.send('bip353/offer', { ...bad, ...(await sign('offer', bad)) })
+  assert.deepEqual([refused.status, refused.body.error], [422, 'invalid_offer'])
+})
+
+test('awaits async verifyOwner strictly and refuses POST queries', async () => {
+  const w = world()
+  const wallet = testWallet()
+  w.deps.verifyOwner = async (address, proof, message) =>
+    proof.key === address && proof.signed === b64url.encode(message)
+  assert.equal((await w.send('bip353/disable?x=1', { alias: V1 })).status, 400)
+  assert.equal((await enable(w, V1, byWallet(w, 'ark1other'), wallet)).status, 403)
+  assert.equal((await enable(w, V1, byWallet(w, 'ark1truja'), wallet)).status, 200)
+  w.deps.verifyOwner = async () => 'yes'
+  assert.equal((await w.send('bip353/disable', { alias: V1, ...(await byWallet(w, 'ark1truja')('disable', { alias: V1 })) })).status, 403)
+})

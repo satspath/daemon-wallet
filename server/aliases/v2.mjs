@@ -454,6 +454,32 @@ export function createAliasService({
     return aliasJson(200, ownerRecord(rec))
   }
 
+  /**
+   * For services beside this one: checks a one-time passkey signature by the alias owner over an
+   * action and its payload. The action names keep it apart from the requests handled here.
+   */
+  async function authorize({ alias, action, payload, nonce, assertion }) {
+    if (typeof action !== 'string' || !action.startsWith('bip353-') || payload?.alias !== alias)
+      return err(400, 'invalid_assertion')
+    if (!assertion || typeof assertion.credentialId !== 'string') return err(400, 'invalid_assertion')
+    if (!(await takeNonce(nonce))) return err(400, 'expired_challenge')
+    const target = parseAlias(alias)
+    const rec = target && (await store.get('alias:' + target.alias))
+    if (!rec) return err(404, 'not_found')
+    if (rec.credential.id !== assertion.credentialId) return err(403, 'forbidden')
+    const expected = await challengeFor(action, nonce, payload)
+    const ceremony = await verifyAssertion(rec.credential, assertion, expected, origins, rpId)
+    if (!ceremony) return err(403, 'forbidden')
+    await store.put('alias:' + rec.alias, { ...rec, credential: { ...rec.credential, signCount: ceremony.signCount } })
+    return aliasJson(200, { owner: 'passkey:' + rec.credential.id })
+  }
+
+  /** Who controls an alias held here, in the form authorize() returns it. */
+  async function ownerOf(alias) {
+    const rec = await store.get('alias:' + alias)
+    return rec ? 'passkey:' + rec.credential.id : null
+  }
+
   /** Returns a Response for /api/aliases/v2/* and LUD-16 lookups of aliases held here, else null. */
   async function handle(request) {
     const url = new URL(request.url)
@@ -495,7 +521,7 @@ export function createAliasService({
     }
   }
 
-  return { handle }
+  return { handle, authorize, ownerOf, takeNonce }
 }
 
 /** In-memory storage for tests and the local mock. */

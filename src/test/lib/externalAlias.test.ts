@@ -1,3 +1,4 @@
+import { descriptorChecksum } from '../../../server/aliases/descriptor.mjs'
 import { describe, expect, it } from 'vitest'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { bech32, createBase58check, hex } from '@scure/base'
@@ -40,7 +41,9 @@ describe('parseDescriptor', () => {
   const xpub49 = accountXpub("m/49'/0'/0'")
 
   it('derives wpkh addresses from a descriptor with origin, multipath and checksum', () => {
-    const r = parseDescriptor(`wpkh([73c5da0a/84h/0h/0h]${xpub84}/<0;1>/*)#abcdefgh`, 3)
+    const body = `wpkh([73c5da0a/84h/0h/0h]${xpub84}/<0;1>/*)`
+    const r = parseDescriptor(`${body}#${descriptorChecksum(body)}`, 3)
+    expect(parseDescriptor(`${body}#abcdefgh`)).toEqual({ ok: false, error: 'checksum' })
     expect(r.ok && r.value.kind === 'descriptor' && r.value.addresses[0]).toBe(BIP84_FIRST)
     expect(r.ok && r.value.kind === 'descriptor' && r.value.addresses).toHaveLength(3)
   })
@@ -86,7 +89,8 @@ describe('single-key descriptors', () => {
   })
 
   it('accepts origin info, checksum and upper-case hex', () => {
-    const r = parseDescriptor(`wpkh([73c5da0a/84h/0h/0h/0/0]${hexKey.toUpperCase()})#00000000`)
+    const body = `wpkh([73c5da0a/84h/0h/0h/0/0]${hexKey.toUpperCase()})`
+    const r = parseDescriptor(`${body}#${descriptorChecksum(body)}`)
     expect(r.ok && r.value.kind === 'descriptor' && r.value.addresses).toEqual([BIP84_FIRST])
   })
 

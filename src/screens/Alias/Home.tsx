@@ -1,5 +1,6 @@
 import { useContext, useEffect, useMemo, useState } from 'react'
 import { Copy, Pencil, RefreshCw, LogOut } from 'lucide-react'
+import Bip353Panel from '../../components/Bip353Panel'
 import Button from '../../components/Button'
 import ButtonsOnBottom from '../../components/ButtonsOnBottom'
 import Content from '../../components/Content'
@@ -22,6 +23,7 @@ import {
   type AliasSession,
 } from '../../lib/aliasControl'
 import { isLightningActive, publicRoutes, unifiedPaymentUri, type ExternalRoutes } from '../../lib/externalAlias'
+import { passkeySigner } from '../../lib/bip353'
 import { lightningAliasLnurl } from '../../lib/lightningAlias'
 import RoutesForm, { draftFromRoutes, parseDraft, type RoutesDraft } from './RoutesForm'
 import { controlErrorText } from './messages'
@@ -294,6 +296,12 @@ export default function AliasHome() {
                     <span className='own-alias-muted'>{t('ownAlias.comingSoon')}</span>
                   </dd>
                 </dl>
+                <Bip353Panel
+                  alias={session.alias}
+                  descriptor={session.routes.onchain?.kind === 'descriptor' ? session.routes.onchain.descriptor : ''}
+                  sign={passkeySigner(session)}
+                  local={!isHostedService()}
+                />
                 {notice ? <p className='own-alias-status own-alias-status--available'>{notice}</p> : null}
                 <button type='button' className='own-alias-signout' onClick={signOut}>
                   <LogOut size={15} aria-hidden='true' />

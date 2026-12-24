@@ -142,3 +142,17 @@ test('refuses the split layout on the authoritative publisher before writing', a
   await assert.rejects(replaceDns(env, row, row, {}), /unavailable/)
   assert.equal(calls, 0)
 })
+
+test('with the split layout the owner can publish a BIP-353 address without blocking Ark updates', async () => {
+  const z = legacy()
+  await replaceDns(on, row, row, z)
+  z.add(BASE, 'bitcoin:bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu')
+  const next = { ...row, arkAddress: ark('c') }
+  await replaceDns(on, row, next, z)
+  assert.equal(z.view()[ARK], 'bitcoin:?ark=' + next.arkAddress)
+  assert.equal(z.view()[BASE], 'bitcoin:bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu')
+  // Going back to the old layout would need that name: refuse instead of overwriting it.
+  const before = z.view()
+  await assert.rejects(replaceDns({}, next, next, z), /ambiguous DNS/)
+  assert.deepEqual(z.view(), before)
+})

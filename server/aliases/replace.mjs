@@ -49,7 +49,11 @@ export async function replaceDns(env, old, next, { listRecords, request, isExact
     let from = name
     if (!btc) {
       const other = nameFor(split ? '' : 'ark.')
-      const others = await list(other)
+      // With the split layout the standard name may hold the owner's BIP-353 record. It is not Ark data.
+      const others = (await list(other)).filter(
+        (row) =>
+          !split || !rows.length || [oldValue, nextValue].some((value) => isExact(row, value, JSON.stringify(value))),
+      )
       if (others.length) {
         if (rows.length) throw Error('ambiguous DNS')
         rows = others
