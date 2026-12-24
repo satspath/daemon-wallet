@@ -44,6 +44,10 @@ export type AliasControlError =
   | 'expired_challenge'
   | 'offline'
   | 'timeout'
+  | 'provider_not_allowed'
+  | 'lightning_unavailable'
+  | 'lightning_disabled'
+  | 'rate_limited'
   | 'failed'
 
 export class AliasControlFailure extends Error {
@@ -62,6 +66,10 @@ const SERVER_ERRORS: Record<string, AliasControlError> = {
   stale_revision: 'stale_revision',
   invalid_routes: 'invalid_routes',
   expired_challenge: 'expired_challenge',
+  provider_not_allowed: 'provider_not_allowed',
+  lightning_unavailable: 'lightning_unavailable',
+  lightning_disabled: 'lightning_disabled',
+  rate_limited: 'rate_limited',
 }
 
 // ---------------------------------------------------------------------------
@@ -102,8 +110,15 @@ export const routesFromRecord = (routes: PublicRoutes): ExternalRoutes => {
   if (list.length === 1) out.onchain = { kind: 'address', address: list[0] }
   // Without the descriptor the published list is all this device knows; keep it as received.
   else if (list.length > 1) out.onchain = { kind: 'descriptor', descriptor: '', script: 'wpkh', addresses: list }
-  if (routes.lightning?.address) out.lightning = { kind: 'address', address: routes.lightning.address }
-  else if (routes.lightning?.lnurl) out.lightning = { kind: 'lnurl', lnurl: routes.lightning.lnurl, url: '' }
+  if (routes.lightning?.address) {
+    const { address, fallback, enabled } = routes.lightning
+    out.lightning = {
+      kind: 'address',
+      address,
+      ...(fallback ? { fallback } : {}),
+      ...(enabled === false ? { enabled } : {}),
+    }
+  } else if (routes.lightning?.lnurl) out.lightning = { kind: 'lnurl', lnurl: routes.lightning.lnurl, url: '' }
   if (routes.ark) out.ark = { address: routes.ark.address }
   return out
 }
@@ -194,6 +209,21 @@ export const checkAvailable = async (alias: string): Promise<boolean> =>
 
 export const lookupAlias = (alias: string): Promise<AliasRecord> =>
   request<AliasRecord>('/alias/' + encodeURIComponent(alias))
+
+/**
+ * Asks the service to check destinations that are not published yet, before any passkey prompt.
+ * An answer means the provider can receive for that address, not that it belongs to this person.
+ */
+export async function checkNewDestinations(next: ExternalRoutes, prev: ExternalRoutes = {}): Promise<void> {
+  const addresses = (routes: ExternalRoutes) => {
+    const ln = publicRoutes(routes).lightning
+    return [ln?.address, ln?.fallback].filter((a): a is string => !!a)
+  }
+  if (next.lightning?.kind === 'lnurl') throw new AliasControlFailure('provider_not_allowed')
+  const known = addresses(prev)
+  for (const address of addresses(next))
+    if (!known.includes(address)) await request('/lightning?address=' + encodeURIComponent(address))
+}
 
 /** Creates the control passkey bound to exactly these routes and registers the alias. */
 export async function createAlias(opts: {

@@ -12,7 +12,13 @@ import { TextSecondary } from '../../components/Text'
 import { NavigationContext, Pages } from '../../providers/navigation'
 import { useTranslation } from '../../providers/language'
 import { ALIAS_DOMAINS, FOUNDERS_DOMAIN, isAliasName, publicRoutes, type AliasDomain } from '../../lib/externalAlias'
-import { AliasControlFailure, aliasServiceAvailable, checkAvailable, createAlias } from '../../lib/aliasControl'
+import {
+  AliasControlFailure,
+  aliasServiceAvailable,
+  checkAvailable,
+  checkNewDestinations,
+  createAlias,
+} from '../../lib/aliasControl'
 import RoutesForm, { parseDraft, type RoutesDraft } from './RoutesForm'
 import { controlErrorText } from './messages'
 import '../Wallet/home-en-registro.css'
@@ -31,6 +37,7 @@ export default function AliasCreate() {
   const [availability, setAvailability] = useState<Availability>('idle')
   const [draft, setDraft] = useState<RoutesDraft>({ onchain: '', lightning: '' })
   const [showRouteErrors, setShowRouteErrors] = useState(false)
+  const [checking, setChecking] = useState(false)
   const [claiming, setClaiming] = useState(false)
   const [error, setError] = useState('')
 
@@ -66,9 +73,20 @@ export default function AliasCreate() {
     navigate(Pages.Init)
   }
 
-  const nextFromRoutes = () => {
+  const nextFromRoutes = async () => {
     setShowRouteErrors(true)
-    if (parsed.routes) setStep('review')
+    if (!parsed.routes) return
+    setError('')
+    setChecking(true)
+    try {
+      // Before the passkey exists, so a mistyped destination does not leave an orphan credential.
+      if (live) await checkNewDestinations(parsed.routes)
+      setStep('review')
+    } catch (e) {
+      setError(controlErrorText(e instanceof AliasControlFailure ? e.code : 'failed', t))
+    } finally {
+      setChecking(false)
+    }
   }
 
   const claim = async () => {
@@ -153,7 +171,11 @@ export default function AliasCreate() {
             {step === 'routes' ? (
               <>
                 <TextSecondary wrap>{t('ownAlias.routesHint')}</TextSecondary>
-                <RoutesForm draft={draft} onChange={setDraft} showErrors={showRouteErrors} />
+                <RoutesForm
+                  draft={draft}
+                  onChange={(next) => !checking && setDraft(next)}
+                  showErrors={showRouteErrors}
+                />
               </>
             ) : null}
 
@@ -212,7 +234,12 @@ export default function AliasCreate() {
             testId='alias-next'
           />
         ) : step === 'routes' ? (
-          <Button label={t('ownAlias.continue')} onClick={nextFromRoutes} testId='alias-next' />
+          <Button
+            label={checking ? t('ownAlias.checkingDest') : t('ownAlias.continue')}
+            disabled={checking}
+            onClick={nextFromRoutes}
+            testId='alias-next'
+          />
         ) : (
           <Button
             label={claiming ? t('ownAlias.waitingPasskey') : t('ownAlias.claim')}

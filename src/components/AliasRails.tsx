@@ -17,9 +17,13 @@ import {
   type AliasRails as AliasRailsFlags,
   type AliasRailsState,
 } from '../lib/aliasRails'
+import { lightningAliasLnurl } from '../lib/lightningAlias'
+import { copyToClipboard } from '../lib/clipboard'
 import { useTranslation } from '../providers/language'
 import { OperatorContext } from '../providers/operator'
 import Button from './Button'
+import LightningAliasCheck from './LightningAliasCheck'
+import QrCode from './QrCode'
 
 type RailKey = keyof AliasRailsFlags
 type LightningMode = 'keep' | 'external' | 'native'
@@ -610,6 +614,25 @@ function AliasRailsEditor({
             </>
           )}
         </fieldset>
+      ) : null}
+
+      {state?.rails.lightning && !isPending && !digestMismatch ? (
+        <details data-testid='alias-rails-lnurl' className='rounded-[10px] border border-border bg-card p-3'>
+          <summary className='cursor-pointer text-xs font-semibold text-foreground'>
+            {t('lightningAlias.title')}
+          </summary>
+          <div className='mt-3 flex flex-col gap-2'>
+            <QrCode value={`lightning:${lightningAliasLnurl(alias)}`} />
+            <p className='text-[11px] leading-snug text-muted-foreground'>{t('lightningAlias.hint')}</p>
+            <Button
+              secondary
+              label={t('lightningAlias.copy')}
+              onClick={() => void copyToClipboard(lightningAliasLnurl(alias))}
+              testId='alias-rails-lnurl-copy'
+            />
+            <LightningAliasCheck alias={alias} />
+          </div>
+        </details>
       ) : null}
 
       {requestedLightningAddress !== undefined ? (

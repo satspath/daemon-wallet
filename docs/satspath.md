@@ -182,6 +182,8 @@ For the managed edge worker apply `server/aliases/bolt12.patch` after `worker.pa
 
 Deploy the worker changes before enabling the wallet UI. The wallet reads and updates `/api/aliases/rails`. The worker queues each change. It publishes a signed profile commitment for eligible Lightning aliases and a non-payment marker for other disabled records. It also updates the directory and refreshes Nostr. Existing eligible aliases with an old disabled marker migrate through a new revision when the alarm runs. Opening the alias settings schedules the alarm if needed. Allow for DNS cache expiry. Lightning discovery reads the active methods from the alias registry. Private DNS installations also require the updated `server/aliases/authority.py` and the existing `publisher.patch` integration.
 
+Passkey-controlled (v2) aliases use a separate resolver with an approved provider list. See [Lightning Address delegation](./lightning-delegation.md) (Spanish).
+
 ### In-person alias QR
 
 The main SatsPath alias code uses the SatsPath mark on a white background in both themes. In **Receive → Other formats**, choose **Lightning address · QR** to show the verified Lightning address without a scheme or amount.

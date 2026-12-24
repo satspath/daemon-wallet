@@ -102,6 +102,35 @@ describe('AliasRails', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it('offers the stable LNURL of the alias while Lightning is on, and checks its public endpoint on request', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async (input) =>
+      String(input).includes('/.well-known/lnurlp/')
+        ? json({
+            tag: 'payRequest',
+            callback: 'https://lnurl.blink.sv/lnurlp/one/invoice',
+            minSendable: 1000,
+            maxSendable: 5000000,
+            metadata: '[["text/plain","x"],["text/identifier","one@blink.sv"]]',
+          })
+        : json({
+            alias: ALIAS_B,
+            digest: DIGEST,
+            revision: 1,
+            rails: { ark: true, lightning: true, onchain: true },
+            pending: false,
+            lightningAddress: 'one@blink.sv',
+          }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    renderRails({ candidates: [ALIAS_B] })
+
+    expect(await screen.findByTestId('alias-rails-lnurl')).toHaveTextContent('Lightning Address QR')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByTestId('lightning-alias-check'))
+    await waitFor(() => expect(screen.getByTestId('lightning-alias-status')).toHaveTextContent('one@blink.sv'))
+    expect(fetchMock.mock.calls[1][0]).toBe('https://satspath.com/.well-known/lnurlp/alice')
+  })
+
   it('renders compact labels, distinguishes unsaved edits, isolates aliases, locks after 202 until confirmed, and allows Ark reactivation', async () => {
     const onPublished = vi.fn()
     const stateMap = new Map([

@@ -46,8 +46,8 @@ Decidido: el alias se controla con **passkey**. Implementado y probable en local
 
 Pendiente:
 
-- Integrar `v2.mjs` en el Worker privado (almacenamiento en Durable Objects, rate limits) y publicar
-  TXT BIP-353, LUD-16 del alias y perfil firmado + Nostr a partir de las rutas v2.
+- Integrar v2 en el Worker privado. El adaptador, los límites y el resolver LUD-16 ya están; ver
+  [lightning-delegation.md](./lightning-delegation.md). Falta publicar TXT BIP-353 y perfil firmado + Nostr.
 - Fase 5 (lado pagador): resolver perfiles sin Ark y elegir dirección de `address_list`.
 - Test Playwright del flujo completo (necesita autenticador virtual de WebAuthn).
 - Un usuario con wallet Arkade todavía no tiene acceso al panel del alias desde el dashboard.

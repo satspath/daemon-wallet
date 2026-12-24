@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { b64url, challengeFor, createAliasService, memoryStore, validateRoutes } from './v2.mjs'
+import { createLightningResolver } from './lightning.mjs'
 
 const ORIGIN = 'https://daemon.satspath.com'
 const RP_ID = 'daemon.satspath.com'
@@ -70,8 +71,36 @@ async function makeAuthenticator({ rpId = RP_ID, origin = ORIGIN } = {}) {
   }
 }
 
+/** Blink-like provider. `down` lists users that do not answer; `asked` records every lookup. */
+function makeProvider() {
+  const provider = { down: new Set(), asked: [], beforeAnswer: undefined }
+  provider.fetch = async (url) => {
+    const user = url.split('/').pop()
+    provider.asked.push(user)
+    await provider.beforeAnswer?.()
+    if (provider.down.has(user)) return Response.json({ status: 'ERROR', reason: 'x' })
+    return Response.json(payOf(user))
+  }
+  return provider
+}
+const payOf = (user) => ({
+  tag: 'payRequest',
+  callback: `https://lnurl.blink.sv/lnurlp/${user}/invoice`,
+  minSendable: 1000,
+  maxSendable: 5000000,
+  metadata: `[["text/plain","To ${user}"],["text/identifier","${user}@blink.sv"]]`,
+})
+
 function setup() {
-  const service = createAliasService({ store: memoryStore(), origins: [ORIGIN], rpId: RP_ID, foundersCode: 'sesame' })
+  const provider = makeProvider()
+  const store = memoryStore()
+  const service = createAliasService({
+    store,
+    origins: [ORIGIN],
+    rpId: RP_ID,
+    foundersCode: 'sesame',
+    lightning: createLightningResolver({ enabled: () => true, checkHost: async () => {}, fetchImpl: provider.fetch }),
+  })
   const call = async (method, path, body) => {
     const res = await service.handle(
       new Request('https://daemon.satspath.com' + path, {
@@ -93,7 +122,12 @@ function setup() {
     const assertion = await auth.get(await challengeFor('update', n, { alias, routes, revision }), opts)
     return call('POST', '/api/aliases/v2/update', { alias, routes, revision, nonce: n, assertion })
   }
-  return { call, nonce, register, update, service }
+  /** What a payer's wallet receives. Null when the alias is not held here. */
+  const pay = async (name, host = 'daemon.satspath.com') => {
+    const res = await service.handle(new Request(`https://${host}/.well-known/lnurlp/${name}`))
+    return res && res.json()
+  }
+  return { call, nonce, register, update, service, provider, store, pay }
 }
 
 test('registers an alias with only an on-chain route, then reports it taken', async () => {
@@ -201,4 +235,110 @@ test('route validation', () => {
   assert.equal(validateRoutes({ onchain: { addresses: ['tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx'] } }), false)
   assert.equal(validateRoutes({ onchain: { addresses: ROUTES.onchain.addresses, descriptor: 'x' } }), false, 'no extra fields')
   assert.equal(validateRoutes({ keys: 'nsec1...' }), false)
+})
+
+test('lightning route validation: backup and off switch', () => {
+  const ln = (lightning) => validateRoutes({ lightning })
+  const address = 'a@blink.sv'
+  assert.equal(ln({ address, fallback: 'b@blink.sv' }), true)
+  assert.equal(ln({ address, enabled: false }), true)
+  assert.equal(ln({ address, enabled: true }), false, 'one canonical form')
+  assert.equal(ln({ address, fallback: address }), false)
+  assert.equal(ln({ fallback: address }), false)
+  assert.equal(ln({ address, fallback: 'me@daemon.satspath.com' }), false, 'no cycles through the backup')
+  assert.equal(ln({ address: 'me@pay.satspath.com' }), false)
+  assert.equal(ln({ address: 'a@blink.sv"},"x":{"' }), false)
+  assert.equal(ln({ address, callback: 'https://evil.example' }), false)
+})
+
+const ALIAS = 'truja@daemon.satspath.com'
+const LN = (address, extra = {}) => ({ lightning: { address, ...extra } })
+
+test('the alias keeps answering at the same place while its owner changes wallets', async () => {
+  const s = setup()
+  const owner = await makeAuthenticator()
+  assert.equal((await s.register(owner, { routes: LN('one@blink.sv') })).status, 201)
+  assert.deepEqual(await s.pay('truja'), payOf('one'))
+  assert.equal((await s.update(owner, ALIAS, LN('two@blink.sv', { fallback: 'one@blink.sv' }), 1)).status, 200)
+  assert.deepEqual(await s.pay('truja'), payOf('two'))
+  s.provider.down.add('two')
+  assert.deepEqual(await s.pay('truja'), payOf('one'), 'authorized backup')
+  assert.equal(await s.pay('nobody'), null)
+  assert.equal(await s.pay('truja', 'satspath.com'), null, 'the other domain is another alias')
+})
+
+test('no Lightning route, or a disabled one, is an LNURL error without contacting a provider', async () => {
+  const s = setup()
+  const owner = await makeAuthenticator()
+  await s.register(owner)
+  const error = { status: 'ERROR', reason: 'Lightning address unavailable' }
+  assert.deepEqual(await s.pay('truja'), error)
+  await s.update(owner, ALIAS, LN('one@blink.sv'), 1)
+  // Turning it off must work while the provider is down.
+  s.provider.down.add('one')
+  assert.equal((await s.update(owner, ALIAS, LN('one@blink.sv', { enabled: false }), 2)).status, 200)
+  s.provider.asked.length = 0
+  assert.deepEqual(await s.pay('truja'), error)
+  assert.deepEqual(s.provider.asked, [])
+})
+
+test('a destination that does not answer or is not approved cannot be added', async () => {
+  const s = setup()
+  const owner = await makeAuthenticator()
+  s.provider.down.add('gone')
+  assert.equal((await s.register(owner, { routes: LN('gone@blink.sv') })).body.error, 'lightning_unavailable')
+  await s.register(owner)
+  for (const [routes, error] of [
+    [LN('gone@blink.sv'), 'lightning_unavailable'],
+    [LN('one@blink.sv', { fallback: 'gone@blink.sv' }), 'lightning_unavailable'],
+    [LN('a@example.com'), 'provider_not_allowed'],
+    [{ lightning: { lnurl: 'LNURL1' + 'Q'.repeat(30) } }, 'provider_not_allowed'],
+  ])
+    assert.equal((await s.update(owner, ALIAS, routes, 1)).body.error, error)
+  const probe = (address) => s.call('GET', '/api/aliases/v2/lightning?address=' + encodeURIComponent(address))
+  assert.deepEqual((await probe('one@blink.sv')).body, { address: 'one@blink.sv', minSendable: 1000, maxSendable: 5000000 })
+  assert.equal((await probe('gone@blink.sv')).status, 503)
+  assert.equal((await probe('a@169.254.169.254')).status, 400)
+  assert.equal((await probe('truja@satspath.com')).status, 400)
+})
+
+test('another passkey cannot redirect payments, and the public record hides inactive routes', async () => {
+  const s = setup()
+  const owner = await makeAuthenticator()
+  await s.register(owner, { routes: LN('one@blink.sv', { fallback: 'two@blink.sv' }) })
+  assert.equal((await s.update(await makeAuthenticator(), ALIAS, LN('thief@blink.sv'), 1)).status, 403)
+  assert.deepEqual(await s.pay('truja'), payOf('one'))
+  const lookup = async () => (await s.call('GET', '/api/aliases/v2/alias/' + ALIAS)).body.routes
+  assert.deepEqual(await lookup(), LN('one@blink.sv'))
+  await s.update(owner, ALIAS, LN('one@blink.sv', { enabled: false }), 1)
+  assert.deepEqual(await lookup(), {})
+})
+
+test('every change leaves an audit entry; refused ones do not', async () => {
+  const s = setup()
+  const owner = await makeAuthenticator()
+  await s.register(owner)
+  await s.update(await makeAuthenticator(), ALIAS, LN('thief@blink.sv'), 1)
+  await s.update(owner, ALIAS, LN('one@blink.sv'), 1)
+  const entry = (n) => s.store.get(`audit:${ALIAS}:0000000${n}`)
+  assert.deepEqual([(await entry(1)).action, (await entry(1)).after], ['register', ROUTES])
+  const { at, ...second } = await entry(2)
+  assert.ok(at > 0)
+  assert.deepEqual(second, { action: 'update', alias: ALIAS, revision: 2, before: ROUTES, after: LN('one@blink.sv') })
+  assert.equal(await entry(3), undefined)
+})
+
+test('two changes in flight: only one wins', async () => {
+  const s = setup()
+  const owner = await makeAuthenticator()
+  await s.register(owner)
+  let release
+  s.provider.beforeAnswer = () => new Promise((done) => (release = done))
+  const slow = s.update(owner, ALIAS, LN('one@blink.sv'), 1)
+  while (!release) await new Promise((done) => setTimeout(done, 1))
+  // Same passkey, second tab: on-chain only, so it does not wait for the provider.
+  const fast = await s.update(owner, ALIAS, { onchain: { addresses: ['bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr'] } }, 1)
+  assert.equal(fast.status, 200)
+  release()
+  assert.equal((await slow).body.error, 'stale_revision')
 })
