@@ -174,3 +174,37 @@ directory on success. Run every minute. Alert on missing or stale probe timestam
 for five minutes, or `satspath_dns_signature_seconds < 259200`. The expiry
 measurement samples DNSKEY and SOA only. Continue full inventory comparison and
 independent TXT and negative probes. These scripts do not install any jobs.
+
+### Undelegated le_dns rehearsal
+
+Keep the temporary zone outside all six existing alias trees. Publish only the
+provider's ownership TXT on the parent. No parent NS or DS is needed for direct
+authoritative queries. The provider accepts a zone with an intermediate
+`_bitcoin-payment` label. Its published NS/NOTIFY destinations differed from
+the two transfer source addresses in the rehearsal. Verify current source IPs
+against provider records and firewall logs before adding narrowly scoped rules.
+Require a dedicated TSIG key for transfers and deny dynamic updates.
+
+Compare the primary DNSKEY over a trusted connection with each secondary.
+Verify SOA serials, signed TXT (including a multipart record), NXDOMAIN and
+NODATA with DNSSEC over UDP and TCP. Refuse unsigned AXFR. Increment the
+disposable serial and check both transfer logs for authenticated IXFR. To
+simulate primary loss, withdraw only the disposable zone, check refusal there,
+query both replicas, then restore the saved configuration in a finally block.
+Revalidate the previous inventory over IPv4 and IPv6. Direct verification
+does not establish a public chain of trust.
+
+The disposable stanza in the collector volume is temporary. The collector
+regenerates named.conf at startup. Before cleanup, compare the current config
+with ledns-lab.original and confirm that the lab is the only difference.
+Restore just the previous configuration with named-checkconf and SIGHUP,
+check the pinned inventory, remove only the firewall rules marked
+ledns-lab-only and retire the test zone and its separate key material.
+Coordinate removal of the ownership TXT with the domain owner. Keep existing
+Cloudflare records intact. A five-zone rollout requires releasing the test slot.
+
+The hosted browser tests preview one Bitcoin URI containing the registration's
+on-chain and Ark addresses. They check the existing LNURL route independently.
+The preview is test-only. Never derive a BOLT12 offer from LNURL or reuse a
+fixture for payments. Keep split records until real wallet behavior, rotation,
+recovery and the public DNSSEC chain have been verified.
