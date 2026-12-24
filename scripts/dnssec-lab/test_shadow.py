@@ -7,11 +7,38 @@ from unittest.mock import patch
 
 import dns.rdata
 
+import collector
 import mirror
 import shadow
 
 
 class ShadowTest(unittest.TestCase):
+    def test_collector_upgrade_preserves_zones_and_limits_transfers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "snapshot.json"
+            src.write_text("{}")
+            state = root / "state"
+            state.mkdir()
+            env = {"PRIMARY_IP": "192.0.2.1", "SOA_CONTACT": "test@satspath.com"}
+            data = {"example.test": {"one": ["00"]}}
+            with patch.object(collector, "SOURCE", src), patch.object(collector, "ROOT", state), \
+                    patch.dict(collector.os.environ, env, clear=True), patch("collector.subprocess.run"):
+                collector.setup(data)
+                conf = state / "named.conf"
+                old = conf.read_text()
+                self.assertNotIn(collector.COLLECTOR6, old)
+                zone = state / "example.test"
+                before = zone.stat().st_mtime_ns
+                collector.os.environ["PRIMARY_IPV6"] = "2604:2dc0:202:300::1"
+                collector.setup(data)
+                for directive in ("allow-transfer", "also-notify"):
+                    self.assertIn(directive + " { 204.87.183.53; 2607:7c80:54:6::53; };", conf.read_text())
+                self.assertEqual(zone.stat().st_mtime_ns, before)
+                collector.os.environ["PRIMARY_IPV6"] = "::"
+                with self.assertRaises(ValueError):
+                    collector.setup(data)
+
     def test_chunks_round_trip_without_zone_directives(self):
         chunks = [b'x"\n$INCLUDE file\\;'.hex(), bytes(range(255)).hex()]
         rr = dns.rdata.from_text("IN", "TXT", shadow.txt(chunks))

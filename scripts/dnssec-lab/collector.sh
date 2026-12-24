@@ -11,7 +11,7 @@ exec docker run -d --name satspath-dns-collector --restart unless-stopped \
   --network host --read-only --cap-drop ALL --security-opt no-new-privileges \
   --user 0 --cap-add SETUID --cap-add SETGID --cap-add SETPCAP --cap-add NET_BIND_SERVICE \
   --memory 256m --cpus .4 --pids-limit 64 --log-opt max-size=5m --log-opt max-file=2 \
-  -e PRIMARY_IP -e SOA_CONTACT -v satspath-dns-collector:/state \
+  -e PRIMARY_IP -e PRIMARY_IPV6 -e SOA_CONTACT -v satspath-dns-collector:/state \
   -v "$PWD/collector.py:/collector.py:ro" -v "$PWD/shadow.py:/shadow.py:ro" \
   -v "$PWD/mirror.json:/input/mirror.json:ro" \
   --health-cmd 'setpriv --reuid=65534 --regid=65534 --clear-groups python3 -B /collector.py check' \

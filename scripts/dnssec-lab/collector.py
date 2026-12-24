@@ -13,26 +13,40 @@ import dns.query
 from shadow import ROOT, SOURCE, query, snapshot, txt
 
 COLLECTOR = "204.87.183.53"
+COLLECTOR6 = "2607:7c80:54:6::53"
+
+
+def primary_v6():
+    value = os.environ.get("PRIMARY_IPV6")
+    if not value:
+        return None
+    addr = ipaddress.IPv6Address(value)
+    if not addr.is_global or addr.is_multicast or addr.scope_id or addr.ipv4_mapped:
+        raise ValueError("expected a global IPv6 address")
+    return str(addr)
 
 
 def setup(data):
     addr = ipaddress.IPv4Address(os.environ["PRIMARY_IP"])
+    v6 = primary_v6()
+    collectors = f"{COLLECTOR};" + (f" {COLLECTOR6};" if v6 else "")
+    local = f"{addr};" + (f" {v6};" if v6 else "")
     contact = os.environ["SOA_CONTACT"]
     if not re.fullmatch(r"[a-zA-Z0-9_-]+@satspath\.com", contact):
         raise ValueError("expected a simple satspath.com mailbox")
     fingerprint = hashlib.sha256(SOURCE.read_bytes() + addr.packed + contact.encode()).hexdigest()
     marker = ROOT / "initialized"
-    if marker.exists():
+    fresh = not marker.exists()
+    if not fresh:
         if marker.read_text() != fingerprint:
             raise RuntimeError("state already belongs to another snapshot")
-        return
-    if any(ROOT.iterdir()):
+    elif any(ROOT.iterdir()):
         raise RuntimeError("incomplete configuration")
     config = f"""options {{
         directory "/state"; recursion no; dnssec-validation no;
-        listen-on port 53 {{ {addr}; }}; listen-on-v6 {{ none; }};
+        listen-on port 53 {{ {addr}; }}; listen-on-v6 port 53 {{ {v6 or "none"}; }};
         pid-file "/state/named.pid"; session-keyfile "/state/session.key";
-        allow-query {{ {COLLECTOR}; {addr}; }};
+        allow-query {{ {collectors} {local} }};
         allow-transfer {{ none; }}; empty-zones-enable no;
         version none; hostname none; server-id none;
     }};
@@ -47,21 +61,32 @@ $TTL 300
 @ IN NS ns-global.kjsl.com.
 """
         body += "".join(f"{name} IN TXT {txt(value)}\n" for name, value in rows.items())
-        (ROOT / zone).write_text(body)
+        if fresh:
+            (ROOT / zone).write_text(body)
+        elif (ROOT / zone).read_text() != body:
+            raise RuntimeError("unexpected zone file change")
         config += f"""zone "{zone}" {{
             type primary; file "{zone}"; inline-signing yes; dnssec-policy default;
-            allow-update {{ none; }}; allow-transfer {{ {COLLECTOR}; }};
-            notify explicit; also-notify {{ {COLLECTOR}; }};
+            allow-update {{ none; }}; allow-transfer {{ {collectors} }};
+            notify explicit; also-notify {{ {collectors} }};
         }};
         """
-    conf = ROOT / "named.conf"
+    conf = ROOT / "named.conf.next"
     conf.write_text(config)
     subprocess.run(["named-checkconf", str(conf)], check=True)
-    marker.write_text(fingerprint)
+    conf.replace(ROOT / "named.conf")
+    if fresh:
+        marker.write_text(fingerprint)
 
 
 def verify(data):
     addr = str(ipaddress.IPv4Address(os.environ["PRIMARY_IP"]))
+    verify_address(data, addr)
+    if v6 := primary_v6():
+        verify_address(data, v6)
+
+
+def verify_address(data, addr):
     pins = {}
     for zone, rows in data.items():
         keys, sig = query(53, zone, "DNSKEY", dns.query.tcp, addr)
@@ -84,7 +109,7 @@ def verify(data):
             json.dump(pins, f)
     if json.loads(path.read_text()) != pins:
         raise RuntimeError("review DNSKEY change")
-    print("Verified", len(data), "zones,", sum(map(len, data.values())), "TXT via UDP/TCP")
+    print("Verified", len(data), "zones,", sum(map(len, data.values())), "TXT via UDP/TCP", "IPv6" if ":" in addr else "IPv4")
 
 
 if __name__ == "__main__":

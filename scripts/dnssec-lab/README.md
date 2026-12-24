@@ -96,17 +96,22 @@ The optional collector.sh runs a separate, read-only BIND primary for provider
 enrollment. It signs an immutable snapshot with its own keys. Do not reuse the
 private mirror volume, keys or input directory. Install collector.sh, collector.py,
 shadow.py and mirror.json in a separate root-only directory as above. Supply
-PRIMARY_IP (the VPS IPv4 address) and SOA_CONTACT (a monitored public mailbox
-at satspath.com). Confirm that port 53 is free on this address and inbound
+PRIMARY_IP (the VPS IPv4 address), optional PRIMARY_IPV6 (the global IPv6
+address on the same server) and SOA_CONTACT (a monitored public mailbox
+at satspath.com). Confirm that port 53 is free on each address and inbound
 access is blocked by default before starting. The host network avoids Docker
 port publishing. The launcher drops to UID 65534 before running Python or BIND.
 
 Run sh collector.sh with both variables exported. Check with
 `docker exec -u 65534 satspath-dns-collector python3 -B /collector.py check`.
 This tests UDP/TCP signatures and exact TXT data locally. Independently check
-that AXFR is denied to non-collector clients. Only permit TCP and UDP 53 to
-PRIMARY_IP from the documented NS-Global IPv4 collector on the external
-interface. The provider uses source IP authorization, not the private mirror's
+that AXFR is denied to non-collector clients. Only permit TCP and UDP 53 to each configured primary address from the
+corresponding NS-Global collector on the external interface. Use 204.87.183.53
+for IPv4 and 2607:7c80:54:6::53 for IPv6. PRIMARY_IPV6 also enables notification
+and transfer rules for the second collector address. Every startup revalidates
+the generated named.conf before replacing it. Keep the same state volume, IPv4,
+contact and frozen input when adding IPv6. Stop the old instance before starting
+the new one. Never run two signers against the same volume. The provider uses source IP authorization, not the private mirror's
 TSIG key. Zone transfers include all names. Never expose the private signer.
 
 The candidate uses ns1.satspath.com and ns-global.kjsl.com in its private
@@ -116,5 +121,5 @@ confirmation at SOA_CONTACT. If the provider cannot see the SOA before
 delegation, request pre-enrollment support. Do not point real payments at a
 frozen snapshot. Verify independent signed answers and serial convergence,
 configure authenticated updates and reconcile all destinations before rollout.
-To retire this candidate, remove only its two scoped firewall rules and stop
+To retire this candidate, remove only its scoped firewall rules and stop
 satspath-dns-collector. Preserve the volume for key recovery.
