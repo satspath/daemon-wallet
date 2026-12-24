@@ -22,7 +22,7 @@ const SHA256_HEX_RE = /^[0-9a-f]{64}$/
 export type AliasRails = { readonly ark: boolean; readonly lightning: boolean; readonly onchain: boolean }
 export const publicKeyFields = ['identityPubkey', 'lightningReceiverPubkey', 'arkadeOperatorPubkey'] as const
 export type AliasPublicKeys = Partial<Record<(typeof publicKeyFields)[number], string>>
-function validKeys(value: unknown): value is AliasPublicKeys {
+export function validKeys(value: unknown): value is AliasPublicKeys {
   return (
     isObj(value) &&
     Object.entries(value).every(([name, key]) => {

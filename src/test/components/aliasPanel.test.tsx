@@ -530,7 +530,7 @@ describe('AliasPanel', () => {
     fireEvent.click(screen.getByTestId('alias-save-keys'))
 
     expect(fetchMock).not.toHaveBeenCalled()
-    expect(screen.getByTestId('alias-saved-keys')).toHaveTextContent('Local only · not registered')
+    expect(screen.getByTestId('alias-saved-keys')).toHaveTextContent('Saved on this device')
     expect(screen.getByTestId('alias-saved-identityPubkey')).toHaveTextContent(IDENTITY_PUBKEY)
     expect(screen.getByTestId('alias-saved-lightningReceiverPubkey')).toHaveTextContent(RECEIVER_PUBKEY)
     expect(screen.getByTestId('alias-saved-arkadeOperatorPubkey')).toHaveTextContent(OPERATOR_PUBKEY)

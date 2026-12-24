@@ -135,7 +135,7 @@ for (const founder of [false, true])
           let expected: Record<string, string> | undefined
           for (const offset of [0, 1]) {
             for (const [i, field] of fields.entries()) await id('alias-input-' + field).fill(values[(i + offset) % 3])
-            await id('alias-save-keys').click()
+            await id(offset ? 'alias-save-keys' : 'alias-review-keys').click()
             for (const [i, field] of fields.entries())
               await expect(id('alias-saved-' + field)).toContainText(values[(i + offset) % 3])
             expect(storage.get('routes').publicKeys).toEqual(expected)

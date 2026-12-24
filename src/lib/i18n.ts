@@ -104,7 +104,18 @@ export const translations = {
       nostrNotice:
         'This checks the alias with the domain and relays. A known public key skips the domain query. It does not authorize payments or save keys.',
       nostrPin: 'Optional Nostr public key (64 hex characters)',
-      nostrOk: 'Signed profile verified. Nostr author',
+      nostrOk: 'Payment profile verified. Nostr author',
+      keysAbsent:
+        'No public keys in the alias registry. Save your keys, then select this alias in Payment rails and approve publication.',
+      keysMatched: 'The registry and the signed Nostr card contain the same public keys.',
+      keysDiffer: 'Published keys match the Nostr card but differ from this device.',
+      keysMismatch: 'The registry and the signed Nostr card do not match.',
+      keysNoCard: 'Keys registered. No signed Nostr card found.',
+      keysPending: 'Alias update pending. Check again later.',
+      keysUnknown: 'Could not verify public key publication.',
+      keysUnchecked:
+        'Public key publication was not checked. For a hosted alias, retry without a pinned author to query the registry.',
+      keysReview: 'Save and review keys for {alias}',
       nostrFail: 'Could not verify a current signed profile.',
       currentAlias: 'Current SatsPath alias',
       founderCode: 'Founders access code',
@@ -168,7 +179,7 @@ export const translations = {
         'Use a reusable mainnet offer without an amount or expiry. Claiming publishes it on Nostr. Payments go to the wallet that issued it. Your Lightning address remains available.',
       offerInvalid: 'Invalid or unsupported BOLT 12 offer.',
       keysLightningLabel: 'Lightning receiver public key (optional)',
-      keysLocalBadge: 'Local only · not registered',
+      keysLocalBadge: 'Saved on this device',
       keysNetworkMismatch: 'Connected operator network does not match this wallet. Saving is paused.',
       keysNeverPrivate: 'Never enter private keys, nsec values, or recovery phrases.',
       keysOperatorLabel: 'Arkade operator public key (optional)',
@@ -191,7 +202,7 @@ export const translations = {
       railsBusyGuard: 'An alias publication is in progress. Wait for it to finish before closing or switching tabs.',
       railsConfirmedExternal: 'Lightning payments go to {destination}',
       railsConfirmedNative: 'Lightning payments go to this wallet',
-      railsConfirmedNotice: 'Publication confirmed for {alias}. DNS caches may take up to 5 minutes to refresh.',
+      railsConfirmedNotice: 'Changes recorded for {alias}. Verify via Nostr to check the public keys.',
       railsErrorBadRequest: 'The rail update request was rejected. Review the selection and try again.',
       railsErrorConflict:
         'The alias state changed or another update is pending. Review the refreshed state before trying again.',
@@ -1643,7 +1654,18 @@ export const translations = {
       nostrNotice:
         'Consulta el alias en su dominio y en los relays. Si indicás una clave pública, se omite la consulta al dominio. No autoriza pagos ni guarda claves.',
       nostrPin: 'Clave pública Nostr opcional (64 caracteres hexadecimales)',
-      nostrOk: 'Perfil firmado verificado. Autor Nostr',
+      nostrOk: 'Perfil de pagos verificado. Autor Nostr',
+      keysAbsent:
+        'No hay claves públicas en el registro. Guardá las claves, elegí este alias en Rieles de pago y confirmá la publicación.',
+      keysMatched: 'Las claves públicas del registro coinciden con la tarjeta firmada de Nostr.',
+      keysDiffer: 'Las claves publicadas coinciden con Nostr pero difieren de las de este dispositivo.',
+      keysMismatch: 'El registro y la tarjeta firmada de Nostr no coinciden.',
+      keysNoCard: 'Claves registradas. No se encontró la tarjeta firmada de Nostr.',
+      keysPending: 'Hay un cambio pendiente. Volvé a verificar en unos minutos.',
+      keysUnknown: 'No se pudo verificar la publicación de las claves.',
+      keysUnchecked:
+        'No se comprobó la publicación de claves. Para consultar el registro de un alias alojado, verificá sin fijar el autor.',
+      keysReview: 'Guardar y revisar claves para {alias}',
       nostrFail: 'No se pudo verificar un perfil firmado vigente.',
       currentAlias: 'Alias actual de SatsPath',
       founderCode: 'Código de acceso para founders',
@@ -1709,7 +1731,7 @@ export const translations = {
         'Usá una oferta reutilizable de mainnet sin monto ni vencimiento. Al reclamar se publica en Nostr. Cobra la wallet que la emitió. Tu dirección Lightning sigue disponible.',
       offerInvalid: 'Oferta BOLT 12 inválida o incompatible.',
       keysLightningLabel: 'Clave pública del receptor Lightning (opcional)',
-      keysLocalBadge: 'Solo local · no registrado',
+      keysLocalBadge: 'Guardadas en este dispositivo',
       keysNetworkMismatch: 'La red del operador conectado no coincide con esta wallet. El guardado está en pausa.',
       keysNeverPrivate: 'Nunca ingreses claves privadas, valores nsec ni frases de recuperación.',
       keysOperatorLabel: 'Clave pública del operador Arkade (opcional)',
@@ -1733,7 +1755,8 @@ export const translations = {
         'Hay una publicación de alias en curso. Esperá a que termine antes de cerrar o cambiar de pestaña.',
       railsConfirmedExternal: 'Los pagos Lightning van a {destination}',
       railsConfirmedNative: 'Los pagos Lightning van a esta wallet',
-      railsConfirmedNotice: 'Publicación confirmada para {alias}. El DNS puede tardar hasta 5 minutos en actualizarse.',
+      railsConfirmedNotice:
+        'Cambios registrados para {alias}. Usá Verificar por Nostr para comprobar las claves públicas.',
       railsErrorBadRequest: 'La solicitud de cambio de rieles fue rechazada. Revisá la selección e intentá de nuevo.',
       railsErrorConflict:
         'El estado del alias cambió o hay otro cambio pendiente. Revisá el estado actualizado antes de reintentar.',
@@ -3201,7 +3224,18 @@ export const translations = {
       nostrNotice:
         'Consulta o apelido no domínio e nos relays. Com uma chave pública, a consulta ao domínio é omitida. Não autoriza pagamentos nem salva chaves.',
       nostrPin: 'Chave pública Nostr opcional (64 caracteres hexadecimais)',
-      nostrOk: 'Perfil assinado verificado. Autor Nostr',
+      nostrOk: 'Perfil de pagamento verificado. Autor Nostr',
+      keysAbsent:
+        'Não há chaves públicas no registro. Salve as chaves, selecione este alias nos trilhos de pagamento e confirme a publicação.',
+      keysMatched: 'As chaves públicas do registro correspondem ao cartão assinado no Nostr.',
+      keysDiffer: 'As chaves publicadas correspondem ao Nostr mas diferem das deste dispositivo.',
+      keysMismatch: 'O registro e o cartão assinado do Nostr não correspondem.',
+      keysNoCard: 'Chaves registradas. Cartão assinado do Nostr não encontrado.',
+      keysPending: 'Alteração pendente. Verifique novamente mais tarde.',
+      keysUnknown: 'Não foi possível verificar a publicação das chaves.',
+      keysUnchecked:
+        'Publicação de chaves não verificada. Para consultar o registro, verifique o alias hospedado sem fixar o autor.',
+      keysReview: 'Salvar e revisar chaves de {alias}',
       nostrFail: 'Não foi possível verificar um perfil assinado vigente.',
       currentAlias: 'Apelido atual do SatsPath',
       founderCode: 'Código de acesso para founders',
@@ -3269,7 +3303,7 @@ export const translations = {
         'Use uma oferta reutilizável de mainnet sem valor nem vencimento. Ao registrar, ela será publicada no Nostr. A carteira que a emitiu recebe os pagamentos. Seu endereço Lightning continua disponível.',
       offerInvalid: 'Oferta BOLT 12 inválida ou incompatível.',
       keysLightningLabel: 'Chave pública do receptor Lightning (opcional)',
-      keysLocalBadge: 'Apenas local · não registrado',
+      keysLocalBadge: 'Salvas neste dispositivo',
       keysNetworkMismatch: 'A rede do operador conectado não coincide com esta carteira. O salvamento está pausado.',
       keysNeverPrivate: 'Nunca insira chaves privadas, valores nsec ou frases de recuperação.',
       keysOperatorLabel: 'Chave pública do operador Arkade (opcional)',
@@ -3292,7 +3326,7 @@ export const translations = {
       railsBusyGuard: 'Há uma publicação de alias em andamento. Aguarde concluir antes de fechar ou trocar de aba.',
       railsConfirmedExternal: 'Os pagamentos Lightning vão para {destination}',
       railsConfirmedNative: 'Os pagamentos Lightning vão para esta carteira',
-      railsConfirmedNotice: 'Publicação confirmada para {alias}. O DNS pode levar até 5 minutos para atualizar.',
+      railsConfirmedNotice: 'Alterações registradas para {alias}. Verifique via Nostr para conferir as chaves.',
       railsErrorBadRequest:
         'A solicitação de atualização de trilhos foi rejeitada. Revise a seleção e tente novamente.',
       railsErrorConflict:
