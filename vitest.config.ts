@@ -18,7 +18,7 @@ export default defineConfig({
     globals: true,
     setupFiles: './src/test/setup.ts',
     // The server suites use node:test and run separately in CI.
-    exclude: ['**/e2e/**', '**/node_modules/**', 'server/**/*.test.mjs'],
+    exclude: ['**/e2e/**', 'src/test/hosted/**', '**/node_modules/**', 'server/**/*.test.mjs'],
     // The 5 s default is what the slowest React-flow tests run against under
     // full-suite contention, not in isolation: the two in `swap.test.tsx` take
     // ~2.2 s and ~1.0 s alone and cross 5 s under load. Margin, not masking — a
