@@ -111,38 +111,40 @@ export function createBip353Service({
     await store.put(`audit:${String(state.serial).padStart(8, '0')}`, { action, at: now(), ...details })
   }
 
-  // Lookups of recent scans, so a retry continues where the last one stopped. Only in memory.
-  const seen = new Map()
+  // Unused addresses of recent scans, so a retry continues where the last one stopped. Only in memory.
+  // Used ones are not remembered: an unconfirmed payment can vanish, and the gap must not grow from it.
+  const unusedAt = new Map()
   const used = async (address) => {
     try {
       const value = await chain.used(address)
-      if (seen.size >= SEEN_MAX) seen.clear()
-      seen.set(address, { value, at: now() })
+      if (value) unusedAt.delete(address)
+      else {
+        if (unusedAt.size >= SEEN_MAX) unusedAt.clear()
+        unusedAt.set(address, now())
+      }
       return value
     } catch {
       return fail('chain_unavailable')
     }
   }
-
-  // Used stays used. Unused can change, so it is remembered briefly and checked again before publishing.
-  const usedRecently = (address) => {
-    const last = seen.get(address)
-    return last && (last.value || now() - last.at < SEEN_MS) ? last.value : used(address)
-  }
+  const usedRecently = async (address) => (now() - unusedAt.get(address) < SEEN_MS ? false : used(address))
 
   /** First index after the last used one, looking ahead as far as the owner's wallet would. */
   async function firstUnused(parsed) {
     const startedAt = now()
-    let next = 0
-    for (let index = 0; index < next + GAP_LIMIT; index += 5) {
-      if (index >= SCAN_LIMIT) fail('scan_limit')
-      if (now() - startedAt > SCAN_BUDGET_MS) fail('chain_unavailable')
-      const results = await Promise.all([0, 1, 2, 3, 4].map((i) => usedRecently(parsed.derive(index + i))))
-      const last = results.lastIndexOf(true)
-      if (last >= 0) next = index + last + 1
+    for (;;) {
+      let next = 0
+      for (let index = 0; index < next + GAP_LIMIT; index += 5) {
+        if (index >= SCAN_LIMIT) fail('scan_limit')
+        if (now() - startedAt > SCAN_BUDGET_MS) fail('chain_unavailable')
+        const results = await Promise.all([0, 1, 2, 3, 4].map((i) => usedRecently(parsed.derive(index + i))))
+        const last = results.lastIndexOf(true)
+        if (last >= 0) next = index + last + 1
+      }
+      // The chosen one is always asked again. If it was paid meanwhile, the rest of the memory is old too.
+      if (!(await used(parsed.derive(next)))) return next
+      unusedAt.clear()
     }
-    // The chosen one is always asked again: it may come from memory.
-    return nextUnused(parsed, next)
   }
 
   async function nextUnused(parsed, from) {

@@ -716,3 +716,14 @@ test('a remembered unused address is asked again after a while, and a slow scan 
   }
   assert.equal(await code(slow.service.register('o1', wallet.descriptor)), 'chain_unavailable')
 })
+
+test('a payment that vanishes does not leave a gap, and payments since the last scan are all skipped', async () => {
+  const env = setup()
+  const wallet = testWallet()
+  pay(env.world, wallet.address(19), null)
+  assert.equal((await env.service.register('o1', wallet.descriptor)).index, 20)
+  env.world.payments.clear()
+  assert.equal((await env.service.register('o1', wallet.descriptor)).index, 0)
+  for (let i = 0; i < 20; i += 1) pay(env.world, wallet.address(i), 900_000)
+  assert.equal((await env.service.register('o1', wallet.descriptor)).index, 20)
+})
