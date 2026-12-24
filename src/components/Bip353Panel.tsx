@@ -11,6 +11,7 @@ import {
   previewUri,
   requestBip353Proof,
   setBip353Offer,
+  type prepareBoarding,
   type AliasSigner,
   type Bip353Proof,
   type Bip353Status,
@@ -100,16 +101,18 @@ interface Props {
   alias: string
   /** Prefills the form when this device already has the descriptor. */
   descriptor?: string
+  boarding?: () => ReturnType<typeof prepareBoarding>
   sign: AliasSigner
   /** The development mock: nothing reaches DNS. */
   local?: boolean
 }
 
 /** BIP-353 at the alias: on-chain wallet, optional BOLT12 offer, and the one URI published for both. */
-export default function Bip353Panel({ alias, descriptor = '', sign, local = false }: Props) {
+export default function Bip353Panel({ alias, descriptor = '', sign, boarding, local = false }: Props) {
   const { t } = useTranslation()
   const id = useId()
   const [status, setStatus] = useState<Bip353Status>()
+  const [native, setNative] = useState<Awaited<ReturnType<typeof prepareBoarding>>>()
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState(descriptor)
   const [proof, setProof] = useState<Bip353Proof>()
@@ -145,6 +148,10 @@ export default function Bip353Panel({ alias, descriptor = '', sign, local = fals
     const timer = setInterval(() => void load(), REFRESH_MS)
     return () => clearInterval(timer)
   }, [enabled, load])
+
+  useEffect(() => {
+    if (!boarding || status?.enabled) setNative(undefined)
+  }, [boarding, status?.enabled])
 
   if (!status) return null
 
@@ -258,7 +265,7 @@ export default function Bip353Panel({ alias, descriptor = '', sign, local = fals
           <code data-testid='bip353-address' className='wrap-anywhere'>
             {status.current_address}
           </code>
-          <p className='m-0 text-muted-foreground'>{t('bip353.reuse')}</p>
+          <p className='m-0 text-muted-foreground'>{status.fixed ? t('bip353.fixed') : t('bip353.reuse')}</p>
           <Button
             secondary
             label={t('bip353.change')}
@@ -278,7 +285,41 @@ export default function Bip353Panel({ alias, descriptor = '', sign, local = fals
         </>
       ) : null}
 
-      {!status.enabled && !editing ? (
+      {!status.enabled && !editing && boarding ? (
+        native ? (
+          <>
+            <p className='m-0'>{t('bip353.fixed')}</p>
+            <code data-testid='bip353-native-address' className='wrap-anywhere'>
+              {native.address}
+            </code>
+            <details>
+              <summary>{t('bip353.descriptor')}</summary>
+              <code className='wrap-anywhere'>{native.descriptor}</code>
+            </details>
+            <Button
+              label={t('bip353.activate')}
+              disabled={busy}
+              testId='bip353-native-confirm'
+              onClick={() =>
+                void run(async () => {
+                  setStatus(await native.publish())
+                  setNative(undefined)
+                })
+              }
+            />
+            <Button secondary label={t('bip353.cancel')} disabled={busy} onClick={() => setNative(undefined)} />
+          </>
+        ) : (
+          <Button
+            label={t('bip353.native')}
+            disabled={busy}
+            testId='bip353-native'
+            onClick={() => void run(async () => setNative(await boarding()))}
+          />
+        )
+      ) : null}
+
+      {!status.enabled && !editing && !native ? (
         <Button
           secondary
           label={t('bip353.start')}

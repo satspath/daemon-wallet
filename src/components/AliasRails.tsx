@@ -18,7 +18,7 @@ import {
   type AliasRailsState,
 } from '../lib/aliasRails'
 import { bip353Available } from '../lib/aliasControl'
-import { walletSigner } from '../lib/bip353'
+import { prepareBoarding, walletSigner } from '../lib/bip353'
 import { lightningAliasLnurl } from '../lib/lightningAlias'
 import { copyToClipboard } from '../lib/clipboard'
 import { useTranslation } from '../providers/language'
@@ -683,6 +683,19 @@ function AliasRailsEditor({
         <Bip353Panel
           key={alias}
           alias={alias}
+          boarding={
+            state?.rails.onchain && !locked && !isDirty && network === 'bitcoin'
+              ? () =>
+                  prepareBoarding(
+                    wallet,
+                    alias,
+                    arkAddress,
+                    operatorInfo.unilateralExitDelay,
+                    operatorInfo.boardingExitDelay,
+                    isScopeValid,
+                  )
+              : undefined
+          }
           sign={walletSigner(wallet, arkAddress, operatorInfo.unilateralExitDelay)}
         />
       ) : null}

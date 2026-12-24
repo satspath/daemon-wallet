@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { testWallet } from '../../../server/aliases/fixtures/bip322-sign.mjs'
 import { proofMessage } from '../../../server/aliases/bip353-message.mjs'
 import { testOffer } from '../../../server/aliases/fixtures/offer.mjs'
@@ -8,6 +8,9 @@ import Bip353Panel from '../../components/Bip353Panel'
 import { translations } from '@/lib/i18n'
 
 const tr = translations.en.bip353
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
 const ALIAS = 'truja@satspath.com'
 const wallet = testWallet()
 const OFF = {
@@ -183,4 +186,28 @@ describe('Bitcoin on-chain at an alias', () => {
     await new Promise((r) => setTimeout(r, 20))
     expect(container).toBeEmptyDOMElement()
   })
+})
+
+it('previews the fixed boarding address before signing and never requests an external descriptor', async () => {
+  const address = testWallet('tr').address(0)!
+  const publish = vi.fn(async () => ({
+    ...OFF,
+    enabled: true,
+    fixed: true,
+    current_address: address,
+    dns: { ...OFF.dns, uri: 'bitcoin:' + address, status: 'published' as const },
+    verification_status: 'verified' as const,
+  }))
+  const boarding = vi.fn(async () => ({ address, descriptor: 'addr(' + address + ')', publish }))
+  vi.stubGlobal('fetch', async () => Response.json(OFF))
+  render(<Bip353Panel alias={ALIAS} sign={vi.fn()} boarding={boarding} />)
+  fireEvent.click(await screen.findByTestId('bip353-native'))
+  expect(await screen.findByTestId('bip353-native-address')).toHaveTextContent(address)
+  expect(screen.queryByTestId('bip353-descriptor')).toBeNull()
+  expect(screen.getByText(tr.fixed)).toBeVisible()
+  expect(publish).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByTestId('bip353-native-confirm'))
+  expect(await screen.findByTestId('bip353-address')).toHaveTextContent(address)
+  expect(publish).toHaveBeenCalledTimes(1)
+  expect(screen.queryByText(tr.reuse)).toBeNull()
 })

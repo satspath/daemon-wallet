@@ -181,3 +181,9 @@ export function parseDescriptor(raw) {
 export const canonicalDescriptor = (parsed) => `${parsed.body}#${descriptorChecksum(parsed.body)}`
 
 export const descriptorHash = (parsed) => bytesToHex(sha256(utf8ToBytes(canonicalDescriptor(parsed))))
+
+/** BIP-385 for the exact boarding script watched by Daemon. Never used for HD rotation. */
+export function boardingDescriptor(address) {
+  if (typeof address !== 'string' || !/^bc1p[a-z0-9]{58}$/.test(address)) fail('invalid_descriptor')
+  return canonicalDescriptor({ body: `addr(${address})` })
+}

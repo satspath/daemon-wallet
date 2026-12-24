@@ -1,4 +1,5 @@
-import { DefaultContractHandler } from '@arkade-os/sdk'
+import { boardingDescriptor } from './descriptor.mjs'
+import { DefaultContractHandler, getNetwork } from '@arkade-os/sdk'
 import { hex } from '@scure/base'
 import { schnorr } from '@noble/curves/secp256k1.js'
 import { verifyOwner } from './ownership.mjs'
@@ -268,4 +269,41 @@ test('awaits async verifyOwner strictly and refuses POST queries', async () => {
   assert.equal((await enable(w, V1, byWallet(w, 'ark1truja'), wallet)).status, 200)
   w.deps.verifyOwner = async () => 'yes'
   assert.equal((await w.send('bip353/disable', { alias: V1, ...(await byWallet(w, 'ark1truja')('disable', { alias: V1 })) })).status, 403)
+})
+
+test('native descriptor needs both contracts and follows the live boarding rail', async () => {
+  const w = world()
+  const key = schnorr.utils.randomSecretKey()
+  const server = schnorr.getPublicKey(schnorr.utils.randomSecretKey())
+  const params = { pubKey: hex.encode(schnorr.getPublicKey(key)), serverPubKey: hex.encode(server), csvTimelock: '144' }
+  const boarding = { ...params, csvTimelock: '432' }
+  const address = DefaultContractHandler.createScript(boarding).onchainAddress(getNetwork('bitcoin'))
+  const arkAddress = DefaultContractHandler.createScript(params).address('ark', server).encode()
+  w.rows[V1] = { live: true, arkAddress, onchainAddress: address, rails: { onchain: true } }
+  w.deps.verifyOwner = verifyOwner
+  const payload = { alias: V1, address, descriptor: boardingDescriptor(address) }
+  const request = async () => {
+    const nonce = await w.nonce()
+    const message = await challengeFor('bip353-boarding', nonce, payload)
+    const proof = { type: 'default', params, signature: hex.encode(schnorr.sign(message, key)) }
+    return { ...payload, nonce, proof, boarding: { ...proof, params: boarding } }
+  }
+  const post = (body) => w.send('bip353/boarding', body)
+  const bad = await request()
+  assert.equal((await post({ ...bad, boarding: bad.proof })).status, 403)
+  assert.equal((await post({ ...bad, descriptor: 'addr(other)' })).status, 403)
+  assert.equal(w.publisher.rows.size, 0)
+  const body = await request()
+  const result = await post(body)
+  assert.equal(result.status, 200)
+  assert.equal(result.body.fixed, true)
+  assert.equal(result.body.dns.uri, 'bitcoin:' + address)
+  assert.equal((await post(body)).status, 403)
+  w.paid.add(address)
+  await w.object(V1).alarm()
+  assert.equal([...w.publisher.rows.values()][0].value, 'bitcoin:' + address)
+  w.rows[V1].rails.onchain = false
+  await w.object(V1).alarm()
+  assert.equal(w.publisher.rows.size, 0)
+  assert.equal((await post(await request())).status, 403)
 })

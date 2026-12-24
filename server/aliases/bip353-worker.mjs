@@ -2,6 +2,7 @@
 //
 // Off unless BIP353 is `on`. `withdraw` also removes the records already published.
 import { Bip353Error, createBip353Service, createSealer, handleBip353 } from './bip353.mjs'
+import { boardingDescriptor } from './descriptor.mjs'
 import { cloudflarePublisher, dnssecVerifier } from './bip353-dns.mjs'
 import { ESPLORA, esploraChain } from './bitcoin-chain.mjs'
 import { aliasV2Registry, readBody } from './v2-worker.mjs'
@@ -15,6 +16,12 @@ const error = (status, code) => aliasJson(status, { error: code })
 /** Wallet aliases are controlled by the key behind their Ark address, as for every other change to them. */
 const walletOwner = (row) =>
   row?.live === true && typeof row.arkAddress === 'string' ? 'wallet:' + row.arkAddress : null
+
+const matchesBoarding = (row, address) =>
+  row?.live === true &&
+  typeof address === 'string' &&
+  row.onchainAddress === address &&
+  (!row.rails || row.rails.onchain === true)
 
 /**
  * `slot(env, name, domain).get()` reads the wallet directory. It wins over the passkey registry.
@@ -56,11 +63,18 @@ export async function handleBip353Request(request, env, { slot, verifyOwner }) {
     }
     if (!parseAlias(method === 'GET' ? url.searchParams.get('alias') : body.alias)) return error(400, 'invalid_alias')
 
-    const authorize = async (action, payload, { nonce, assertion, proof }) => {
+    const authorize = async (action, payload, { nonce, assertion, proof, boarding }) => {
       const { alias } = payload
       const registry = aliasV2Registry(env)
       const { name, domain } = parseAlias(alias)
       const row = await slot(env, name, domain).get()
+      if (
+        action === 'bip353-boarding' &&
+        (!boarding ||
+          !matchesBoarding(row, payload.address) ||
+          payload.descriptor !== boardingDescriptor(payload.address))
+      )
+        throw new Bip353Error('forbidden')
       if (!row) {
         const { status, data } = await registry('authorize', { alias, action, payload, nonce, assertion })
         if (status !== 200) throw new Bip353Error(data.error === 'not_found' ? 'not_found' : 'forbidden')
@@ -69,8 +83,10 @@ export async function handleBip353Request(request, env, { slot, verifyOwner }) {
       const owner = walletOwner(row)
       if (!owner || !proof) throw new Bip353Error('forbidden')
       if (!(await registry('nonce', { nonce })).data.ok) throw new Bip353Error('forbidden')
-      if ((await verifyOwner(row.arkAddress, proof, await challengeFor(action, nonce, payload))) !== true)
+      const message = await challengeFor(action, nonce, payload)
+      if (action === 'bip353-boarding' && (await verifyOwner(payload.address, boarding, message)) !== true)
         throw new Bip353Error('forbidden')
+      if ((await verifyOwner(row.arkAddress, proof, message)) !== true) throw new Bip353Error('forbidden')
       return owner
     }
     const run = async (alias, operation, args) => {
@@ -125,6 +141,11 @@ export const defineAliasBip353 = ({ slot, loadSdk, chain, publisher, verifyDns }
         chain: chain ?? esploraChain({ urls: env.BIP353_ESPLORA?.split(',') ?? ESPLORA }),
         sealer: createSealer(env.BIP353_KEY),
         mode: () => mode(env),
+        boardingMatches: async (owner, address) => {
+          const { name, domain } = parseAlias(alias)
+          const row = await slot(env, name, domain).get()
+          return walletOwner(row) === owner && matchesBoarding(row, address)
+        },
         ownerOf: () => currentOwner(env, alias, slot),
         confirmations: Math.max(1, Number(env.BIP353_CONFIRMATIONS) || 1),
         schedule: (at) => storage.setAlarm(at),
@@ -136,7 +157,7 @@ export const defineAliasBip353 = ({ slot, loadSdk, chain, publisher, verifyDns }
       const { alias, operation, args } = await request.json()
       try {
         // The alarm has no request to read the alias from.
-        if (['register', 'offer'].includes(operation)) await this.storage.put('alias', alias)
+        if (['register', 'offer', 'boarding'].includes(operation)) await this.storage.put('alias', alias)
         return Response.json(await this.service(alias)[operation](...args))
       } catch (e) {
         return Response.json({ error: e instanceof Bip353Error ? e.code : 'unavailable' }, { status: 422 })
