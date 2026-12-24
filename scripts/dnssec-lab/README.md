@@ -36,3 +36,51 @@ The test invokes the JS publisher and Python backend over a local pipe, confirms
 Apply `server/aliases/publisher.patch` to the private Worker with `patch -p1` in its source directory and copy the authoritative and replace modules alongside publish.mjs. Use the existing authenticated claim, reservation and two-owner transfer paths. Leave DNS_PUBLISHER unset for Cloudflare. Setting it to `authoritative` requires a private `DNS_AUTHORITY.publish` RPC binding that dispatches to `Authority.publish` from authority.py. No service URL or TSIG key goes in the wallet. A missing binding or failed private write never retries against Cloudflare.
 
 Before production, connect that binding through an authenticated private transport to the VPS, provide persistent independent DNSSEC trust anchors with a rollover process, TSIG credentials, two independent endpoints and an explicit mapping from approved hosts to their own zones. Never deploy the test mapping or pipe. Only the primary accepts writes. Keep reconciliation alarms active. TXT changes across zones are sequential and can briefly disagree. The publisher checks prior values and requires both servers to return the intended signed value before acknowledging each change. Retrying a partially completed change is idempotent.
+
+## Persistent private mirror
+
+Run two authoritative BIND processes on one VPS in a Docker namespace without
+external networking. This frozen baseline has no public listener and accepts no
+updates. It does not increase public quota. Never delegate to its placeholder
+nameservers or publish its private rehearsal DS records.
+
+From this directory, with Python 3.10+, dnspython and curl installed, run
+
+```sh
+python3 -B -m unittest test_shadow
+python3 -B mirror.py /absolute/private/path/mirror.json
+```
+
+The mirror requires matching DNS wire answers with AD from both resolvers.
+It preserves multipart TXT for standard, BTC and split Ark records and compares
+direct Ark destinations with the directory digest. Other payloads are opaque
+bytes. AD does not replace wallet validation. Unlisted names are not discovered.
+Keep all exports, logs and keys outside source control.
+
+Build the lab image as above on the VPS. Copy shadow.sh, shadow.py and
+mirror.json into a root-only directory. The two bind-mounted files must be
+readable by UID 65534 inside the container, e.g. mode 0644 inside a root-owned
+0700 parent. In that directory as root run
+
+```sh
+sh shadow.sh
+docker exec satspath-dns-shadow python3 -B /shadow.py check
+docker restart satspath-dns-shadow
+docker exec satspath-dns-shadow python3 -B /shadow.py check
+```
+
+Wait for signing and replication after each start. The initial successful
+verification pins local DNSKEY digests. Docker checks pins, serials, signatures
+and all exported TXT over TCP and UDP every five minutes. Monitor health and
+review key rollover manually. TSIG restricts transfers. Keep encrypted backups
+of the satspath-dns-shadow volume containing private keys. Stop with
+`docker stop satspath-dns-shadow`. Removing the container preserves the volume.
+Use a fresh volume for a new snapshot.
+
+Before public rollout follow the production prerequisites and private Worker
+integration above. Include split Ark support, a complete provider export,
+a separately hosted secondary and production keys. Test on a disposable
+delegation first. Pause registration, transfer and rail changes during final
+reconciliation while keeping payment reads available. Rehearse rollback
+with DNSSEC validation intact. Keep both authorities, keys and old records
+available through cached NS, DS and negative TTLs.
