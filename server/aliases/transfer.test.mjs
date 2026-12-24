@@ -149,7 +149,7 @@ test('DNS relay accepts hosted TXT and root DNSKEY only within allowed query cla
   question(packet('alice.user._bitcoin-payment.satspath.com', 16))
   question(packet('', 48))
   for (const host of ['satspath.com', 'daemon.satspath.com']) {
-    for (const rail of ['', 'btc.']) {
+    for (const rail of ['', 'btc.', 'ark.']) {
       const zone = 'user._bitcoin-payment.' + rail + host
       question(packet(zone, 43))
       question(packet(zone, 48))

@@ -10,29 +10,74 @@ async function railTxtValue(row, btc) {
   return disabledMarker(btc ? 'btc' : 'ark', address)
 }
 
-// Cloudflare DNS batch commits both TXT edits together. Propagation may still lag.
+// Phoenix and other BIP-353 wallets stop at `<name>.user._bitcoin-payment.<domain>` when it
+// carries no BOLT12 offer. The split layout keeps Ark data under `ark.`, like Bitcoin under
+// `btc.`, so those wallets find nothing there and continue with LNURL.
+// ARK_DNS_SPLIT is `on`, or a comma-separated list of aliases for a staged rollout.
+export function splitArkDns(env, row) {
+  const value = env.ARK_DNS_SPLIT
+  if (typeof value !== 'string') return false
+  return (
+    value === 'on' ||
+    value
+      .split(',')
+      .map((alias) => alias.trim())
+      .includes(row.name + '@' + row.domain)
+  )
+}
+
+// Cloudflare DNS batch commits every TXT edit together. Propagation may still lag.
+// Calling it with the same row as old and next only moves the Ark record to the configured layout.
 export async function replaceDns(env, old, next, { listRecords, request, isExact }, send = fetch) {
-  if (useAuthority(env)) return replaceHosted(env, old, next)
+  const split = splitArkDns(env, next)
+  if (useAuthority(env)) {
+    // The authoritative zones have no `ark.` names. Never report a layout that was not published.
+    if (split) throw Error('unavailable')
+    return replaceHosted(env, old, next)
+  }
   if (old.name !== next.name || old.domain !== next.domain) throw Error('conflict')
   const url = 'https://api.cloudflare.com/client/v4/zones/' + env.DNS_ZONE_ID + '/dns_records'
-  const changes = []
+  const deletes = []
+  const patches = []
+  const posts = []
   for (const btc of [false, true]) {
     const [oldValue, nextValue] = await Promise.all([railTxtValue(old, btc), railTxtValue(next, btc)])
-    const name = old.name + '.user._bitcoin-payment.' + (btc ? 'btc.' : '') + old.domain
-    const rows = await listRecords(url, name, env.DNS_TOKEN, send)
+    const nameFor = (prefix) => old.name + '.user._bitcoin-payment.' + prefix + old.domain
+    const list = (name) => listRecords(url, name, env.DNS_TOKEN, send)
+    const name = nameFor(btc ? 'btc.' : split ? 'ark.' : '')
+    let rows = await list(name)
+    let from = name
+    if (!btc && (split || rows.length === 0)) {
+      const other = nameFor(split ? '' : 'ark.')
+      const others = await list(other)
+      if (others.length) {
+        if (rows.length) throw Error('ambiguous DNS')
+        rows = others
+        from = other
+      }
+    }
     if (rows.length !== 1 || !/^[0-9a-f]{32}$/.test(rows[0].id)) throw Error('ambiguous DNS')
     const matches = (value) => isExact(rows[0], value, JSON.stringify(value))
-    if (matches(nextValue)) continue
-    if (!matches(oldValue)) throw Error('unrelated DNS')
-    changes.push({ id: rows[0].id, name, type: 'TXT', content: JSON.stringify(nextValue), ttl: 300 })
+    const current = matches(nextValue)
+    if (!current && !matches(oldValue)) throw Error('unrelated DNS')
+    const record = { name, type: 'TXT', content: JSON.stringify(nextValue), ttl: 300 }
+    if (from !== name) {
+      deletes.push({ id: rows[0].id })
+      posts.push(record)
+    } else if (!current) patches.push({ id: rows[0].id, ...record })
   }
-  if (!changes.length) return
+  const batch = Object.fromEntries(Object.entries({ deletes, patches, posts }).filter(([, items]) => items.length))
+  if (!Object.keys(batch).length) return
   const { res, data } = await request(
     url + '/batch',
-    { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ patches: changes }) },
+    { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(batch) },
     env.DNS_TOKEN,
     send,
   )
-  if (!res.ok || data?.success !== true || data.result?.patches?.length !== changes.length)
+  if (
+    !res.ok ||
+    data?.success !== true ||
+    Object.entries(batch).some(([key, items]) => data.result?.[key]?.length !== items.length)
+  )
     throw Error('batch incomplete')
 }

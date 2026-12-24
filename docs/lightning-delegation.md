@@ -20,25 +20,25 @@ Wallet pagadora ◀── objeto del proveedor, validado y con todos sus campos
 
 ## Dos registros de alias
 
-| | v1 (en producción) | v2 (esta implementación) |
-| --- | --- | --- |
-| Control del alias | Llave Ark de la wallet | Passkey |
-| Cambiar destino Lightning | **SatsPath → Public keys → Payment rails** | **Editar rutas** en el panel del alias |
-| Delegación a Blink | Ya funciona | Lista en el repo; el Worker aún no la sirve |
+|                           | v1 (en producción)                         | v2 (esta implementación)                    |
+| ------------------------- | ------------------------------------------ | ------------------------------------------- |
+| Control del alias         | Llave Ark de la wallet                     | Passkey                                     |
+| Cambiar destino Lightning | **SatsPath → Public keys → Payment rails** | **Editar rutas** en el panel del alias      |
+| Delegación a Blink        | Ya funciona                                | Lista en el repo; el Worker aún no la sirve |
 
 `truja@satspath.com` y `truja@daemon.satspath.com` son alias **v1**. v1 siempre tiene prioridad: un
 registro v2 nunca puede tapar un alias existente.
 
 ## Piezas
 
-| Pieza | Archivo |
-| --- | --- |
-| Allowlist, selección, cliente LNURL, respuesta LUD-06 | `server/aliases/lightning.mjs` |
-| Validación de la respuesta de Blink (ya existía) | `server/aliases/blink.mjs` |
-| Alias, passkey, auditoría, endpoints | `server/aliases/v2.mjs` |
-| Conexión con el Worker, límites y apagado | `server/aliases/v2-worker.mjs` |
-| HTTPS con IP validada, para Node | `server/aliases/pinned-fetch.mjs` |
-| Comprobación contra mainnet, sin pagar | `scripts/check-lightning-delegation.mjs` |
+| Pieza                                                 | Archivo                                  |
+| ----------------------------------------------------- | ---------------------------------------- |
+| Allowlist, selección, cliente LNURL, respuesta LUD-06 | `server/aliases/lightning.mjs`           |
+| Validación de la respuesta de Blink (ya existía)      | `server/aliases/blink.mjs`               |
+| Alias, passkey, auditoría, endpoints                  | `server/aliases/v2.mjs`                  |
+| Conexión con el Worker, límites y apagado             | `server/aliases/v2-worker.mjs`           |
+| HTTPS con IP validada, para Node                      | `server/aliases/pinned-fetch.mjs`        |
+| Comprobación contra mainnet, sin pagar                | `scripts/check-lightning-delegation.mjs` |
 
 Ruta publicada, firmada entera por la passkey:
 
@@ -119,12 +119,48 @@ El código del Worker es privado y no está en este repositorio. Estos pasos **n
    ```
 
    Guarda `FOUNDERS_CODE` como secreto. Sin él no se pueden registrar alias v2 en `@satspath.com`.
+
 7. Despliega con el flag en `off` y ejecuta los tests del Worker. Nada debe cambiar.
 8. Cambia el flag a `on`, registra un alias de prueba y compruébalo:
 
    ```
    node scripts/check-lightning-delegation.mjs destino@blink.sv prueba@daemon.satspath.com --invoice
    ```
+
+## Registro separado de Arkade (compatibilidad con Phoenix)
+
+Phoenix consulta primero `<nombre>.user._bitcoin-payment.<dominio>`. Si ese TXT existe sin una oferta
+BOLT12 (`lno=`), se detiene con «oferta BOLT12 no válida» y no prueba LNURL. Si no existe, sigue con LNURL.
+Los alias v1 publican ahí Arkade, su marcador de desactivado o el hash del perfil, y los tres casos fallan.
+
+La solución mueve ese contenido a `<nombre>.user._bitcoin-payment.ark.<dominio>`, igual que Bitcoin usa
+`btc.`. El nombre estándar queda libre.
+
+- **Wallet:** consulta el nombre estándar y, solo si falla, el de `ark.`. Exige las mismas pruebas DNSSEC,
+  de operador y de dirección. Solo para alias gestionados en `satspath.com` y `daemon.satspath.com`.
+- **Servidor:** `replace.mjs` borra y crea el registro en un mismo lote de Cloudflare. Si encuentra un
+  registro ajeno, duplicado o ausente, no escribe nada.
+- **Interruptor:** `ARK_DNS_SPLIT`. Sin valor no cambia nada. Admite una lista de alias separados por comas
+  (`truja@daemon.satspath.com`) o `on` para todos.
+
+Orden de despliegue:
+
+1. Publicar la wallet y `dns.mjs`. El relay debe aceptar `ark.` antes de mover ningún registro.
+2. Esperar a que las wallets abiertas se actualicen. Una versión anterior no encontrará Arkade en los alias
+   ya movidos.
+3. Copiar `replace.mjs` al Worker privado. Revisar allí todo lo que lea o publique el nombre estándar, en
+   especial `publish.mjs` con `mustExist`, el registro de alias nuevos y sus reintentos: este repositorio no
+   contiene ese código. Tras registrar un alias, llamar a `replaceDns(env, row, row, dns)`.
+4. Activar `ARK_DNS_SPLIT` con un solo alias y ejecutar `replaceDns(env, row, row, dns)` para él dentro de su
+   Durable Object, sin otra operación pendiente. Es idempotente.
+5. Esperar 5 minutos (TTL 300). Comprobar que Phoenix acepta la dirección escrita y que otra wallet SatsPath
+   todavía puede pagarle por Arkade. Después, ampliar la lista o usar `on`.
+
+Rollback: quitar el alias de `ARK_DNS_SPLIT` y repetir la llamada del paso 4. El registro vuelve al nombre
+estándar. No retires antes la versión nueva de `replace.mjs`: la anterior no reconoce el nombre `ark.`.
+
+Límites: otras wallets que lean Arkade en el nombre BIP-353 estándar dejarán de encontrarlo. El publicador
+`authoritative` no tiene zonas `ark.` y rechaza este modo sin escribir. Los alias v2 no publican ese TXT.
 
 ## Apagado y rollback
 
@@ -170,5 +206,7 @@ LIVE_LIGHTNING=una@blink.sv LIVE_LIGHTNING_ALT=otra@blink.sv pnpm exec playwrigh
 - Solo Blink está aprobado en v2. Con un único proveedor, el respaldo no cubre una caída de Blink.
 - La metadata nombra la cuenta de Blink. El pagador la ve, y una wallet que exija que coincida con el
   alias escrito rechazaría el pago. No se altera para evitarlo.
+- **Phoenix rechaza los alias v1 escritos como dirección** hasta activar el registro separado de
+  Arkade (ver arriba). Mientras tanto, el QR LNURL del alias evita esa consulta.
 - Falta probar con varias wallets externas y completar una transferencia real.
 - Quien controle la cuenta de Blink, o Blink mismo, controla los fondos recibidos allí.

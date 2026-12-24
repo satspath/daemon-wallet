@@ -35,8 +35,10 @@ export async function fetchWithDnsRelay(scope: typeof globalThis, request: Reque
       'user._bitcoin-payment.btc.satspath.com',
       'user._bitcoin-payment.daemon.satspath.com',
       'user._bitcoin-payment.btc.daemon.satspath.com',
+      'user._bitcoin-payment.ark.satspath.com',
+      'user._bitcoin-payment.ark.daemon.satspath.com',
     ].includes(query) &&
-    !/^[a-z0-9-]+\.user\._bitcoin-payment\.(btc\.)?(daemon\.)?satspath\.com$/.test(query)
+    !/^[a-z0-9-]+\.user\._bitcoin-payment\.((ark|btc)\.)?(daemon\.)?satspath\.com$/.test(query)
   )
     return scope.fetch(request)
   if (Date.now() >= (blockedUntil.get(provider) ?? 0)) {

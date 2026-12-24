@@ -3,7 +3,7 @@ import { sha256 } from '@noble/hashes/sha2.js'
 import { concatBytes } from '@noble/hashes/utils.js'
 import { hex } from '@scure/base'
 import type { PrepareRequest, WalletAdapterSdk } from '@satspath/wasm/wallet'
-import { canonicalizeSatspathAlias, SATSPATH_MAX_SATS, type SatspathAdapterLike } from './satspath'
+import { arkRecordAlias, canonicalizeSatspathAlias, SATSPATH_MAX_SATS, type SatspathAdapterLike } from './satspath'
 import { isIOS } from './browser'
 import {
   createHostedLightningRequester,
@@ -291,9 +291,24 @@ const parseDnssecRecord = (
   return { bitcoinUri, dnsExpiresAt }
 }
 
+// The Ark record, or the profile commitment that replaces it, may live under `ark.`. Read that
+// name only if the standard one fails, and report which name was proven so callers match it exactly.
+const resolveArkRecord = async (
+  canonicalAlias: string,
+  resolve: (name: string) => Promise<unknown>,
+  isCurrent: () => boolean,
+): Promise<{ readonly raw: unknown; readonly recordAlias: string }> => {
+  try {
+    return { raw: await resolve(canonicalAlias), recordAlias: canonicalAlias }
+  } catch (error) {
+    const separate = arkRecordAlias(canonicalAlias)
+    if (!separate || !isCurrent()) throw error
+    return { raw: await resolve(separate), recordAlias: separate }
+  }
+}
+
 // Display-only lookup. An exact DNSSEC match does not authorize a send.
 export async function resolveDisplayAlias(alias: string, isCurrent: () => boolean) {
-  const [user, domain] = alias.split('@')
   // Avoid a second download and module transfer on iOS: Safari enforces
   // document CSP even for a module already compiled by the worker.
   const sdk =
@@ -306,9 +321,14 @@ export async function resolveDisplayAlias(alias: string, isCurrent: () => boolea
   if (!isCurrent()) return null
   const resolver = sdk ? new sdk.Bip353Resolver() : null
   try {
-    const raw = resolver ? await resolver.resolve_alias_async(alias) : await isolatedVerification('alias', alias)
+    const { raw, recordAlias } = await resolveArkRecord(
+      alias,
+      (name) => (resolver ? resolver.resolve_alias_async(name) : isolatedVerification('alias', name)),
+      isCurrent,
+    )
     if (!isCurrent()) return null
-    const record = parseDnssecRecord(raw, alias, user, domain, currentUnixSec())
+    const [user, domain] = recordAlias.split('@')
+    const record = parseDnssecRecord(raw, recordAlias, user, domain, currentUnixSec())
     const prefix = 'bitcoin:?ark='
     if (!record?.bitcoinUri.startsWith(prefix)) return null
     return { alias, address: record.bitcoinUri.slice(prefix.length), expiresAt: record.dnsExpiresAt }
@@ -619,24 +639,33 @@ export async function discoverSatspathProfile(
     if (!sdk && (!isEligibleHostedAlias || !isTrustedHostedOrigin())) return undefined
 
     const beforeDnsSec = currentUnixSec()
-    let rawDns: unknown
-    if (sdk) {
-      const bip353Resolver = new sdk.Bip353Resolver()
-      try {
-        rawDns = await bip353Resolver.resolve_alias_async(canonicalAlias)
-      } finally {
-        freeQuietly(bip353Resolver)
-      }
-    } else {
-      rawDns = await isolatedVerification('alias', canonicalAlias)
-    }
+    const { raw: rawDns, recordAlias } = await resolveArkRecord(
+      canonicalAlias,
+      async (name) => {
+        if (!sdk) return isolatedVerification('alias', name)
+        const bip353Resolver = new sdk.Bip353Resolver()
+        try {
+          return await bip353Resolver.resolve_alias_async(name)
+        } finally {
+          freeQuietly(bip353Resolver)
+        }
+      },
+      isCurrent,
+    )
     if (!isCurrent()) return undefined
     const afterDnsSec = currentUnixSec()
     if (!isIntInRange(beforeDnsSec, 1) || !isIntInRange(afterDnsSec, beforeDnsSec)) {
       return undefined
     }
 
-    const commitment = parseDnssecCommitment(rawDns, canonicalAlias, user, domain, amountSats, afterDnsSec)
+    const commitment = parseDnssecCommitment(
+      rawDns,
+      recordAlias,
+      user,
+      recordAlias.slice(at + 1),
+      amountSats,
+      afterDnsSec,
+    )
     if (!commitment) return undefined
 
     let rawSigned: unknown
