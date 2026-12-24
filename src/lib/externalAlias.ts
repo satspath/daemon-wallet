@@ -1,8 +1,6 @@
-import { secp256k1 } from '@noble/curves/secp256k1.js'
-import { sha256 } from '@noble/hashes/sha2.js'
-import { bech32, createBase58check } from '@scure/base'
-import { HDKey } from '@scure/bip32'
-import { p2sh, p2tr, p2wpkh, NETWORK } from '@scure/btc-signer'
+import { bech32 } from '@scure/base'
+// Shared with the alias service, so both derive the same addresses.
+import { DescriptorError, parseDescriptor as parseSharedDescriptor } from '../../server/aliases/descriptor.mjs'
 import { isCanonicalAliasName } from './aliasClaim'
 import { externalAddress, publicLightningHost } from './externalLightning'
 import { isValidOnchainAddressForNetwork } from './satspath'
@@ -19,7 +17,7 @@ export const FOUNDERS_DOMAIN: AliasDomain = 'satspath.com'
 /** How many receive addresses are derived from a descriptor and published. */
 export const DESCRIPTOR_ADDRESS_COUNT = 20
 
-export type DescriptorScript = 'wpkh' | 'tr' | 'sh-wpkh'
+export type DescriptorScript = 'wpkh' | 'tr' | 'sh-wpkh' | 'pkh'
 
 export type OnchainRoute =
   | { kind: 'address'; address: string }
@@ -54,6 +52,8 @@ export type RouteError =
   | 'invalid_address'
   | 'descriptor_needed'
   | 'invalid_descriptor'
+  | 'checksum'
+  | 'private_key'
   | 'unsupported_network'
   | 'invalid_lightning'
   | 'invalid_fallback'
@@ -67,118 +67,16 @@ const fail = <T>(error: RouteError): Parsed<T> => ({ ok: false, error })
 // ---------------------------------------------------------------------------
 // On-chain
 
-const base58check = createBase58check(sha256)
-const XPUB_VERSION = 0x0488b21e
-const MAINNET_VERSIONS: Record<string, number> = { xpub: 0x0488b21e, ypub: 0x049d7cb2, zpub: 0x04b24746 }
-
-const KEY_RE =
-  /^(?:\[[0-9a-fA-F]{8}(?:\/\d+['h]?)*\])?([xyz]pub[1-9A-HJ-NP-Za-km-z]{100,112})((?:\/(?:\d+|<\d+;\d+>))*)(\/\*)?$/
-
-const toXpub = (key: string): HDKey | null => {
-  try {
-    const bytes = base58check.decode(key)
-    if (bytes.length !== 78) return null
-    const version = new DataView(bytes.buffer, bytes.byteOffset).getUint32(0)
-    if (version !== MAINNET_VERSIONS[key.slice(0, 4)]) return null
-    const normalized = Uint8Array.from(bytes)
-    new DataView(normalized.buffer).setUint32(0, XPUB_VERSION)
-    return HDKey.fromExtendedKey(base58check.encode(normalized))
-  } catch {
-    return null
-  }
-}
-
-const parseKeyExpression = (expr: string): { key: HDKey; steps: number[] } | null => {
-  const match = KEY_RE.exec(expr)
-  if (!match) return null
-  const key = toXpub(match[1])
-  if (!key || key.privateKey) return null
-  const steps: number[] = []
-  for (const part of match[2].split('/').filter(Boolean)) {
-    // Multipath <0;1>: the receive branch is the first one.
-    const step = part.startsWith('<') ? Number(part.slice(1, part.indexOf(';'))) : Number(part)
-    if (!Number.isSafeInteger(step) || step >= 0x80000000) return null
-    steps.push(step)
-  }
-  // A key without a path or wildcard is the account key: receive addresses live under /0/*.
-  if (!match[3]) {
-    if (steps.length) return null
-    steps.push(0)
-  }
-  return { key, steps }
-}
-
-const addressFor = (script: DescriptorScript, pubkey: Uint8Array): string | undefined => {
-  if (script === 'wpkh') return p2wpkh(pubkey, NETWORK).address
-  if (script === 'tr') return p2tr(pubkey.slice(1), undefined, NETWORK).address
-  return p2sh(p2wpkh(pubkey, NETWORK), NETWORK).address
-}
-
-const SINGLE_KEY_RE = /^(?:\[[0-9a-fA-F]{8}(?:\/\d+['h]?)*\])?(?:0[23][0-9a-fA-F]{64}|[0-9a-fA-F]{64})$/
-
-/** Compressed keys for every script; 32-byte x-only keys only inside tr(). Uncompressed keys are not allowed (BIP-382). */
-const singleKeyAddress = (script: DescriptorScript, expr: string): string | undefined => {
-  const key = expr.replace(/^\[[^\]]*\]/, '').toLowerCase()
-  if (key.length === 64 && script !== 'tr') return
-  const compressed = key.length === 64 ? '02' + key : key
-  try {
-    const point = secp256k1.Point.fromHex(compressed)
-    if (point.toHex(true) !== compressed) return
-    return addressFor(script, point.toBytes(true))
-  } catch {
-    return
-  }
-}
-
 /** Derives the first receive addresses of a mainnet single-key descriptor, or of a bare zpub/ypub. */
 export const parseDescriptor = (raw: string, count = DESCRIPTOR_ADDRESS_COUNT): Parsed<OnchainRoute> => {
-  const input = raw.trim().replace(/#[a-z0-9]{8}$/, '')
-  if (!input) return fail('empty')
-  if (/^[tuv]pub/.test(input) || /\[[0-9a-fA-F]{8}\/(?:\d+['h]?\/)?1['h]/.test(input))
-    return fail('unsupported_network')
-
-  let script: DescriptorScript
-  let expr: string
-  const wrapped = /^(wpkh|tr|sh\(wpkh)\((.+?)\)\)?$/.exec(input)
-  if (wrapped) {
-    script = wrapped[1] === 'sh(wpkh' ? 'sh-wpkh' : (wrapped[1] as DescriptorScript)
-    if (script === 'sh-wpkh' && !input.endsWith('))')) return fail('invalid_descriptor')
-    expr = wrapped[2]
-  } else if (/^zpub/.test(input)) {
-    script = 'wpkh'
-    expr = input
-  } else if (/^ypub/.test(input)) {
-    script = 'sh-wpkh'
-    expr = input
-  } else if (/^xpub/.test(input)) {
-    // An xpub alone does not say which address type the wallet uses.
-    return fail('descriptor_needed')
-  } else {
-    return fail('invalid_descriptor')
-  }
-
-  // A single public key (BIP-380 KEY without an extended key): exactly one address, reused by every payer.
-  if (SINGLE_KEY_RE.test(expr)) {
-    const address = singleKeyAddress(script, expr)
-    return address
-      ? { ok: true, value: { kind: 'descriptor', descriptor: input, script, addresses: [address] } }
-      : fail('invalid_descriptor')
-  }
-
-  const parsed = parseKeyExpression(expr)
-  if (!parsed) return fail('invalid_descriptor')
   try {
-    const branch = parsed.steps.reduce((node, step) => node.deriveChild(step), parsed.key)
-    const addresses: string[] = []
-    for (let i = 0; i < count; i += 1) {
-      const pubkey = branch.deriveChild(i).publicKey
-      const address = pubkey && addressFor(script, pubkey)
-      if (!address) return fail('invalid_descriptor')
-      addresses.push(address)
-    }
-    return { ok: true, value: { kind: 'descriptor', descriptor: input, script, addresses } }
-  } catch {
-    return fail('invalid_descriptor')
+    const { script, ranged, derive } = parseSharedDescriptor(raw)
+    // A single public key has exactly one address, reused by every payer.
+    const addresses = Array.from({ length: ranged ? count : 1 }, (_, i) => derive(i) as string)
+    const descriptor = raw.trim().replace(/#[a-z0-9]{8}$/, '')
+    return { ok: true, value: { kind: 'descriptor', descriptor, script, addresses } }
+  } catch (e) {
+    return fail(e instanceof DescriptorError ? (e.code as RouteError) : 'invalid_descriptor')
   }
 }
 
@@ -186,7 +84,7 @@ export const parseDescriptor = (raw: string, count = DESCRIPTOR_ADDRESS_COUNT): 
 export const parseOnchain = (raw: string): Parsed<OnchainRoute> => {
   const input = raw.trim()
   if (!input) return fail('empty')
-  if (/^(?:wpkh|tr|sh)\(|^[xyztuv]pub|^\[/.test(input)) return parseDescriptor(input)
+  if (/^(?:wpkh|pkh|tr|sh)\(|^[xyztuv]p(?:ub|rv)|^\[|\s/.test(input)) return parseDescriptor(input)
   const address = /^bc1/i.test(input) ? input.toLowerCase() : input
   if (/^(?:tb1|bcrt1|[mn2])/i.test(address)) return fail('unsupported_network')
   if (!isValidOnchainAddressForNetwork(address, 'bitcoin')) return fail('invalid_address')

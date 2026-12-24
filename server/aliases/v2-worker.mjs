@@ -8,6 +8,7 @@ const HOSTS = [RP_ID, 'satspath.com']
 // Only this module can address the registry with these. Public requests keep the ORIGIN URL and
 // get a new set of headers, so neither can be supplied from outside.
 const ROUTE_URL = 'https://registry.internal/lightning/'
+const AUTH_URL = 'https://registry.internal/bip353/'
 const CHECKS = 'x-lightning-checks'
 const EXPIRY_BATCH = 64 // Two keys per challenge, up to 128 deletes per call.
 const error = (status, code) => aliasJson(status, { error: code })
@@ -45,7 +46,7 @@ async function checkDestinations(body, resolver) {
 }
 
 // Bound chunked uploads at the edge, before forwarding anything to the shared object.
-async function readBody(request) {
+export async function readBody(request) {
   const bytes = new Uint8Array(16_384)
   if (!request.body) return new Uint8Array(0)
   const reader = request.body.getReader()
@@ -152,6 +153,18 @@ export async function takenInV2(env, name, domain) {
   return response.status === 200
 }
 
+/**
+ * Internal calls for the BIP-353 Worker: `authorize` checks a passkey signature, `nonce` spends a
+ * challenge that another key signed, and `owner` says who controls an alias.
+ */
+export function aliasV2Registry(env) {
+  const registry = env.ALIAS_V2.get(env.ALIAS_V2.idFromName('registry'))
+  return async (call, input) => {
+    const response = await registry.fetch(AUTH_URL + call, { method: 'POST', body: JSON.stringify(input) })
+    return { status: response.status, data: await response.json() }
+  }
+}
+
 // One registry keeps alias ownership, the reverse credential index and challenges
 // in the same transaction. The existing AliasRoutes objects keep their own alarms.
 export class AliasV2 {
@@ -165,6 +178,7 @@ export class AliasV2 {
       const rec = await this.storage.get('alias:' + request.url.slice(ROUTE_URL.length))
       return rec ? Response.json(rec.routes.lightning ?? null) : new Response(null, { status: 404 })
     }
+    const internal = request.url.startsWith(AUTH_URL) ? request.url.slice(AUTH_URL.length) : undefined
     const checks = JSON.parse(decodeURIComponent(request.headers.get(CHECKS) ?? '{}'))
     // Transaction callbacks may retry. Read the stream once outside the transaction.
     const body = request.body ? await request.arrayBuffer() : undefined
@@ -192,6 +206,13 @@ export class AliasV2 {
           },
         },
       })
+      if (internal) {
+        const input = JSON.parse(new TextDecoder().decode(body))
+        if (internal === 'authorize') return service.authorize(input)
+        if (internal === 'nonce') return Response.json({ ok: await service.takeNonce(input.nonce) })
+        if (internal === 'owner') return Response.json({ owner: await service.ownerOf(input.alias) })
+        throw new Error('Unknown registry call')
+      }
       const response = await service.handle(
         new Request(request.url, { method: request.method, headers: request.headers, body }),
       )

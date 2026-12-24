@@ -51,7 +51,11 @@ export type AliasControlError =
   | 'failed'
 
 export class AliasControlFailure extends Error {
-  constructor(readonly code: AliasControlError) {
+  constructor(
+    readonly code: AliasControlError,
+    /** The service's own code, for callers with their own messages. */
+    readonly detail?: string,
+  ) {
     super(code)
     this.name = 'AliasControlFailure'
   }
@@ -165,7 +169,7 @@ async function request<T>(path: string, init?: { method?: string; body?: unknown
   }
   if (!res.ok) {
     const code = (data as { error?: string })?.error
-    throw new AliasControlFailure((code && SERVER_ERRORS[code]) || 'failed')
+    throw new AliasControlFailure((code && SERVER_ERRORS[code]) || 'failed', code)
   }
   return data as T
 }
@@ -198,6 +202,21 @@ async function assert(rpId: string, challenge: Uint8Array, credentialId?: string
     clientDataJSON: b64(r.clientDataJSON),
     authenticatorData: b64(r.authenticatorData),
     signature: b64(r.signature),
+  }
+}
+
+// ---------------------------------------------------------------------------
+// For the other alias services
+
+export { challengeFor as aliasChallenge, nonce as aliasNonce, request as aliasRequest }
+
+/** One-time passkey approval of exactly this action and payload. */
+export async function signWithAliasPasskey(session: AliasSession, action: string, payload: unknown) {
+  if (!aliasServiceAvailable()) throw new AliasControlFailure('preview_host')
+  const n = await nonce()
+  return {
+    nonce: n,
+    assertion: await assert(session.rpId, await challengeFor(action, n, payload), session.credentialId),
   }
 }
 

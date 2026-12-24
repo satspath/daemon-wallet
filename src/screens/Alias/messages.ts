@@ -14,6 +14,10 @@ export const routeErrorText = (code: RouteError, t: T): string => {
       return t('ownAlias.errDescriptorNeeded')
     case 'invalid_descriptor':
       return t('ownAlias.errInvalidDescriptor')
+    case 'checksum':
+      return t('bip353.errChecksum')
+    case 'private_key':
+      return t('bip353.errPrivateKey')
     case 'unsupported_network':
       return t('ownAlias.errUnsupportedNetwork')
     case 'invalid_lightning':

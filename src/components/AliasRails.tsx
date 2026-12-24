@@ -17,10 +17,13 @@ import {
   type AliasRails as AliasRailsFlags,
   type AliasRailsState,
 } from '../lib/aliasRails'
+import { aliasServiceAvailable } from '../lib/aliasControl'
+import { walletSigner } from '../lib/bip353'
 import { lightningAliasLnurl } from '../lib/lightningAlias'
 import { copyToClipboard } from '../lib/clipboard'
 import { useTranslation } from '../providers/language'
 import { OperatorContext } from '../providers/operator'
+import Bip353Panel from './Bip353Panel'
 import Button from './Button'
 import LightningAliasCheck from './LightningAliasCheck'
 import QrCode from './QrCode'
@@ -675,6 +678,14 @@ function AliasRailsEditor({
         testId='alias-rails-save'
         onClick={() => void handleSave()}
       />
+
+      {canSign && wallet && arkAddress && !digestMismatch && aliasServiceAvailable() ? (
+        <Bip353Panel
+          key={alias}
+          alias={alias}
+          sign={walletSigner(wallet, arkAddress, operatorInfo.unilateralExitDelay)}
+        />
+      ) : null}
     </section>
   )
 }

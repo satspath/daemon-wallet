@@ -293,18 +293,28 @@ const parseDnssecRecord = (
 
 // The Ark record, or the profile commitment that replaces it, may live under `ark.`. Read that
 // name only if the standard one fails, and report which name was proven so callers match it exactly.
+/** The owner's BIP-353 instructions: an address, an offer or both. Ark data has neither. */
+const isPaymentRecord = (raw: unknown): boolean => {
+  try {
+    return /^bitcoin:(?:[a-z0-9]|\?lno=)/i.test(JSON.parse(raw as string).bitcoin_uri)
+  } catch {
+    return false
+  }
+}
+
 const resolveArkRecord = async (
   canonicalAlias: string,
   resolve: (name: string) => Promise<unknown>,
   isCurrent: () => boolean,
 ): Promise<{ readonly raw: unknown; readonly recordAlias: string }> => {
+  const separate = arkRecordAlias(canonicalAlias)
   try {
-    return { raw: await resolve(canonicalAlias), recordAlias: canonicalAlias }
+    const raw = await resolve(canonicalAlias)
+    if (!separate || !isPaymentRecord(raw)) return { raw, recordAlias: canonicalAlias }
   } catch (error) {
-    const separate = arkRecordAlias(canonicalAlias)
     if (!separate || !isCurrent()) throw error
-    return { raw: await resolve(separate), recordAlias: separate }
   }
+  return { raw: await resolve(separate), recordAlias: separate }
 }
 
 // Display-only lookup. An exact DNSSEC match does not authorize a send.

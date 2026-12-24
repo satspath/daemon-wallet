@@ -283,6 +283,17 @@ describe('discoverSatspathProfile', () => {
     expect(await resolveDisplayAlias(alias, () => true)).toEqual(found)
     expect(bip353ResolveMock).toHaveBeenLastCalledWith('alice@ark.daemon.satspath.com')
 
+    // The standard name can hold the owner's own payment instructions (BIP-353) instead.
+    for (const bitcoin_uri of [
+      'bitcoin:bc1qexample',
+      'bitcoin:?lno=lno1example',
+      'bitcoin:bc1qexample?lno=lno1example',
+    ]) {
+      const owned = JSON.stringify({ ...JSON.parse(record('daemon.satspath.com')), bitcoin_uri })
+      bip353ResolveMock.mockResolvedValueOnce(owned).mockResolvedValueOnce(record('ark.daemon.satspath.com'))
+      expect(await resolveDisplayAlias(alias, () => true)).toEqual(found)
+    }
+
     for (const wrong of [record('daemon.satspath.com'), record('ark.daemon.satspath.com', 'bob')]) {
       bip353ResolveMock.mockRejectedValueOnce(new Error('missing')).mockResolvedValueOnce(wrong)
       expect(await resolveDisplayAlias(alias, () => true)).toBeNull()

@@ -1,0 +1,149 @@
+// Cloudflare Worker side of BIP-353: the public route and one Durable Object per alias.
+//
+// Off unless BIP353 is `on`. `withdraw` also removes the records already published.
+import { Bip353Error, createBip353Service, createSealer, handleBip353 } from './bip353.mjs'
+import { cloudflarePublisher, dnssecVerifier } from './bip353-dns.mjs'
+import { ESPLORA, esploraChain } from './bitcoin-chain.mjs'
+import { aliasV2Registry, readBody } from './v2-worker.mjs'
+import { aliasJson, challengeFor, parseAlias } from './v2.mjs'
+
+const ORIGIN = 'https://daemon.satspath.com'
+export const BIP353_PREFIX = '/api/aliases/v2/bip353/'
+const mode = (env) => (['on', 'withdraw'].includes(env.BIP353) ? env.BIP353 : 'off')
+const error = (status, code) => aliasJson(status, { error: code })
+
+/** Wallet aliases are controlled by the key behind their Ark address, as for every other change to them. */
+const walletOwner = (row) =>
+  row?.live === true && typeof row.arkAddress === 'string' ? 'wallet:' + row.arkAddress : null
+
+/**
+ * `slot(env, name, domain).get()` reads the wallet directory. It wins over the passkey registry.
+ * @returns {Promise<string | null>} who controls the alias now
+ */
+async function currentOwner(env, alias, slot) {
+  const { name, domain } = parseAlias(alias)
+  const row = await slot(env, name, domain).get()
+  if (row) return walletOwner(row)
+  const { status, data } = await aliasV2Registry(env)('owner', { alias })
+  if (status !== 200) throw new Error('registry')
+  return data.owner
+}
+
+/** Call it for BIP353_PREFIX paths, before handleAliasV2. */
+export async function handleBip353Request(request, env, { slot, verifyOwner }) {
+  const url = new URL(request.url)
+  if (url.origin !== ORIGIN || !url.pathname.startsWith(BIP353_PREFIX)) return error(404, 'not_found')
+  const { method } = request
+  if (method !== 'GET' && method !== 'POST') return error(405, 'method_not_allowed')
+  if (method === 'POST' && request.headers.get('origin') !== ORIGIN) return error(403, 'origin')
+  if (mode(env) === 'off') return error(503, 'bip353_disabled')
+  try {
+    const key = 'bip353:' + (request.headers.get('cf-connecting-ip') || 'unknown')
+    if (!(await env.ALIAS_V2_LIMIT.limit({ key })).success) return error(429, 'rate_limited')
+    let body
+    if (method === 'POST') {
+      if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type') || ''))
+        return error(415, 'json_only')
+      const bytes = await readBody(request)
+      if (!bytes) return error(413, 'too_large')
+      try {
+        body = JSON.parse(new TextDecoder().decode(bytes))
+      } catch {
+        return error(400, 'bad_json')
+      }
+      if (!body || typeof body !== 'object' || Array.isArray(body)) return error(400, 'bad_json')
+    }
+    if (!parseAlias(method === 'GET' ? url.searchParams.get('alias') : body.alias)) return error(400, 'invalid_alias')
+
+    const authorize = async (action, payload, { nonce, assertion, proof }) => {
+      const { alias } = payload
+      const registry = aliasV2Registry(env)
+      const { name, domain } = parseAlias(alias)
+      const row = await slot(env, name, domain).get()
+      if (!row) {
+        const { status, data } = await registry('authorize', { alias, action, payload, nonce, assertion })
+        if (status !== 200) throw new Bip353Error(data.error === 'not_found' ? 'not_found' : 'forbidden')
+        return data.owner
+      }
+      const owner = walletOwner(row)
+      if (!owner) throw new Bip353Error('forbidden')
+      if (!(await registry('nonce', { nonce })).data.ok) throw new Bip353Error('forbidden')
+      if (!proof || !verifyOwner(row.arkAddress, proof, await challengeFor(action, nonce, payload)))
+        throw new Bip353Error('forbidden')
+      return owner
+    }
+    const run = async (alias, operation, args) => {
+      const object = env.ALIAS_BIP353.get(env.ALIAS_BIP353.idFromName(alias))
+      const response = await object.fetch('https://bip353.internal/', {
+        method: 'POST',
+        body: JSON.stringify({ alias, operation, args }),
+      })
+      const data = await response.json()
+      if (response.status !== 200) throw new Bip353Error(data.error)
+      return data
+    }
+    const route = url.pathname.slice(BIP353_PREFIX.length)
+    return aliasJson(...(await handleBip353({ method, route, query: url.searchParams, body }, { authorize, run })))
+  } catch {
+    return error(503, 'unavailable')
+  }
+}
+
+/**
+ * The Durable Object class. index.mjs exports it as AliasBip353:
+ *   export const AliasBip353 = defineAliasBip353({ slot, loadSdk })
+ * `loadSdk` returns the initialized SDK (see dnssec-sdk.mjs).
+ */
+export const defineAliasBip353 = ({ slot, loadSdk, chain, publisher, verifyDns }) =>
+  class AliasBip353 {
+    constructor(ctx, env) {
+      this.storage = ctx.storage
+      this.env = env
+    }
+
+    service(alias) {
+      if (this.current) return this.current
+      const { env, storage } = this
+      this.current = createBip353Service({
+        alias,
+        store: {
+          get: (key) => storage.get(key),
+          put: (key, value) => storage.put(key, value),
+          delete: (key) => storage.delete(key),
+          list: (prefix) => storage.list({ prefix }),
+        },
+        // DNS_TOKEN is the token the Worker already uses. BIP353_DNS_TOKEN can narrow it to another zone.
+        publisher:
+          publisher ??
+          cloudflarePublisher({
+            zoneId: env.DNS_ZONE_ID,
+            token: env.BIP353_DNS_TOKEN || env.DNS_TOKEN,
+            ttl: Number(env.BIP353_TTL) || 60,
+          }),
+        verifyDns: verifyDns ?? dnssecVerifier(loadSdk),
+        chain: chain ?? esploraChain({ urls: env.BIP353_ESPLORA?.split(',') ?? ESPLORA }),
+        sealer: createSealer(env.BIP353_KEY),
+        mode: () => mode(env),
+        ownerOf: () => currentOwner(env, alias, slot),
+        confirmations: Math.max(1, Number(env.BIP353_CONFIRMATIONS) || 1),
+        schedule: (at) => storage.setAlarm(at),
+      })
+      return this.current
+    }
+
+    async fetch(request) {
+      const { alias, operation, args } = await request.json()
+      try {
+        // The alarm has no request to read the alias from.
+        if (['register', 'offer'].includes(operation)) await this.storage.put('alias', alias)
+        return Response.json(await this.service(alias)[operation](...args))
+      } catch (e) {
+        return Response.json({ error: e instanceof Bip353Error ? e.code : 'unavailable' }, { status: 422 })
+      }
+    }
+
+    async alarm() {
+      const alias = await this.storage.get('alias')
+      if (alias) await this.service(alias).tick()
+    }
+  }
