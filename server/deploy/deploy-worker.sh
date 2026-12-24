@@ -17,6 +17,8 @@ trap 'rm -rf "$stage"' EXIT
 phase='fetch private Worker'
 trap 'echo "::error::Failed to $phase. Wallet deployment stopped."' ERR
 cloud_token=$CLOUDFLARE_API_TOKEN
+check_token=${RELEASE_CHECK_TOKEN:?}
+unset RELEASE_CHECK_TOKEN
 unset CLOUDFLARE_API_TOKEN
 gh api "repos/${WALLET_WORKER_SOURCE%@*}/tarball/${WALLET_WORKER_SOURCE#*@}" > "$stage/source.tgz" 2>"$stage/fetch.log"
 unset GH_TOKEN
@@ -45,4 +47,4 @@ phase='deploy the Worker'
 unset CLOUDFLARE_API_TOKEN cloud_token
 cd "$wallet"
 phase='verify the deployed Worker'
-node server/deploy/verify-worker.mjs "$GITHUB_SHA"
+RELEASE_CHECK_TOKEN="$check_token" node server/deploy/verify-worker.mjs "$GITHUB_SHA"
