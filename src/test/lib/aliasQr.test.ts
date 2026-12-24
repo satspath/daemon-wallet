@@ -5,6 +5,8 @@ import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools/pure
 import { secp256k1 } from '@noble/curves/secp256k1.js'
 import { hex } from '@scure/base'
 import { initSync, verify_signed_profile, sign_profile_json } from '@satspath/wasm/signed-profile'
+import { detectAliasKeys } from '../../lib/detectAliasKeys'
+import { MAINNET_OPERATOR } from '../../lib/aliasClaim'
 import { verifyAliasQrProfile } from '../../lib/aliasQr'
 
 const querySync = vi.hoisted(() => vi.fn())
@@ -19,7 +21,7 @@ it('requires the exact NIP-05 author, signed alias and published destinations', 
   const alias = 'alice@satspath.com'
   const now = Math.floor(Date.now() / 1000)
   const ark =
-    'ark1qqcpq7yq3e8hhsx6ml3fud93m7827qggaurtzu3zwsr4a0qs0gf853a2905g6r4ca0xluklz2tc9mj6fx83jt0q9ym6ggt2excluwj3pjf7v5r'
+    'ark1qzpq904am6clw3pgqwyh4p02708fy4xs0hcpwt7rwfdttuxsjameetl3ujgrw8089sl27rtp79aqcl0xspkahwnm4teg5lmhe47pxulw9m6rn8'
   const btc = 'bc1pqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqfy7ys3'
   const profile = {
     alias,
@@ -80,6 +82,11 @@ it('requires the exact NIP-05 author, signed alias and published destinations', 
   const fetch = vi.fn(async () => directory(author))
   vi.stubGlobal('fetch', fetch)
   await expect(verify()).resolves.toEqual({ author, identity: profile.identity_pubkey, expiresAt: now + 600 })
+  await expect(detectAliasKeys(state, ark, btc, new AbortController().signal)).resolves.toEqual({
+    identityPubkey: profile.identity_pubkey,
+    arkadeOperatorPubkey: MAINNET_OPERATOR,
+  })
+  await expect(detectAliasKeys(state, ark, 'other', new AbortController().signal)).rejects.toThrow()
   const checkKeys = (expected: Parameters<typeof verifyAliasQrProfile>[4]) =>
     verifyAliasQrProfile(state, ark, btc, new AbortController().signal, expected)
   await expect(checkKeys({ identityPubkey: profile.identity_pubkey })).resolves.toMatchObject({ author })

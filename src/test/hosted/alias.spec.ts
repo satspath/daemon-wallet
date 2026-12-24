@@ -57,6 +57,11 @@ for (const founder of [false, true])
                 alias +
                 '"]}}',
             })
+          if (url.pathname === '/src/lib/nostrAlias.ts')
+            return route.fulfill({
+              contentType: 'application/javascript',
+              body: 'export const verifyNostrAlias = async () => window.fixtureProfile',
+            })
           if (url.pathname === '/api/aliases/rails') {
             const request = new Request(req.url(), {
               method: req.method(),
@@ -126,13 +131,31 @@ for (const founder of [false, true])
           const before = storage.get('routes')
           expect(before.lightningAddress).toBe(address)
           await id('alias-tab-keys').click()
+          const { publishDue } = await import(resolve(edge, 'nostr.mjs'))
+          await publishDue(storage, async () => 'confirmed')
+          const event = storage.get('publication').events[1]
+          await page.evaluate((profile) => Object.assign(window, { fixtureProfile: profile }) && undefined, {
+            content: event.content,
+            pubkey: event.pubkey,
+          })
+          await expect(id('alias-input-lightningReceiverPubkey')).toBeHidden()
+          await id('alias-auto-keys').click()
+          const detected = {
+            identityPubkey: JSON.parse(event.content).profile.identity_pubkey,
+            arkadeOperatorPubkey: '038202bebddeb1f7442803897a85eaf3ce9254d07df0172fc3725ab5f0d097779c',
+          }
+          await expect.poll(() => storage.get('routes').publicKeys).toEqual(detected)
+          await expect(id('alias-auto-keys')).toHaveCount(0)
+          await publishDue(storage, async () => 'confirmed')
+          expect(JSON.parse(storage.get('publication').events[0].content).satspath_public_keys).toEqual(detected)
+          await id('alias-manual-keys').locator('summary').click()
           const fields = ['identityPubkey', 'lightningReceiverPubkey', 'arkadeOperatorPubkey']
           const values = [
             keys.signed.profile.identity_pubkey,
             keys.receiver,
             '03301078808e4f7bc0dadfe29e34b1df8eaf0108ef06b1722274075ebc107a127a',
           ]
-          let expected: Record<string, string> | undefined
+          let expected: Record<string, string> = detected
           for (const offset of [0, 1]) {
             for (const [i, field] of fields.entries()) await id('alias-input-' + field).fill(values[(i + offset) % 3])
             await id(offset ? 'alias-save-keys' : 'alias-review-keys').click()
@@ -140,11 +163,12 @@ for (const founder of [false, true])
               await expect(id('alias-saved-' + field)).toContainText(values[(i + offset) % 3])
             expect(storage.get('routes').publicKeys).toEqual(expected)
             expected = Object.fromEntries(fields.map((field, i) => [field, values[(i + offset) % 3]]))
+            if (!(await id('alias-publish-keys').isVisible()))
+              await id('alias-rails-section').locator('details:has([data-testid=alias-publish-keys]) summary').click()
             await id('alias-publish-keys').check()
             await id('alias-rails-save').click()
             await expect.poll(() => storage.get('routes').publicKeys).toEqual(expected)
             await expect(id('alias-publish-keys')).toHaveCount(0)
-            const { publishDue } = await import(resolve(edge, 'nostr.mjs'))
             await publishDue(storage, async () => 'confirmed')
             expect(JSON.parse(storage.get('publication').events[0].content).satspath_public_keys).toEqual(expected)
             expect(storage.get('routes').lightningAddress).toBe(address)

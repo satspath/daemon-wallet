@@ -19,3 +19,12 @@ keys in Payment rails and publish. Registry confirmation covers the committed re
 delivery, use Verify via Nostr without a pinned author. The wallet checks the payment profile separately
 from the latest signed kind 0 card and compares its declared keys with the alias registry. Pinning an
 author skips registry access. A matching card confirms the declaration, not control of the declared keys.
+
+## Automatic key publication
+
+In Payment rails select the wallet-owned alias and choose Detect and publish keys.
+Daemon verifies the hosted payment profile, compares its destinations with the wallet and
+registry, and checks that the identity matches the Nostr author. The Arkade operator is
+included only for active Ark payments. Hosted Lightning supplies no fixed receiver key.
+Existing declarations are preserved, and conflicts require manual review. Only the
+wallet can authorize the update. Verification via Nostr remains separate from registration.

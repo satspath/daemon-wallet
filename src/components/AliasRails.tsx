@@ -2,6 +2,7 @@ import { useCallback, useContext, useEffect, useLayoutEffect, useId, useMemo, us
 import type { ServiceWorkerWallet } from '@arkade-os/sdk'
 import { RefreshCw } from 'lucide-react'
 import { Switch } from '@/components/ui/switch'
+import { detectAliasKeys } from '../lib/detectAliasKeys'
 import { isPilotAddress } from '../lib/aliasClaim'
 import {
   publicKeyFields,
@@ -366,8 +367,8 @@ function AliasRailsEditor({
     setError(undefined)
   }
 
-  const handleSave = async () => {
-    if (locked || !state || !draft || !isDirty || !hasActiveRail(draft)) return
+  const handleSave = async (automatic = false) => {
+    if (locked || !state || !draft || (automatic ? isDirty : !isDirty) || !hasActiveRail(draft)) return
     if (!wallet || !arkAddress || !isPilotAddress(arkAddress)) {
       setError(t('alias.railsErrorWalletMismatch'))
       return
@@ -384,11 +385,36 @@ function AliasRailsEditor({
     onBusyChangeRef.current(true)
     setError(undefined)
 
+    let keys = includeKeys ? proposal : undefined
+    if (automatic) {
+      try {
+        const boarding = state.rails.onchain ? await wallet.getBoardingAddress() : ''
+        if (controller.signal.aborted || !isScopeValid()) throw Error()
+        keys = await detectAliasKeys(state, arkAddress, boarding, controller.signal)
+        if (
+          !isScopeValid() ||
+          controller.signal.aborted ||
+          (state.rails.onchain && boarding !== (await wallet.getBoardingAddress()))
+        )
+          throw Error()
+        if (publicKeyFields.some((field) => state.publicKeys?.[field] && state.publicKeys[field] !== keys?.[field]))
+          throw Error()
+      } catch {
+        if (mountedRef.current && saveSeqRef.current === seq) {
+          saveAbortRef.current = null
+          setSaving(false)
+          setSavePhase(undefined)
+          onBusyChangeRef.current(false)
+          setError(t('alias.autoKeyError'))
+        }
+        return
+      }
+    }
     const res = await saveAliasRails({
       alias,
       state,
       rails: draft,
-      ...(includeKeys ? { publicKeys: proposal } : {}),
+      ...(keys ? { publicKeys: keys } : {}),
       ...(nextLightningAddress !== undefined ? { lightningAddress: nextLightningAddress } : {}),
       wallet,
       arkAddress,
@@ -416,7 +442,7 @@ function AliasRailsEditor({
     const nextAwaiting: AwaitingPublish = {
       revision: res.revision,
       rails: { ...draft },
-      ...(includeKeys ? { publicKeys: proposal } : {}),
+      ...(keys ? { publicKeys: keys } : {}),
       ...(nextLightningAddress !== undefined ? { lightningAddress: nextLightningAddress } : {}),
       ...(state.lightningAddress !== undefined ? { priorLightningAddress: state.lightningAddress } : {}),
       ...(state.hasBolt12 === true ? { priorHasBolt12: true as const } : {}),
@@ -688,32 +714,53 @@ function AliasRailsEditor({
         </p>
       ) : null}
 
+      {state &&
+      canSign &&
+      !digestMismatch &&
+      (!state.publicKeys?.identityPubkey || (state.rails.ark && !state.publicKeys.arkadeOperatorPubkey)) ? (
+        <div className='space-y-2'>
+          <p className='text-xs text-muted-foreground'>
+            {t(state.rails.ark ? 'alias.autoKeyArk' : 'alias.autoKeyIdentity')}
+          </p>
+          <Button
+            label={t('alias.autoKeyPublish', { alias })}
+            disabled={locked || isDirty}
+            testId='alias-auto-keys'
+            onClick={() => void handleSave(true)}
+          />
+        </div>
+      ) : null}
       {state && !digestMismatch && (changedKeys || state.publicKeys) ? (
         <div className='space-y-2 rounded-lg border border-border p-3 text-xs'>
           <strong>
             {t('alias.tabKeys')} · {alias}
           </strong>
-          {publicKeyFields.map((field, i) => (
-            <div key={field} className='break-all'>
-              {t((['alias.keysIdentityLabel', 'alias.keysLightningLabel', 'alias.keysOperatorLabel'] as const)[i])}
-              <code className='block'>{state.publicKeys?.[field] ?? '—'}</code>
-              {state.publicKeys?.[field] !== proposal[field] && (
-                <code className='block'>→ {proposal[field] ?? '—'}</code>
-              )}
-            </div>
-          ))}
-          {changedKeys ? (
-            <label className='flex gap-2'>
-              <input
-                type='checkbox'
-                data-testid='alias-publish-keys'
-                disabled={locked}
-                checked={includeKeys}
-                onChange={(e) => setApproval(e.target.checked ? review : undefined)}
-              />
-              {t('alias.publishKeys')}
-            </label>
-          ) : null}
+          <details>
+            <summary>{t('alias.manualKeyOptions')}</summary>
+            {publicKeyFields.map((field, i) =>
+              !state.publicKeys?.[field] && !proposal[field] ? null : (
+                <div key={field} className='break-all'>
+                  {t((['alias.keysIdentityLabel', 'alias.keysLightningLabel', 'alias.keysOperatorLabel'] as const)[i])}
+                  <code className='block'>{state.publicKeys?.[field] ?? '—'}</code>
+                  {state.publicKeys?.[field] !== proposal[field] && (
+                    <code className='block'>→ {proposal[field] ?? '—'}</code>
+                  )}
+                </div>
+              ),
+            )}
+            {changedKeys ? (
+              <label className='flex gap-2'>
+                <input
+                  type='checkbox'
+                  data-testid='alias-publish-keys'
+                  disabled={locked}
+                  checked={includeKeys}
+                  onChange={(e) => setApproval(e.target.checked ? review : undefined)}
+                />
+                {t('alias.publishKeys')}
+              </label>
+            ) : null}
+          </details>
         </div>
       ) : null}
       <Button
