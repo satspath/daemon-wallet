@@ -644,3 +644,75 @@ test('Esplora rejects incomplete counts and confirmations before rotating addres
     await assert.rejects(reader([tx]).payments('address'), unavailable)
   }
 })
+
+test('Esplora reader: a slow server is not waited for, and rests while another one answers', async () => {
+  const asked = []
+  let aborted = 0
+  const stats = { chain_stats: { tx_count: 0 }, mempool_stats: { tx_count: 0 } }
+  const chain = esploraChain({
+    urls: ['https://slow', 'https://quick'],
+    hedgeMs: 20,
+    fetchImpl: (url, { signal }) => {
+      asked.push(new URL(url).hostname)
+      if (url.startsWith('https://quick')) return Promise.resolve(Response.json(stats))
+      return new Promise((_, reject) =>
+        signal.addEventListener('abort', () => {
+          aborted += 1
+          reject(new Error('aborted'))
+        }),
+      )
+    },
+  })
+  assert.equal(await chain.used('address'), false)
+  assert.deepEqual(asked, ['slow', 'quick'])
+  assert.equal(aborted, 1, 'the slow request is closed')
+  assert.equal(await chain.used('address'), false)
+  assert.deepEqual(asked, ['slow', 'quick', 'quick'])
+  // With no server answering, the caller gets an error within the limit, never "unused".
+  const silent = esploraChain({
+    urls: ['https://a', 'https://b'],
+    hedgeMs: 5,
+    timeoutMs: 20,
+    fetchImpl: (_, { signal }) =>
+      new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('aborted')))),
+  })
+  await assert.rejects(silent.used('address'), { message: 'chain_unavailable' })
+})
+
+test('an interrupted scan continues where it stopped, and activation checks the address again', async () => {
+  const env = setup()
+  const wallet = testWallet()
+  const lookups = []
+  let failAt = 12
+  const { used } = env.chain
+  env.chain.used = async (address) => {
+    if (lookups.length >= failAt) throw new Error('busy')
+    lookups.push(address)
+    return used.call(env.chain, address)
+  }
+  assert.equal(await code(env.service.register('o1', wallet.descriptor)), 'chain_unavailable')
+  failAt = Infinity
+  const step = await env.service.register('o1', wallet.descriptor)
+  assert.equal(step.index, 0)
+  assert.equal(lookups.length, 21, '20 addresses once, and the chosen one again')
+  assert.deepEqual([new Set(lookups).size, lookups.at(-1)], [20, wallet.address(0)])
+  // Paid between the two steps: the remembered answer must not publish a used address.
+  pay(env.world, wallet.address(0), 900_000)
+  const signature = wallet.sign(step.index, step.message)
+  assert.equal((await env.service.activate('o1', { ...step, signature })).current_address, wallet.address(1))
+})
+
+test('a remembered unused address is asked again after a while, and a slow scan stops with a reason', async () => {
+  const env = setup()
+  const wallet = testWallet()
+  assert.equal((await env.service.register('o1', wallet.descriptor)).index, 0)
+  pay(env.world, wallet.address(0), 900_000)
+  env.world.now += 15 * MINUTE
+  assert.equal((await env.service.register('o1', wallet.descriptor)).index, 1)
+  const slow = setup()
+  slow.chain.used = async () => {
+    slow.world.now += 3000
+    return false
+  }
+  assert.equal(await code(slow.service.register('o1', wallet.descriptor)), 'chain_unavailable')
+})

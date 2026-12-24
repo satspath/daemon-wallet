@@ -5,6 +5,7 @@ import { proofMessage } from '../../../server/aliases/bip353-message.mjs'
 import { testOffer } from '../../../server/aliases/fixtures/offer.mjs'
 import { descriptorHash, parseDescriptor } from '../../../server/aliases/descriptor.mjs'
 import Bip353Panel from '../../components/Bip353Panel'
+import { AliasControlFailure } from '../../lib/aliasControl'
 import { translations } from '@/lib/i18n'
 
 const tr = translations.en.bip353
@@ -118,6 +119,21 @@ describe('Bitcoin on-chain at an alias', () => {
     fireEvent.change(await screen.findByTestId('bip353-signature'), { target: { value: 'bad' } })
     fireEvent.click(screen.getByTestId('bip353-activate'))
     await waitFor(() => expect(screen.getByTestId('bip353-error')).toHaveTextContent(tr.errProof))
+  })
+
+  it.each([
+    ['chain_unavailable', tr.errChain],
+    ['unavailable', tr.errTimeout],
+  ])('says what to do when the service answers %s', async (error, text) => {
+    answers.register = [503, { error }]
+    await open()
+    expect(await screen.findByTestId('bip353-error')).toHaveTextContent(text)
+  })
+
+  it('says what to do when the service does not answer in time', async () => {
+    sign.mockRejectedValueOnce(new AliasControlFailure('timeout'))
+    await open()
+    expect(await screen.findByTestId('bip353-error')).toHaveTextContent(tr.errTimeout)
   })
 
   it('does not claim success while DNS is unverified, and asks twice before turning off', async () => {
