@@ -15,6 +15,16 @@ export default function NostrAliasCheck({
   saved?: AliasPublicKeys
 }) {
   const { t } = useTranslation()
+  const messages = {
+    keysAbsent: t('alias.keysAbsent'),
+    keysMatched: t('alias.keysMatched'),
+    keysDiffer: t('alias.keysDiffer'),
+    keysMismatch: t('alias.keysMismatch'),
+    keysNoCard: t('alias.keysNoCard'),
+    keysPending: t('alias.keysPending'),
+    keysUnknown: t('alias.keysUnknown'),
+    keysUnchecked: t('alias.keysUnchecked'),
+  }
   const [input, setInput] = useState('')
   const [author, setAuthor] = useState('')
   const [result, setResult] = useState<string>()
@@ -113,7 +123,7 @@ export default function NostrAliasCheck({
             {result ? t('alias.nostrOk') + ' ' + result : t('alias.nostrFail')}
             {result && keys ? (
               <span data-testid='alias-key-status' className='mt-2 block font-semibold'>
-                {alias} · {t(`alias.${keys}`)}
+                {alias} · {messages[keys]}
               </span>
             ) : null}
           </p>
