@@ -84,3 +84,37 @@ delegation first. Pause registration, transfer and rail changes during final
 reconciliation while keeping payment reads available. Rehearse rollback
 with DNSSEC validation intact. Keep both authorities, keys and old records
 available through cached NS, DS and negative TTLs.
+
+## NS-Global enrollment candidate
+
+The mirror exporter also checks four known legacy names outside the public
+directory. Reconcile the resulting names against a fresh zone inventory before
+each rollout. Legacy values have no directory digest and must match both
+validating resolvers. Never use DNS contents alone to authorize a payment.
+
+The optional collector.sh runs a separate, read-only BIND primary for provider
+enrollment. It signs an immutable snapshot with its own keys. Do not reuse the
+private mirror volume, keys or input directory. Install collector.sh, collector.py,
+shadow.py and mirror.json in a separate root-only directory as above. Supply
+PRIMARY_IP (the VPS IPv4 address) and SOA_CONTACT (a monitored public mailbox
+at satspath.com). Confirm that port 53 is free on this address and inbound
+access is blocked by default before starting. The host network avoids Docker
+port publishing. The launcher drops to UID 65534 before running Python or BIND.
+
+Run sh collector.sh with both variables exported. Check with
+`docker exec -u 65534 satspath-dns-collector python3 -B /collector.py check`.
+This tests UDP/TCP signatures and exact TXT data locally. Independently check
+that AXFR is denied to non-collector clients. Only permit TCP and UDP 53 to
+PRIMARY_IP from the documented NS-Global IPv4 collector on the external
+interface. The provider uses source IP authorization, not the private mirror's
+TSIG key. Zone transfers include all names. Never expose the private signer.
+
+The candidate uses ns1.satspath.com and ns-global.kjsl.com in its private
+zone data. This creates no parent records. Check the provider's current
+[enrollment requirements](https://www.ns-global.zone/signup/) and obtain
+confirmation at SOA_CONTACT. If the provider cannot see the SOA before
+delegation, request pre-enrollment support. Do not point real payments at a
+frozen snapshot. Verify independent signed answers and serial convergence,
+configure authenticated updates and reconcile all destinations before rollout.
+To retire this candidate, remove only its two scoped firewall rules and stop
+satspath-dns-collector. Preserve the volume for key recovery.

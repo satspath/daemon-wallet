@@ -36,6 +36,11 @@ def lookup(provider, fqdn):
     return [chunk.hex() for chunk in records[0][0].strings]
 
 
+# Public DNS inventory also includes legacy records outside the hosted directory.
+LEGACY = ("chello@satspath.com", "chello@daemon.satspath.com",
+          "mutinynet-ark@satspath.com", "signet-onchain@satspath.com")
+
+
 def inspect(item):
     alias, digest = item
     label, host = alias.split("@")
@@ -51,7 +56,7 @@ def inspect(item):
                 raise ValueError("missing standard record")
             continue
         value = bytes.fromhex("".join(first))
-        if value.startswith(b"bitcoin:?ark=") and hashlib.sha256(value.split(b"=", 1)[1]).hexdigest() != digest:
+        if digest is not None and value.startswith(b"bitcoin:?ark=") and hashlib.sha256(value.split(b"=", 1)[1]).hexdigest() != digest:
             raise ValueError("directory mismatch")
         rows[zone] = first
     return label, rows
@@ -60,8 +65,10 @@ def inspect(item):
 def main():
     initial = directory()
     zones = {z: {} for z in ZONES}
+    entries = dict.fromkeys(LEGACY)
+    entries.update(initial)
     with ThreadPoolExecutor(3) as pool:
-        for name, rows in pool.map(inspect, initial.items()):
+        for name, rows in pool.map(inspect, entries.items()):
             for zone, chunks in rows.items():
                 zones[zone][name] = chunks
     if initial != directory():
@@ -71,7 +78,7 @@ def main():
         raise ValueError("export outside checkout")
     path.touch(mode=0o600, exist_ok=False)
     path.write_text(json.dumps(zones, sort_keys=True))
-    print(len(initial), "aliases", sum(map(len, zones.values())), "TXT records")
+    print(len(entries), "names", sum(map(len, zones.values())), "TXT records")
 
 
 if __name__ == "__main__":

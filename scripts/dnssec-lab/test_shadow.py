@@ -32,6 +32,15 @@ class ShadowTest(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         shadow.snapshot()
 
+    def test_legacy_inventory_requires_two_matching_providers(self):
+        with patch.object(mirror, "lookup", side_effect=[["01"], ["01"], None, None, None, None]):
+            name, records = mirror.inspect(("chello@satspath.com", None))
+            self.assertEqual(name, "chello")
+            self.assertEqual(records, {"user._bitcoin-payment.satspath.com": ["01"]})
+        with patch.object(mirror, "lookup", return_value=None):
+            with self.assertRaisesRegex(ValueError, "missing standard"):
+                mirror.inspect(("chello@satspath.com", None))
+
     def test_disagreement_stops_export(self):
         with patch.object(mirror, "lookup", side_effect=[["01"], ["02"]]):
             with self.assertRaisesRegex(ValueError, "disagree"):

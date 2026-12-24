@@ -92,9 +92,9 @@ $TTL 300
     marker.write_text(fingerprint)
 
 
-def query(port, name, kind, transport):
+def query(port, name, kind, transport, address="127.0.0.1"):
     q = dns.message.make_query(name + ".", kind, want_dnssec=True, flags=0)
-    r = transport(q, "127.0.0.1", port=port, timeout=2)
+    r = transport(q, address, port=port, timeout=2)
     if (r.rcode() or not r.flags & dns.flags.AA or r.flags & (dns.flags.RA | dns.flags.TC)
             or len(r.answer) != 2):
         raise RuntimeError("expected signed authoritative response")
