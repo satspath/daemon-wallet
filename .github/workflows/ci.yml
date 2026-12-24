@@ -147,13 +147,17 @@ jobs:
         id: revision
         env:
           GH_TOKEN: ${{ github.token }}
+          DEPLOY_WORKER: ${{ needs.test.outputs.alias_v2 == 'true' || vars.WALLET_DEPLOY_WORKER == 'true' }}
         run: |
           head_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/master" --jq .sha)
           if [[ "$head_sha" == "$GITHUB_SHA" ]]; then
             echo 'current=true' >> "$GITHUB_OUTPUT"
+            if [[ "$DEPLOY_WORKER" == 'true' ]]; then
+              echo 'worker=true' >> "$GITHUB_OUTPUT"
+            fi
           fi
       - name: Deploy and verify the private Cloudflare Worker
-        if: steps.revision.outputs.current == 'true' && needs.test.outputs.alias_v2 == 'true'
+        if: steps.revision.outputs.worker == 'true'
         env:
           WALLET_WORKER_SOURCE: ${{ vars.WALLET_WORKER_SOURCE }}
           GH_TOKEN: ${{ secrets.WALLET_WORKER_READ_TOKEN }}
@@ -161,7 +165,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: bash server/deploy/deploy-worker.sh
       - name: Recheck master after the Worker release
-        if: steps.revision.outputs.current == 'true' && needs.test.outputs.alias_v2 == 'true'
+        if: steps.revision.outputs.worker == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: test "$(gh api "repos/$GITHUB_REPOSITORY/commits/master" --jq .sha)" = "$GITHUB_SHA"
