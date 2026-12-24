@@ -891,3 +891,86 @@ it.each([
   )
   expect(prepare).toHaveBeenCalledWith(expect.objectContaining({ alias }))
 })
+
+describe('separate Ark DNS record', () => {
+  const input = (alias: string) => ({
+    rail: 'ark' as const,
+    alias,
+    amountSatsText: '21000',
+    walletNetwork: 'bitcoin',
+    operatorUrl: aspOrigin,
+    operatorSigner: operatorPin.slice(2),
+    operatorPin,
+    onchainAllowed: true,
+    offchainAllowed: true,
+    nowSec: NOW,
+  })
+  const handoffFor = (record: string, dnsName = record.replace('@', '.user._bitcoin-payment.')) => ({
+    ...mainnetArkHandoff(NOW + 180),
+    alias: record,
+    proof: { source: 'dnssec', dns_name: dnsName, expires_at: NOW + 180 },
+  })
+
+  it.each(['satspath.com', 'daemon.satspath.com'])('reads ark.%s only after the standard name fails', async (host) => {
+    const alias = 'alice@' + host
+    const prepare = vi.fn(async (request: { alias: string }) => {
+      if (request.alias === alias) throw new Error('missing')
+      return handoffFor(request.alias)
+    })
+    const result = await resolveSatspath(input(alias), async () => ({ prepare }) as never)
+    expect(prepare.mock.calls.map(([request]) => request.alias)).toEqual([alias, 'alice@ark.' + host])
+    expect(result).toMatchObject({
+      ok: true,
+      verification: { alias, displayAlias: alias, proofSubject: 'alice.user._bitcoin-payment.ark.' + host },
+    })
+    if (!result.ok) throw new Error(result.code)
+    const context = {
+      arkAddress: mainnetArkDestination,
+      satoshis: 21_000,
+      network: 'bitcoin',
+      operatorUrl: aspOrigin,
+      operatorSigner: operatorPin.slice(2),
+      offchainAllowed: true,
+    }
+    expect(validateSatspathBinding(result.verification, context, NOW)).toBeNull()
+    for (const proofSubject of [
+      'bob.user._bitcoin-payment.ark.' + host,
+      'alice.user._bitcoin-payment.btc.' + host,
+      'alice.user._bitcoin-payment.ark.example.com',
+    ]) {
+      expect(validateSatspathBinding({ ...result.verification, proofSubject }, context, NOW)).toBe('method_mismatch')
+    }
+  })
+
+  it('keeps using the standard record when it exists, and never retries a rejected proof', async () => {
+    const alias = 'alice@satspath.com'
+    const prepare = vi.fn(async () => handoffFor(alias) as unknown)
+    const load = async () => ({ prepare }) as never
+    expect((await resolveSatspath(input(alias), load)).ok).toBe(true)
+    prepare.mockResolvedValueOnce(handoffFor(alias, 'bob.user._bitcoin-payment.satspath.com'))
+    expect((await resolveSatspath(input(alias), load)).ok).toBe(false)
+    expect(prepare).toHaveBeenCalledTimes(2)
+  })
+
+  it('rejects a separate record proven for another name', async () => {
+    const prepare = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('missing'))
+      .mockResolvedValueOnce(handoffFor('alice@ark.satspath.com', 'bob.user._bitcoin-payment.ark.satspath.com'))
+    expect((await resolveSatspath(input('alice@satspath.com'), async () => ({ prepare }))).ok).toBe(false)
+  })
+
+  it('does not look for a separate record outside managed aliases or after cancellation', async () => {
+    const prepare = vi.fn().mockRejectedValue(new Error('missing'))
+    const load = async () => ({ prepare })
+    for (const alias of ['alice@example.com', 'chello@satspath.com']) await resolveSatspath(input(alias), load)
+    expect(prepare).toHaveBeenCalledTimes(2)
+    let current = true
+    prepare.mockImplementationOnce(async () => {
+      current = false
+      throw new Error('missing')
+    })
+    await resolveSatspath({ ...input('alice@satspath.com'), isCurrent: () => current }, load)
+    expect(prepare).toHaveBeenCalledTimes(3)
+  })
+})

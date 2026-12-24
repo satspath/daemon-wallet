@@ -28,7 +28,7 @@ cd "$stage/source"
 if [[ ! -f wrangler.toml ]]; then cd edge; fi
 git apply --check "$wallet/server/aliases/v2-worker.patch" 2>"$stage/patch.log"
 git apply "$wallet/server/aliases/v2-worker.patch" 2>>"$stage/patch.log"
-cp "$wallet"/server/aliases/v2{,-worker}.mjs .
+cp "$wallet"/server/aliases/{v2,v2-worker,lightning}.mjs .
 phase='run the private Worker tests'
 node --test ./*.test.mjs >"$stage/test.log" 2>&1
 

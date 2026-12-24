@@ -5,7 +5,6 @@ import { p2sh, p2tr, p2wpkh, NETWORK } from '@scure/btc-signer'
 import { HDKey } from '@scure/bip32'
 import { mnemonicToSeedSync } from '@scure/bip39'
 import {
-  aliasLnurl,
   canonicalJson,
   encodeLnurl,
   hasAnyRoute,
@@ -16,6 +15,7 @@ import {
   publicRoutes,
   unifiedPaymentUri,
 } from '@/lib/externalAlias'
+import { lightningAliasLnurl } from '@/lib/lightningAlias'
 
 // BIP-84/86/49 test vectors: "abandon ×11 about", account 0, first receive address.
 const seed = mnemonicToSeedSync(
@@ -186,7 +186,7 @@ describe('publication', () => {
 })
 
 describe('unifiedPaymentUri', () => {
-  const lnurl = aliasLnurl('truja', 'satspath.com')
+  const lnurl = lightningAliasLnurl('truja@satspath.com')
 
   it('encodes the alias LUD-16 endpoint', () => {
     const { words } = bech32.decode(lnurl.toLowerCase() as `lnurl1${string}`, 2000)

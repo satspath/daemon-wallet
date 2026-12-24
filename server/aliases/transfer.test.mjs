@@ -110,9 +110,10 @@ test('only the two previously pinned TXT records can be changed', async () => {
   let writes = 0
   const deps = {
     isExact: (row, s) => row.content === s,
-    listRecords: async (_, name) => [
-      { id: 'a'.repeat(32), content: name.includes('.btc.') ? 'bitcoin:oldbtc' : 'bitcoin:?ark=old' },
-    ],
+    listRecords: async (_, name) =>
+      name.includes('.ark.')
+        ? []
+        : [{ id: 'a'.repeat(32), content: name.includes('.btc.') ? 'bitcoin:oldbtc' : 'bitcoin:?ark=old' }],
     request: async (_, init) => {
       const { patches } = JSON.parse(init.body)
       writes++
@@ -149,7 +150,7 @@ test('DNS relay accepts hosted TXT and root DNSKEY only within allowed query cla
   question(packet('alice.user._bitcoin-payment.satspath.com', 16))
   question(packet('', 48))
   for (const host of ['satspath.com', 'daemon.satspath.com']) {
-    for (const rail of ['', 'btc.']) {
+    for (const rail of ['', 'btc.', 'ark.']) {
       const zone = 'user._bitcoin-payment.' + rail + host
       question(packet(zone, 43))
       question(packet(zone, 48))

@@ -10,6 +10,7 @@ vi.mock('@/lib/aliasControl', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/aliasControl')>()),
   aliasServiceAvailable: () => true,
   checkAvailable: async () => true,
+  checkNewDestinations: async () => undefined,
   createAlias: vi.fn(),
 }))
 
@@ -43,6 +44,6 @@ it('submits only the current founders input value and clears it after switching 
   fireEvent.click(next())
   fireEvent.change(screen.getByTestId('alias-lightning'), { target: { value: 'sample@blink.sv' } })
   fireEvent.click(next())
-  fireEvent.click(screen.getByTestId('alias-claim'))
+  fireEvent.click(await screen.findByTestId('alias-claim'))
   await waitFor(() => expect(createAlias).toHaveBeenCalledWith(expect.objectContaining({ foundersCode: code })))
 })

@@ -4,36 +4,74 @@ import Button from '../../components/Button'
 import ButtonsOnBottom from '../../components/ButtonsOnBottom'
 import Content from '../../components/Content'
 import Header from '../../components/Header'
+import LightningAliasCheck from '../../components/LightningAliasCheck'
 import Padded from '../../components/Padded'
 import QrCode from '../../components/QrCode'
+import SegmentedControl from '../../components/SegmentedControl'
 import { TextSecondary } from '../../components/Text'
 import { NavigationContext, Pages } from '../../providers/navigation'
 import { useTranslation } from '../../providers/language'
 import { copyToClipboard } from '../../lib/clipboard'
 import {
   AliasControlFailure,
+  checkNewDestinations,
   clearAliasSession,
   readAliasSession,
   saveAliasSession,
   updateAliasRoutes,
   type AliasSession,
 } from '../../lib/aliasControl'
-import { aliasLnurl, encodeLnurl, publicRoutes, unifiedPaymentUri, type ExternalRoutes } from '../../lib/externalAlias'
+import { isLightningActive, publicRoutes, unifiedPaymentUri, type ExternalRoutes } from '../../lib/externalAlias'
+import { lightningAliasLnurl } from '../../lib/lightningAlias'
 import RoutesForm, { draftFromRoutes, parseDraft, type RoutesDraft } from './RoutesForm'
 import { controlErrorText } from './messages'
 import '../Wallet/home-en-registro.css'
 import './alias.css'
 
-/** Only the hosted service answers LUD-16 for the alias itself; a local preview points at the route directly. */
 const isHostedService = () => window.location.hostname === 'daemon.satspath.com'
 
-const lightningForQr = (session: AliasSession): string | undefined => {
-  const ln = session.routes.lightning
-  if (!ln) return
-  if (isHostedService()) return aliasLnurl(session.name, session.domain)
-  if (ln.kind === 'lnurl') return ln.lnurl
-  const [user, host] = ln.address.split('@')
-  return encodeLnurl(`https://${host}/.well-known/lnurlp/${user}`)
+/**
+ * A preview alias does not exist on the real domain, where the same name may belong to someone else.
+ * Its QR points at the preview's own endpoint, so it can never collect a payment for another person.
+ */
+const previewOrigin = () => (isHostedService() ? undefined : window.location.origin)
+
+/** Each destination in full, in the order it is used. */
+function RouteSummary({ routes }: { routes: ExternalRoutes }) {
+  const { t } = useTranslation()
+  const { onchain, lightning } = publicRoutes(routes)
+  const count = onchain?.addresses.length ?? 0
+  return (
+    <dl className='own-alias-review'>
+      <dt>{t('ownAlias.lightningTitle')}</dt>
+      <dd>
+        {lightning ? (
+          <>
+            <code>{lightning.address ?? lightning.lnurl}</code>
+            {lightning.fallback ? (
+              <p className='own-alias-muted m-0 wrap-anywhere'>
+                {t('ownAlias.backup', { address: lightning.fallback })}
+              </p>
+            ) : null}
+            {lightning.enabled === false ? <p className='own-alias-muted m-0'>{t('ownAlias.off')}</p> : null}
+          </>
+        ) : (
+          <span className='own-alias-muted'>{t('ownAlias.notSet')}</span>
+        )}
+      </dd>
+      <dt>{t('ownAlias.onchainTitle')}</dt>
+      <dd>
+        {onchain ? (
+          <>
+            <code>{onchain.addresses[0]}</code>
+            {count > 1 ? <p className='own-alias-muted m-0'>{t('ownAlias.addressOf', { index: 1, count })}</p> : null}
+          </>
+        ) : (
+          <span className='own-alias-muted'>{t('ownAlias.notSet')}</span>
+        )}
+      </dd>
+    </dl>
+  )
 }
 
 export default function AliasHome() {
@@ -43,6 +81,8 @@ export default function AliasHome() {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState<RoutesDraft>({ onchain: '', lightning: '' })
   const [showErrors, setShowErrors] = useState(false)
+  const [proposed, setProposed] = useState<ExternalRoutes>()
+  const [lightningQr, setLightningQr] = useState(false)
   const [saving, setSaving] = useState(false)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
@@ -54,8 +94,11 @@ export default function AliasHome() {
 
   const addresses = useMemo(() => (session ? (publicRoutes(session.routes).onchain?.addresses ?? []) : []), [session])
   const index = session && addresses.length ? session.addressIndex % addresses.length : 0
-  const lnurl = session ? lightningForQr(session) : undefined
-  const request = unifiedPaymentUri({ onchainAddress: addresses[index], lnurl })
+  const lnurl =
+    session && isLightningActive(session.routes) ? lightningAliasLnurl(session.alias, previewOrigin()) : undefined
+  const canChoose = !!lnurl && addresses.length > 0
+  const onlyLightning = !!lnurl && (!canChoose || lightningQr)
+  const request = unifiedPaymentUri({ onchainAddress: onlyLightning ? undefined : addresses[index], lnurl })
   const descriptorMissing = session?.routes.onchain?.kind === 'descriptor' && !session.routes.onchain.descriptor
 
   if (!session) return null
@@ -78,23 +121,45 @@ export default function AliasHome() {
     setShowErrors(false)
     setError('')
     setNotice('')
+    setProposed(undefined)
     setEditing(true)
   }
 
-  const save = async () => {
+  const back = () => {
+    setError('')
+    if (proposed) setProposed(undefined)
+    else setEditing(false)
+  }
+
+  const review = async () => {
     setShowErrors(true)
     let { routes } = parseDraft(draft)
     // Signed in on another device: keep the published on-chain list unless a new one is pasted.
     if (descriptorMissing && !draft.onchain.trim() && session.routes.onchain) {
-      const lightning = parseDraft({ onchain: '', lightning: draft.lightning })
-      if (draft.lightning.trim() && !lightning.routes) return
+      const lightning = parseDraft({ ...draft, onchain: '' })
+      if ((draft.lightning.trim() || draft.fallback?.trim()) && !lightning.routes) return
       routes = { ...(lightning.routes ?? {}), onchain: session.routes.onchain } as ExternalRoutes
     }
     if (!routes) return
     setSaving(true)
     setError('')
     try {
-      setSession(await updateAliasRoutes(session, routes))
+      await checkNewDestinations(routes, session.routes)
+      setProposed(routes)
+    } catch (e) {
+      setError(controlErrorText(e instanceof AliasControlFailure ? e.code : 'failed', t))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const publish = async () => {
+    if (!proposed) return
+    setSaving(true)
+    setError('')
+    try {
+      setSession(await updateAliasRoutes(session, proposed))
+      setProposed(undefined)
       setEditing(false)
       setNotice(t('ownAlias.published'))
     } catch (e) {
@@ -109,27 +174,43 @@ export default function AliasHome() {
     setSession(undefined)
   }
 
-  const qrCaption =
-    addresses.length && lnurl
-      ? t('ownAlias.qrBoth')
-      : addresses.length
-        ? t('ownAlias.qrOnchain')
-        : t('ownAlias.qrLightning')
+  const qrCaption = onlyLightning
+    ? t('lightningAlias.hint')
+    : !addresses.length
+      ? t('ownAlias.nothingToPay')
+      : lnurl
+        ? t('ownAlias.qrBoth')
+        : t('ownAlias.qrOnchain')
 
   return (
     <div className='dw-init-sub-surface own-alias'>
       <Header
-        text={editing ? t('ownAlias.editRoutes') : t('ownAlias.homeTitle')}
-        back={editing ? () => setEditing(false) : undefined}
+        text={proposed ? t('ownAlias.changeTitle') : editing ? t('ownAlias.editRoutes') : t('ownAlias.homeTitle')}
+        back={editing && !saving ? back : undefined}
       />
       <Content noRefresh>
         <Padded>
           <div className='own-alias-body'>
             {!isHostedService() ? <p className='own-alias-note'>{t('ownAlias.localPreview')}</p> : null}
-            {editing ? (
+            {proposed ? (
+              <>
+                <h2 className='own-alias-status'>{t('ownAlias.changeNow')}</h2>
+                <RouteSummary routes={session.routes} />
+                <h2 className='own-alias-status'>{t('ownAlias.changeNext')}</h2>
+                <div data-testid='alias-change-next'>
+                  <RouteSummary routes={proposed} />
+                </div>
+                <p className='own-alias-warning'>{t('ownAlias.changeWarning', { alias: session.alias })}</p>
+              </>
+            ) : editing ? (
               <>
                 {descriptorMissing ? <p className='own-alias-note'>{t('ownAlias.descriptorMissing')}</p> : null}
-                <RoutesForm draft={draft} onChange={setDraft} showErrors={showErrors} />
+                <RoutesForm
+                  draft={draft}
+                  onChange={(next) => !saving && setDraft(next)}
+                  showErrors={showErrors}
+                  manage
+                />
               </>
             ) : (
               <>
@@ -145,25 +226,35 @@ export default function AliasHome() {
                     <Copy size={16} aria-hidden='true' />
                   </button>
                   {copied === 'alias' ? <span className='own-alias-status'>{t('ownAlias.copied')}</span> : null}
+                  {canChoose ? (
+                    <SegmentedControl
+                      options={['unified', 'lightning']}
+                      selected={lightningQr ? 'lightning' : 'unified'}
+                      onChange={(v) => setLightningQr(v === 'lightning')}
+                      getLabel={(v) => (v === 'lightning' ? 'Lightning' : t('ownAlias.unified'))}
+                    />
+                  ) : null}
                   {request ? (
                     <div className='own-alias-qr' data-testid='alias-qr' data-request={request}>
                       <QrCode value={request} />
                     </div>
                   ) : null}
                   <p className='own-alias-muted own-alias-center'>{qrCaption}</p>
-                  {addresses.length > 1 ? (
+                  {addresses.length > 1 && !onlyLightning ? (
                     <p className='own-alias-muted own-alias-center'>
                       {t('ownAlias.addressOf', { index: index + 1, count: addresses.length })}
                     </p>
                   ) : null}
                   <div className='own-alias-actions'>
-                    <Button
-                      secondary
-                      icon={<Copy size={16} aria-hidden='true' />}
-                      label={copied === 'request' ? t('ownAlias.copied') : t('ownAlias.copyRequest')}
-                      onClick={() => copy('request', request)}
-                    />
-                    {addresses.length > 1 ? (
+                    {request ? (
+                      <Button
+                        secondary
+                        icon={<Copy size={16} aria-hidden='true' />}
+                        label={copied === 'request' ? t('ownAlias.copied') : t('ownAlias.copyRequest')}
+                        onClick={() => copy('request', request)}
+                      />
+                    ) : null}
+                    {addresses.length > 1 && !onlyLightning ? (
                       <Button
                         secondary
                         icon={<RefreshCw size={16} aria-hidden='true' />}
@@ -172,6 +263,9 @@ export default function AliasHome() {
                       />
                     ) : null}
                   </div>
+                  {lnurl ? (
+                    <LightningAliasCheck key={session.revision} alias={session.alias} localOrigin={previewOrigin()} />
+                  ) : null}
                 </div>
                 <dl className='own-alias-review'>
                   <dt>{t('ownAlias.onchainTitle')}</dt>
@@ -189,6 +283,7 @@ export default function AliasHome() {
                         {session.routes.lightning.kind === 'address'
                           ? session.routes.lightning.address
                           : session.routes.lightning.lnurl}
+                        {lnurl ? '' : ` · ${t('ownAlias.off')}`}
                       </code>
                     ) : (
                       <span className='own-alias-muted'>{t('ownAlias.notSet')}</span>
@@ -216,8 +311,21 @@ export default function AliasHome() {
         </Padded>
       </Content>
       <ButtonsOnBottom>
-        {editing ? (
-          <Button label={t('ownAlias.publish')} loading={saving} disabled={saving} onClick={save} />
+        {proposed ? (
+          <Button
+            label={saving ? t('ownAlias.waitingPasskey') : t('ownAlias.publish')}
+            loading={saving}
+            disabled={saving}
+            onClick={publish}
+            testId='alias-publish'
+          />
+        ) : editing ? (
+          <Button
+            label={saving ? t('ownAlias.checkingDest') : t('ownAlias.review')}
+            disabled={saving}
+            onClick={review}
+            testId='alias-review'
+          />
         ) : (
           <Button label={t('ownAlias.editRoutes')} icon={<Pencil size={16} aria-hidden='true' />} onClick={startEdit} />
         )}

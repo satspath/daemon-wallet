@@ -260,6 +260,40 @@ describe('discoverSatspathProfile', () => {
     expect(bip353FreeMock).toHaveBeenCalledTimes(6)
   })
 
+  it('reads the separate Ark record of a hosted alias only when the standard name fails', async () => {
+    const alias = 'alice@daemon.satspath.com'
+    const record = (domain: string, dnsUser = 'alice') =>
+      makeDnsJson('', {
+        bitcoin_uri: 'bitcoin:?ark=example-address',
+        name: {
+          user: 'alice',
+          domain,
+          dns_name: `${dnsUser}.user._bitcoin-payment.${domain}`,
+          display: `₿alice@${domain}`,
+        },
+      })
+    const found = { alias, address: 'example-address', expiresAt: NOW + 300 }
+
+    bip353ResolveMock.mockResolvedValueOnce(record('daemon.satspath.com'))
+    expect(await resolveDisplayAlias(alias, () => true)).toEqual(found)
+    expect(bip353ResolveMock.mock.calls).toEqual([[alias]])
+
+    bip353ResolveMock.mockRejectedValueOnce(new Error('missing'))
+    bip353ResolveMock.mockResolvedValueOnce(record('ark.daemon.satspath.com'))
+    expect(await resolveDisplayAlias(alias, () => true)).toEqual(found)
+    expect(bip353ResolveMock).toHaveBeenLastCalledWith('alice@ark.daemon.satspath.com')
+
+    for (const wrong of [record('daemon.satspath.com'), record('ark.daemon.satspath.com', 'bob')]) {
+      bip353ResolveMock.mockRejectedValueOnce(new Error('missing')).mockResolvedValueOnce(wrong)
+      expect(await resolveDisplayAlias(alias, () => true)).toBeNull()
+    }
+
+    bip353ResolveMock.mockClear()
+    bip353ResolveMock.mockRejectedValueOnce(new Error('missing'))
+    await expect(resolveDisplayAlias(ALIAS, () => true)).rejects.toThrow('missing')
+    expect(bip353ResolveMock).toHaveBeenCalledTimes(1)
+  })
+
   it('accepts a canonical two-field envelope digest regardless of input key order or whitespace', async () => {
     const profile = cloneProfile()
     const envelopeHash = sha256Hex(makeEnvelopeJson(profile))
@@ -1017,6 +1051,20 @@ describe('discoverSatspathProfile', () => {
         resolved_at: NOW,
         warnings: [],
       })
+    }
+
+    // The commitment also resolves from the separate Ark record.
+    {
+      const alias = 'alice@daemon.satspath.com'
+      const profile = makeHostedProfile(alias)
+      bip353ResolveMock.mockRejectedValueOnce(new Error('missing'))
+      bip353ResolveMock.mockResolvedValueOnce(
+        makeHostedDns('alice@ark.daemon.satspath.com', sha256Hex(canonicalJson(profile))),
+      )
+      chainResolveMock.mockResolvedValueOnce(JSON.stringify({ profile, signature: lowerSig }))
+      const discovered = await discoverSatspathProfile(alias, AMOUNT_SATS)
+      expect(typeof discovered?.requestHostedInvoice).toBe('function')
+      expect(chainResolveMock).toHaveBeenLastCalledWith(alias)
     }
 
     for (const alias of ['alice@daemon.satspath.com', 'alice@satspath.com']) {

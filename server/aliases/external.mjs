@@ -2,7 +2,7 @@ import { externalAddress, publicLightningHost, publicAnswer } from './bolt12.mjs
 
 // Public Internet Workers fetch only. Preflight both families and reject mixed
 // answers. This does not pin the DNS result used later by the payer.
-async function checkPublic(host, request, fetchImpl) {
+export async function checkPublic(host, request, fetchImpl) {
   if (!publicLightningHost(host)) throw Error('provider_host')
   const counts = await Promise.all(
     [1, 28].map(async (type) => {

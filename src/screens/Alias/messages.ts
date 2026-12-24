@@ -18,6 +18,8 @@ export const routeErrorText = (code: RouteError, t: T): string => {
       return t('ownAlias.errUnsupportedNetwork')
     case 'invalid_lightning':
       return t('ownAlias.errInvalidLightning')
+    case 'invalid_fallback':
+      return t('ownAlias.errInvalidFallback')
     case 'invalid_ark':
       return t('ownAlias.errInvalidArk')
     case 'no_routes':
@@ -51,6 +53,14 @@ export const controlErrorText = (code: AliasControlError, t: T): string => {
       return t('ownAlias.errOffline')
     case 'timeout':
       return t('ownAlias.errTimeout')
+    case 'provider_not_allowed':
+      return t('ownAlias.errProviderNotAllowed')
+    case 'lightning_unavailable':
+      return t('ownAlias.errLightningUnavailable')
+    case 'lightning_disabled':
+      return t('ownAlias.errLightningDisabled')
+    case 'rate_limited':
+      return t('ownAlias.errRateLimited')
     case 'failed':
       return t('ownAlias.errFailed')
   }

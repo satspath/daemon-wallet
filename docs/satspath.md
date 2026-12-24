@@ -62,6 +62,7 @@ Use [the HTTPS wallet](https://daemon.satspath.com) for both types of claim. Loc
 In the records below, `<domain>` is the selected domain. The wallet rechecks wallet scope, network, operator, addresses and receiver, then requires a matching publication receipt. Wait 45 seconds after a timeout and retry with the same alias and destinations. A different destination is rejected. A removed published record requires operator intervention.
 
 - **Arkade** uses a BIP-353 record with `bitcoin:?ark=<address>` at `<name>.user._bitcoin-payment.<domain>`.
+  With `ARK_DNS_SPLIT` active for an alias, that record moves to `<name>.user._bitcoin-payment.ark.<domain>` so wallets such as Phoenix can continue with LNURL. The wallet tries the standard name first, then this one. See [the rollout steps](lightning-delegation.md#registro-separado-de-arkade-compatibilidad-con-phoenix).
 - **Bitcoin** uses a separate single-instruction TXT with `bitcoin:<address>` at `<name>.user._bitcoin-payment.btc.<domain>`. For this pilot only, the wallet verifies that exact DNSSEC name and keeps the user’s original alias in the receipt. The existing profile for `chello` is separate. External BIP-353 clients would need to know the companion Bitcoin name.
 - **Lightning Address** uses [LUD-16](https://github.com/lnurl/luds/blob/luds/16.md) discovery at `https://<domain>/.well-known/lnurlp/<name>`. The pilot checks the stable provider link against the on-chain destination at registration and discovery. It advertises the pilot identifier and retains the Arkade callback. The provider domain is visible to clients. The wallet uses the verified alias for the unified address when the callback matches its own receiver. While verification is pending, the wallet offers a payment link without displaying a different Lightning name. Lightning Address discovery alone does not satisfy the signed-profile requirement in **Pay with SatsPath**.
 
@@ -197,7 +198,7 @@ The private Worker serves `/api/aliases/v2/*` only on `https://daemon.satspath.c
    ```sh
    git apply --check "$WALLET/server/aliases/v2-worker.patch"
    git apply "$WALLET/server/aliases/v2-worker.patch"
-   cp "$WALLET/server/aliases/v2.mjs" "$WALLET/server/aliases/v2-worker.mjs" .
+   cp "$WALLET/server/aliases/v2.mjs" "$WALLET/server/aliases/v2-worker.mjs" "$WALLET/server/aliases/lightning.mjs" .
    node --test *.test.mjs
    wrangler deploy --dry-run
    ```
@@ -207,7 +208,7 @@ The private Worker serves `/api/aliases/v2/*` only on `https://daemon.satspath.c
 4. Confirm that the Worker route covers the v2 prefix and that cache rules respect `no-store`. Keep WAF protection active and verify the API returns JSON rather than an HTML challenge. Exclude request bodies and credentials from traces. POST requests require the exact wallet origin and accept no query string. Registration, login and updates require JSON of at most 16 KiB.
 5. Run `node --test server/aliases/v2.test.mjs` in the wallet checkout. Test `GET /api/aliases/v2/available` without parameters for HTTP 400 JSON, then check a test alias with a passkey through registration, lookup, login and update before enabling the UI. Confirm old alias routes still work.
 
-**Release constraints.** The adapter rejects protected names and existing legacy rows. The legacy writer cannot see new v2 claims. Before accepting live claims, pause competing legacy registrations or make both writers use a common reservation mechanism. The API stores and returns routes. Publishing BIP-353, LUD-16 and signed Nostr profiles remains a separate integration. The [production workflow](../server/deploy/README.md#automatic-worker-release) deploys the Worker before the wallet only when the release is enabled.
+**Release constraints.** The adapter rejects protected names and existing legacy rows. The legacy writer cannot see new v2 claims. Before accepting live claims, pause competing legacy registrations or make both writers use a common reservation mechanism. The API stores and returns routes. New Lightning destinations are refused until [Lightning delegation](lightning-delegation.md#despliegue) is connected and enabled, which also serves LUD-16. Publishing BIP-353 and signed Nostr profiles remains a separate integration. The [production workflow](../server/deploy/README.md#automatic-worker-release) deploys the Worker before the wallet only when the release is enabled.
 
 For the wallet document, review HTTPS redirects and certificate coverage before enabling HSTS on the wallet host. Start with a short lifetime and leave subdomains and preload out of the initial rollout. A suitable Permissions Policy for the wallet is `camera=(self), publickey-credentials-create=(self), publickey-credentials-get=(self), microphone=(), geolocation=()`. Test QR scanning, passkeys and embedded providers first. Apply at the edge or coordinate changes to the [pinned header files](../server/deploy/README.md) and the Worker asset header allowlist.
 
@@ -226,6 +227,8 @@ Only reusable mainnet offers without an amount, quantity limit or expiry are acc
 For the managed edge worker apply `server/aliases/bolt12.patch` after `worker.patch`, then `external-lightning.patch`, `public-lightning.patch`, `rails.patch`, `hosted-lightning.patch` and `blink.patch`. Copy the current `transfer.mjs`, `blink.mjs`, `external.mjs`, `replace.mjs`, `authoritative.mjs` and `hosted-lightning.mjs` from `server/aliases/`. Run `node scripts/build-offer-validator.mjs PATH_TO_EDGE` from the repository root to bundle the offer validator and `hostedInvoiceTerms`. Run `node --test *.test.mjs` in the staged edge directory before deployment. Route the well-known profile path on both managed domains and the invoice POST path on the daemon domain to this worker.
 
 Deploy the worker changes before enabling the wallet UI. The wallet reads and updates `/api/aliases/rails`. The worker queues each change. It publishes a signed profile commitment for eligible Lightning aliases and a non-payment marker for other disabled records. It also updates the directory and refreshes Nostr. Existing eligible aliases with an old disabled marker migrate through a new revision when the alarm runs. Opening the alias settings schedules the alarm if needed. Allow for DNS cache expiry. Lightning discovery reads the active methods from the alias registry. Private DNS installations also require the updated `server/aliases/authority.py` and the existing `publisher.patch` integration.
+
+Passkey-controlled (v2) aliases use a separate resolver with an approved provider list. See [Lightning Address delegation](./lightning-delegation.md) (Spanish).
 
 ### In-person alias QR
 

@@ -7,6 +7,8 @@
 // Runtime: Fetch API + WebCrypto only, so the same module runs in the Cloudflare Worker and in
 // Node (the local Vite mock). Storage is injected: { get(key), put(key, value), delete(key) }.
 
+import { lnurlError, lnurlpName, lnurlReply } from './lightning.mjs'
+
 const enc = new TextEncoder()
 const NONCE_TTL_MS = 5 * 60_000
 const DOMAINS = ['daemon.satspath.com', 'satspath.com']
@@ -68,6 +70,10 @@ const LN_ADDRESS_RE = /^[a-z0-9._+-]{1,64}@[a-z0-9.-]{1,189}\.[a-z]{2,63}$/
 const LNURL_RE = /^LNURL1[02-9AC-HJ-NP-Z]{20,1900}$/
 const ARK_RE = /^ark1[ac-hj-np-z02-9]{20,500}$/
 
+/** Hosts under satspath.com are refused: an alias that points at an alias could loop. */
+const isDestination = (address) =>
+  typeof address === 'string' && LN_ADDRESS_RE.test(address) && !/[@.]satspath\.com$/.test(address)
+
 export function validateRoutes(routes) {
   if (!routes || typeof routes !== 'object' || Array.isArray(routes)) return false
   const keys = Object.keys(routes)
@@ -82,11 +88,15 @@ export function validateRoutes(routes) {
   }
   if (lightning !== undefined) {
     if (!lightning || typeof lightning !== 'object') return false
-    const { address, lnurl } = lightning
-    if ((address === undefined) === (lnurl === undefined) || Object.keys(lightning).length !== 1) return false
-    if (address !== undefined && !(typeof address === 'string' && LN_ADDRESS_RE.test(address))) return false
+    const { address, lnurl, fallback, enabled } = lightning
+    if (Object.keys(lightning).some((k) => !['address', 'lnurl', 'fallback', 'enabled'].includes(k))) return false
+    if ((address === undefined) === (lnurl === undefined)) return false
+    if (address !== undefined && !isDestination(address)) return false
     if (lnurl !== undefined && !(typeof lnurl === 'string' && LNURL_RE.test(lnurl))) return false
-    if (typeof address === 'string' && DOMAINS.includes(address.split('@')[1])) return false
+    if (fallback !== undefined && (address === undefined || fallback === address || !isDestination(fallback)))
+      return false
+    // Only the exception is stored, so an active route has a single canonical form to sign.
+    if (enabled !== undefined && enabled !== false) return false
   }
   if (ark !== undefined) {
     if (!ark || typeof ark.address !== 'string' || !ARK_RE.test(ark.address) || Object.keys(ark).length !== 1)
@@ -159,7 +169,14 @@ async function verifyAssertion(cred, assertion, challenge, origins, rpId) {
   } catch {
     return null
   }
-  const ceremony = await checkCeremony({ clientDataJSON, authenticatorData, type: 'webauthn.get', challenge, origins, rpId })
+  const ceremony = await checkCeremony({
+    clientDataJSON,
+    authenticatorData,
+    type: 'webauthn.get',
+    challenge,
+    origins,
+    rpId,
+  })
   if (!ceremony) return null
   // A counter that stops increasing means a cloned authenticator (0 means the authenticator keeps none).
   if (ceremony.signCount !== 0 && ceremony.signCount <= cred.signCount) return null
@@ -204,13 +221,41 @@ export const parseAlias = (alias) => {
 export const registrationTarget = ({ name, domain }) =>
   typeof name === 'string' && typeof domain === 'string' ? parseAlias(`${name}@${domain}`) : null
 
-const publicRecord = (rec) => ({ alias: rec.alias, routes: rec.routes, revision: rec.revision, updatedAt: rec.updatedAt })
+/** What the owner gets back after proving control. Never includes the credential. */
+const ownerRecord = (rec) => ({
+  alias: rec.alias,
+  routes: rec.routes,
+  revision: rec.revision,
+  updatedAt: rec.updatedAt,
+})
+
+/** What anyone can look up: active destinations only. */
+const publicRecord = (rec) => {
+  const { lightning, ...routes } = rec.routes
+  if (lightning && lightning.enabled !== false) {
+    const { fallback, ...active } = lightning
+    routes.lightning = active
+  }
+  return { ...ownerRecord(rec), routes }
+}
 
 /**
  * @param {{ store: { get(k: string): Promise<any>, put(k: string, v: any): Promise<void>, delete(k: string): Promise<void> },
- *   origins: string[], rpId: string, foundersCode?: string, reserved?: string[], now?: () => number }} options
+ *   origins: string[], rpId: string, foundersCode?: string, now?: () => number,
+ *   isReserved?: (name: string, domain: string) => Promise<boolean> | boolean,
+ *   lightning?: ReturnType<typeof import('./lightning.mjs').createLightningResolver>,
+ *   limit?: (kind: 'pay' | 'probe' | 'read' | 'write', ip: string) => Promise<boolean> }} options
  */
-export function createAliasService({ store, origins, rpId, foundersCode, reserved = [], now = Date.now }) {
+export function createAliasService({
+  store,
+  origins,
+  rpId,
+  foundersCode,
+  isReserved = () => false,
+  lightning,
+  limit = async () => true,
+  now = Date.now,
+}) {
   const takeNonce = async (nonce) => {
     if (typeof nonce !== 'string' || !/^[A-Za-z0-9_-]{22,64}$/.test(nonce)) return false
     const entry = await store.get('nonce:' + nonce)
@@ -219,7 +264,39 @@ export function createAliasService({ store, origins, rpId, foundersCode, reserve
     return entry.expiresAt > now()
   }
 
-  const isTaken = async (alias) => reserved.includes(alias) || !!(await store.get('alias:' + alias))
+  const isTaken = async ({ name, domain, alias }) =>
+    !!(await isReserved(name, domain)) || !!(await store.get('alias:' + alias))
+
+  /**
+   * Destinations being added must answer now. This shows the endpoint works, not who owns the
+   * account. Unchanged ones are not checked, so a route can be disabled while its provider is down.
+   */
+  const checkAddedLightning = async (next, prev) => {
+    if (!next) return null
+    if (next.lnurl !== undefined) return prev?.lnurl === next.lnurl ? null : 'provider_not_allowed'
+    const known = [prev?.address, prev?.fallback]
+    for (const address of [next.address, next.fallback]) {
+      if (!address || known.includes(address)) continue
+      if (!lightning) return 'lightning_disabled'
+      try {
+        await lightning.resolveAddress(address)
+      } catch (e) {
+        return e?.code ?? 'lightning_unavailable'
+      }
+    }
+    return null
+  }
+
+  /** One entry per revision, written before the change it describes. */
+  const audit = (action, alias, revision, before, after) =>
+    store.put(`audit:${alias}:${String(revision).padStart(8, '0')}`, {
+      action,
+      alias,
+      revision,
+      at: now(),
+      before,
+      after,
+    })
 
   async function challenge() {
     const nonce = b64url.encode(crypto.getRandomValues(new Uint8Array(24)))
@@ -231,7 +308,7 @@ export function createAliasService({ store, origins, rpId, foundersCode, reserve
   async function available(url) {
     const target = parseAlias(url.searchParams.get('alias'))
     if (!target) return err(400, 'invalid_alias')
-    return aliasJson(200, { alias: target.alias, available: !(await isTaken(target.alias)) })
+    return aliasJson(200, { alias: target.alias, available: !(await isTaken(target)) })
   }
 
   async function lookup(alias) {
@@ -239,6 +316,31 @@ export function createAliasService({ store, origins, rpId, foundersCode, reserve
     if (!target) return err(400, 'invalid_alias')
     const rec = await store.get('alias:' + target.alias)
     return rec ? aliasJson(200, publicRecord(rec)) : err(404, 'not_found')
+  }
+
+  async function probe(url) {
+    const address = url.searchParams.get('address')
+    if (!isDestination(address)) return err(400, 'invalid_routes')
+    if (!lightning) return err(503, 'lightning_disabled')
+    try {
+      const { minSendable, maxSendable } = await lightning.resolveAddress(address)
+      return aliasJson(200, { address, minSendable, maxSendable })
+    } catch (e) {
+      return e?.code === 'provider_not_allowed' ? err(400, e.code) : err(503, e?.code ?? 'lightning_unavailable')
+    }
+  }
+
+  /** LUD-16 for the payer, without authentication. Null when the alias is not registered here. */
+  async function lnurlp(request, name, hostname, ip) {
+    if (request.method !== 'GET') return lnurlError('Method not allowed', 405)
+    if (!(await limit('pay', ip))) return lnurlError('Too many requests', 429)
+    const rec = DOMAINS.includes(hostname) && (await store.get(`alias:${name}@${hostname}`))
+    if (!rec) return null
+    try {
+      return lnurlReply(await lightning.resolveRoute(rec.routes.lightning))
+    } catch {
+      return lnurlError()
+    }
   }
 
   async function register(body) {
@@ -284,18 +386,28 @@ export function createAliasService({ store, origins, rpId, foundersCode, reserve
       return err(400, 'invalid_credential')
     }
 
-    if (await isTaken(target.alias)) return err(409, 'taken')
+    if (await isTaken(target)) return err(409, 'taken')
+    const problem = await checkAddedLightning(routes.lightning)
+    if (problem) return err(422, problem)
+    // The provider check may have let another claim through: look again right before writing.
+    if (await store.get('alias:' + target.alias)) return err(409, 'taken')
     if (await store.get('cred:' + credential.id)) return err(409, 'credential_in_use')
     const rec = {
       alias: target.alias,
       routes,
       revision: 1,
       updatedAt: now(),
-      credential: { id: credential.id, publicKey: credential.publicKey, alg: credential.alg, signCount: ceremony.signCount },
+      credential: {
+        id: credential.id,
+        publicKey: credential.publicKey,
+        alg: credential.alg,
+        signCount: ceremony.signCount,
+      },
     }
+    await audit('register', target.alias, 1, null, routes)
     await store.put('alias:' + target.alias, rec)
     await store.put('cred:' + credential.id, { alias: target.alias })
-    return aliasJson(201, publicRecord(rec))
+    return aliasJson(201, ownerRecord(rec))
   }
 
   async function update(body) {
@@ -312,6 +424,10 @@ export function createAliasService({ store, origins, rpId, foundersCode, reserve
     const expected = await challengeFor('update', nonce, { alias: target.alias, routes, revision })
     const ceremony = await verifyAssertion(rec.credential, assertion, expected, origins, rpId)
     if (!ceremony) return err(403, 'forbidden')
+    const problem = await checkAddedLightning(routes.lightning, rec.routes.lightning)
+    if (problem) return err(422, problem)
+    // Another change may have landed during the checks above.
+    if ((await store.get('alias:' + target.alias))?.revision !== revision) return err(409, 'stale_revision')
     const next = {
       ...rec,
       routes,
@@ -319,8 +435,9 @@ export function createAliasService({ store, origins, rpId, foundersCode, reserve
       updatedAt: now(),
       credential: { ...rec.credential, signCount: ceremony.signCount },
     }
+    await audit('update', target.alias, next.revision, rec.routes, routes)
     await store.put('alias:' + target.alias, next)
-    return aliasJson(200, publicRecord(next))
+    return aliasJson(200, ownerRecord(next))
   }
 
   async function login(body) {
@@ -334,17 +451,22 @@ export function createAliasService({ store, origins, rpId, foundersCode, reserve
     const ceremony = await verifyAssertion(rec.credential, assertion, expected, origins, rpId)
     if (!ceremony) return err(403, 'forbidden')
     await store.put('alias:' + rec.alias, { ...rec, credential: { ...rec.credential, signCount: ceremony.signCount } })
-    return aliasJson(200, publicRecord(rec))
+    return aliasJson(200, ownerRecord(rec))
   }
 
-  /** Returns a Response for /api/aliases/v2/* paths, or null for anything else. */
+  /** Returns a Response for /api/aliases/v2/* and LUD-16 lookups of aliases held here, else null. */
   async function handle(request) {
     const url = new URL(request.url)
     const path = url.pathname
+    const ip = request.headers.get('cf-connecting-ip') || 'unknown'
+    const payee = lnurlpName(path)
+    if (payee) return lnurlp(request, payee, url.hostname, ip).catch(() => lnurlError())
     if (!path.startsWith('/api/aliases/v2/')) return null
     const route = path.slice('/api/aliases/v2/'.length)
     try {
       if (request.method === 'GET') {
+        if (!(await limit(route === 'lightning' ? 'probe' : 'read', ip))) return err(429, 'rate_limited')
+        if (route === 'lightning') return await probe(url)
         if (route === 'available') return await available(url)
         if (route.startsWith('alias/')) return await lookup(decodeURIComponent(route.slice(6)))
         return err(404, 'not_found')
@@ -352,6 +474,7 @@ export function createAliasService({ store, origins, rpId, foundersCode, reserve
       if (request.method !== 'POST') return err(405, 'method_not_allowed')
       const origin = request.headers.get('origin')
       if (origin && !origins.includes(origin)) return err(403, 'origin')
+      if (!(await limit('write', ip))) return err(429, 'rate_limited')
       if (route === 'challenge') return await challenge()
       if (!(request.headers.get('content-type') || '').startsWith('application/json')) return err(415, 'json_only')
       const text = await request.text()

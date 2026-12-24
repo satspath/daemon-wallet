@@ -1,4 +1,4 @@
-import { type ChangeEvent, useContext, useEffect, useMemo, useState } from 'react'
+import { type ChangeEvent, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Fingerprint } from 'lucide-react'
 import Button from '../../components/Button'
 import ButtonsOnBottom from '../../components/ButtonsOnBottom'
@@ -14,7 +14,13 @@ import { isExactTesterAuthOrigin } from '../../lib/aliasClaim'
 import { NavigationContext, Pages } from '../../providers/navigation'
 import { useTranslation } from '../../providers/language'
 import { ALIAS_DOMAINS, FOUNDERS_DOMAIN, isAliasName, publicRoutes, type AliasDomain } from '../../lib/externalAlias'
-import { AliasControlFailure, aliasServiceAvailable, checkAvailable, createAlias } from '../../lib/aliasControl'
+import {
+  AliasControlFailure,
+  aliasServiceAvailable,
+  checkAvailable,
+  checkNewDestinations,
+  createAlias,
+} from '../../lib/aliasControl'
 import RoutesForm, { parseDraft, type RoutesDraft } from './RoutesForm'
 import { controlErrorText } from './messages'
 import '../Wallet/home-en-registro.css'
@@ -35,8 +41,10 @@ export default function AliasCreate() {
   const [availability, setAvailability] = useState<Availability>('idle')
   const [draft, setDraft] = useState<RoutesDraft>({ onchain: '', lightning: '' })
   const [showRouteErrors, setShowRouteErrors] = useState(false)
+  const [checking, setChecking] = useState(false)
   const [claiming, setClaiming] = useState(false)
   const [error, setError] = useState('')
+  const checkSeq = useRef(0)
 
   const alias = `${name}@${domain}`
   const validName = isAliasName(name)
@@ -44,6 +52,13 @@ export default function AliasCreate() {
   const live = aliasServiceAvailable()
   const walletClaim = !live && isExactTesterAuthOrigin()
   const { setInitInfo } = useContext(FlowContext)
+
+  useEffect(
+    () => () => {
+      checkSeq.current += 1
+    },
+    [],
+  )
 
   // Debounced availability check; nothing is sent while the name is invalid.
   useEffect(() => {
@@ -67,6 +82,8 @@ export default function AliasCreate() {
     : validName && availability !== 'taken' && availability !== 'checking' && (!needsCode || !!foundersCode)
 
   const back = () => {
+    checkSeq.current += 1
+    setChecking(false)
     setError('')
     if (step === 'review') return setStep('routes')
     if (step === 'routes') {
@@ -76,9 +93,23 @@ export default function AliasCreate() {
     navigate(Pages.Init)
   }
 
-  const nextFromRoutes = () => {
+  const nextFromRoutes = async () => {
     setShowRouteErrors(true)
-    if (parsed.routes) setStep('review')
+    if (!parsed.routes) return
+    const seq = ++checkSeq.current
+    setError('')
+    setChecking(true)
+    try {
+      // Before the passkey exists, so a mistyped destination does not leave an orphan credential.
+      if (live) await checkNewDestinations(parsed.routes)
+      if (checkSeq.current !== seq) return
+      setStep('review')
+    } catch (e) {
+      if (checkSeq.current !== seq) return
+      setError(controlErrorText(e instanceof AliasControlFailure ? e.code : 'failed', t))
+    } finally {
+      if (checkSeq.current === seq) setChecking(false)
+    }
   }
 
   const claim = async () => {
@@ -122,7 +153,7 @@ export default function AliasCreate() {
               ? t('ownAlias.routesTitle')
               : t('ownAlias.reviewTitle')
         }
-        back={back}
+        back={!checking && !claiming ? back : undefined}
       />
       <Content noRefresh>
         <Padded>
@@ -173,7 +204,11 @@ export default function AliasCreate() {
             {step === 'routes' ? (
               <>
                 <TextSecondary wrap>{t('ownAlias.routesHint')}</TextSecondary>
-                <RoutesForm draft={draft} onChange={setDraft} showErrors={showRouteErrors} />
+                <RoutesForm
+                  draft={draft}
+                  onChange={(next) => !checking && setDraft(next)}
+                  showErrors={showRouteErrors}
+                />
               </>
             ) : null}
 
@@ -236,7 +271,12 @@ export default function AliasCreate() {
             testId='alias-next'
           />
         ) : step === 'routes' ? (
-          <Button label={t('ownAlias.continue')} onClick={nextFromRoutes} testId='alias-next' />
+          <Button
+            label={checking ? t('ownAlias.checkingDest') : t('ownAlias.continue')}
+            disabled={checking}
+            onClick={nextFromRoutes}
+            testId='alias-next'
+          />
         ) : (
           <Button
             label={claiming ? t('ownAlias.waitingPasskey') : t('ownAlias.claim')}

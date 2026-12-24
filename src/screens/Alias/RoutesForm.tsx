@@ -1,10 +1,13 @@
 import { useMemo } from 'react'
 import { Bitcoin, Zap, Orbit } from 'lucide-react'
+import Button from '../../components/Button'
 import Input from '../../components/Input'
+import Toggle from '../../components/Toggle'
 import { TextSecondary } from '../../components/Text'
 import { useTranslation } from '../../providers/language'
 import {
   DESCRIPTOR_ADDRESS_COUNT,
+  LIGHTNING_PROVIDERS,
   parseLightning,
   parseOnchain,
   type ExternalRoutes,
@@ -17,6 +20,8 @@ import { routeErrorText } from './messages'
 export interface RoutesDraft {
   onchain: string
   lightning: string
+  fallback?: string
+  lightningOff?: boolean
 }
 
 export const draftFromRoutes = (routes: ExternalRoutes): RoutesDraft => ({
@@ -32,11 +37,14 @@ export const draftFromRoutes = (routes: ExternalRoutes): RoutesDraft => ({
       : routes.lightning?.kind === 'lnurl'
         ? routes.lightning.lnurl
         : '',
+  fallback: routes.lightning?.kind === 'address' ? routes.lightning.fallback : undefined,
+  lightningOff: routes.lightning?.kind === 'address' && routes.lightning.enabled === false,
 })
 
 export interface ParsedDraft {
   onchain?: Parsed<OnchainRoute>
   lightning?: Parsed<LightningRoute>
+  fallbackError?: 'invalid_fallback'
   /** Set when every filled field is valid and at least one is filled. */
   routes?: ExternalRoutes
 }
@@ -44,6 +52,14 @@ export interface ParsedDraft {
 export const parseDraft = (draft: RoutesDraft): ParsedDraft => {
   const onchain = draft.onchain.trim() ? parseOnchain(draft.onchain) : undefined
   const lightning = draft.lightning.trim() ? parseLightning(draft.lightning) : undefined
+  const primary = lightning?.ok && lightning.value.kind === 'address' ? lightning.value : undefined
+  if (primary && draft.lightningOff) primary.enabled = false
+  if (draft.fallback?.trim()) {
+    const fallback = parseLightning(draft.fallback)
+    if (!primary || !fallback.ok || fallback.value.kind !== 'address' || fallback.value.address === primary.address)
+      return { onchain, lightning, fallbackError: 'invalid_fallback' }
+    primary.fallback = fallback.value.address
+  }
   const invalid = (onchain && !onchain.ok) || (lightning && !lightning.ok)
   if (invalid || (!onchain && !lightning)) return { onchain, lightning }
   const routes: ExternalRoutes = {}
@@ -85,10 +101,13 @@ export default function RoutesForm({
   draft,
   onChange,
   showErrors,
+  manage,
 }: {
   draft: RoutesDraft
   onChange: (draft: RoutesDraft) => void
   showErrors: boolean
+  /** Editing a published alias: adds the backup destination and the on/off switch. */
+  manage?: boolean
 }) {
   const { t } = useTranslation()
   const parsed = useMemo(() => parseDraft(draft), [draft])
@@ -124,6 +143,36 @@ export default function RoutesForm({
           error={err(parsed.lightning)}
           testId='alias-lightning'
         />
+        <TextSecondary wrap>{t('ownAlias.approved', { providers: LIGHTNING_PROVIDERS.join(', ') })}</TextSecondary>
+        {manage ? (
+          <>
+            <Input
+              label={t('ownAlias.fallbackLabel')}
+              value={draft.fallback ?? ''}
+              onChange={(v: string) => onChange({ ...draft, fallback: v })}
+              error={parsed.fallbackError && showErrors ? routeErrorText(parsed.fallbackError, t) : undefined}
+              testId='alias-lightning-fallback'
+            />
+            <TextSecondary wrap>{t('ownAlias.fallbackHint')}</TextSecondary>
+            {draft.lightning.trim() && draft.fallback?.trim() ? (
+              <Button
+                secondary
+                label={t('ownAlias.swap')}
+                onClick={() => onChange({ ...draft, lightning: draft.fallback ?? '', fallback: draft.lightning })}
+                testId='alias-lightning-swap'
+              />
+            ) : null}
+            {parsed.lightning?.ok && parsed.lightning.value.kind === 'address' ? (
+              <Toggle
+                checked={!draft.lightningOff}
+                onClick={() => onChange({ ...draft, lightningOff: !draft.lightningOff })}
+                text={t('ownAlias.receive')}
+                subtext={t('ownAlias.receiveHint')}
+                testId='alias-lightning-enabled'
+              />
+            ) : null}
+          </>
+        ) : null}
       </RouteCard>
       <RouteCard icon={<Orbit size={18} />} title={t('ownAlias.arkTitle')} badge={t('ownAlias.comingSoon')} disabled>
         <TextSecondary wrap>{t('ownAlias.arkHint')}</TextSecondary>

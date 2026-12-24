@@ -184,6 +184,24 @@ const dnsNameMatchesAlias = (dnsName: unknown, canonicalAlias: string): dnsName 
   return normalizedDns === `${user}.user._bitcoin-payment.${domain}`
 }
 
+const HOSTED_ALIAS_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?@(?:daemon\.)?satspath\.com$/
+// Names managed outside the two hosted directories keep their original single record.
+const LEGACY_HOSTED_ALIASES = new Set([
+  'chello@daemon.satspath.com',
+  'chello@satspath.com',
+  'signet-onchain@satspath.com',
+  'mutinynet-ark@satspath.com',
+])
+const isManagedHostedAlias = (canonicalAlias: string): boolean =>
+  HOSTED_ALIAS_RE.test(canonicalAlias) && !LEGACY_HOSTED_ALIASES.has(canonicalAlias)
+
+/**
+ * DNS name of the Ark record when it is published apart from the BIP-353 name, which
+ * Phoenix rejects unless it carries a BOLT12 offer. Hosted aliases only.
+ */
+export const arkRecordAlias = (canonicalAlias: string): string | undefined =>
+  isManagedHostedAlias(canonicalAlias) ? canonicalAlias.replace('@', '@ark.') : undefined
+
 /** Parses a strictly positive whole-satoshi integer string without floating-point rounding. */
 export const parseWholeSats = (raw: string): number | null => {
   if (typeof raw !== 'string') return null
@@ -633,7 +651,9 @@ export const validateSatspathBinding = (
       context.invoice ||
       context.pendingLnSend ||
       binding.proofSource !== 'dnssec' ||
-      !dnsNameMatchesAlias(binding.proofSubject, binding.alias)
+      ![binding.alias, arkRecordAlias(binding.alias)].some(
+        (name) => name !== undefined && dnsNameMatchesAlias(binding.proofSubject, name),
+      )
     )
       return 'method_mismatch'
     if (
@@ -702,7 +722,7 @@ export const loadSatspathAdapter = async (): Promise<SatspathAdapterLike> => {
           prepare: async (request: PrepareRequest) => {
             if (
               request.network !== 'mainnet' ||
-              !/^[a-z0-9-]{1,63}@(btc\.)?(daemon\.)?satspath\.com$/.test(request.alias) ||
+              !/^[a-z0-9-]{1,63}@((ark|btc)\.)?(daemon\.)?satspath\.com$/.test(request.alias) ||
               !(
                 (request.rail === 'ark' &&
                   request.aspOrigin === 'https://arkade.computer' &&
@@ -746,17 +766,7 @@ export const resolveSatspath = async (
   // The pilot keeps each DNSSEC payment record single-purpose. Ask for the
   // Bitcoin record by its exact name and validate that name before showing the logical alias.
   // Preserve pre-existing names managed outside the two hosted directories.
-  const pilotBitcoin =
-    rail === 'onchain' &&
-    !pin.value &&
-    network === 'mainnet' &&
-    /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?@(?:daemon\.)?satspath\.com$/.test(canonicalAlias) &&
-    ![
-      'chello@daemon.satspath.com',
-      'chello@satspath.com',
-      'signet-onchain@satspath.com',
-      'mutinynet-ark@satspath.com',
-    ].includes(canonicalAlias)
+  const pilotBitcoin = rail === 'onchain' && !pin.value && network === 'mainnet' && isManagedHostedAlias(canonicalAlias)
   const recordAlias = pilotBitcoin ? canonicalAlias.replace('@', '@btc.') : canonicalAlias
   let request: PrepareRequest
   if (rail === 'ark') {
@@ -801,7 +811,7 @@ export const resolveSatspath = async (
       return { ok: false, code: 'resolution_failed' }
     }
   }
-  try {
+  const attempt = async (request: PrepareRequest, recordAlias: string): Promise<SatspathResolveResult> => {
     const handoff = await adapter.prepare(request)
     const result = verifySatspathHandoff(
       handoff,
@@ -817,10 +827,21 @@ export const resolveSatspath = async (
       },
       input.nowSec ?? Math.floor(Date.now() / 1000),
     )
-    if (!pilotBitcoin || !result.ok) return result
+    if (recordAlias === canonicalAlias || !result.ok) return result
     return {
       ok: true,
       verification: Object.freeze({ ...result.verification, alias: canonicalAlias, displayAlias: canonicalAlias }),
+    }
+  }
+  try {
+    try {
+      return await attempt(request, recordAlias)
+    } catch (error) {
+      // The SDK reports a missing record as an error. Only then try the separate Ark name,
+      // under the same DNSSEC, operator and address checks.
+      const separate = rail === 'ark' && network === 'mainnet' ? arkRecordAlias(canonicalAlias) : undefined
+      if (!separate || (input.isCurrent && !input.isCurrent())) throw error
+      return await attempt({ ...request, alias: separate }, separate)
     }
   } catch {
     // Resolver failures can contain profiles and invoices. Never surface the raw exception.

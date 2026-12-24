@@ -1,10 +1,48 @@
 import { aliasJson, createAliasService, parseAlias, registrationTarget } from './v2.mjs'
+import { createLightningResolver, LightningError, lnurlError, lnurlpName, lnurlReply } from './lightning.mjs'
 
 const RP_ID = 'daemon.satspath.com'
 const ORIGIN = 'https://' + RP_ID
 const PREFIX = '/api/aliases/v2/'
+const HOSTS = [RP_ID, 'satspath.com']
+// Only this module can address the registry with these. Public requests keep the ORIGIN URL and
+// get a new set of headers, so neither can be supplied from outside.
+const ROUTE_URL = 'https://registry.internal/lightning/'
+const CHECKS = 'x-lightning-checks'
 const EXPIRY_BATCH = 64 // Two keys per challenge, up to 128 deletes per call.
 const error = (status, code) => aliasJson(status, { error: code })
+
+/** Kill switch for Lightning delegation. It also needs the Worker's public-address check. */
+const lightningResolver = (env, { checkHost, fetchImpl }) =>
+  env.LIGHTNING_DELEGATION === 'on' && checkHost
+    ? createLightningResolver({ checkHost, fetchImpl, enabled: () => true })
+    : undefined
+
+/**
+ * Providers are contacted here, never inside the registry transaction. The registry decides which
+ * of these results matter: a destination the owner already had may be offline.
+ */
+async function checkDestinations(body, resolver) {
+  let lightning
+  try {
+    lightning = JSON.parse(new TextDecoder().decode(body))?.routes?.lightning
+  } catch {
+    return {} // The service answers bad_json.
+  }
+  const addresses = [lightning?.address, lightning?.fallback].filter((a) => typeof a === 'string' && a.length <= 320)
+  const results = await Promise.all(
+    addresses.map(async (address) => {
+      if (!resolver) return [address, 'lightning_disabled']
+      try {
+        await resolver.resolveAddress(address)
+        return [address, 'ok']
+      } catch (e) {
+        return [address, e.code]
+      }
+    }),
+  )
+  return Object.fromEntries(results)
+}
 
 // Bound chunked uploads at the edge, before forwarding anything to the shared object.
 async function readBody(request) {
@@ -25,7 +63,7 @@ async function readBody(request) {
   return bytes.subarray(0, offset)
 }
 
-export async function handleAliasV2(request, env, { slot, isProtectedName }) {
+export async function handleAliasV2(request, env, { slot, isProtectedName, checkHost, fetchImpl }) {
   const url = new URL(request.url)
   if (url.origin !== ORIGIN || !url.pathname.startsWith(PREFIX)) return error(404, 'not_found')
   const { method } = request
@@ -38,6 +76,13 @@ export async function handleAliasV2(request, env, { slot, isProtectedName }) {
     if (!(await env.ALIAS_V2_LIMIT.limit({ key })).success) return error(429, 'rate_limited')
 
     const route = url.pathname.slice(PREFIX.length)
+    const resolver = lightningResolver(env, { checkHost, fetchImpl })
+    if (method === 'GET' && route === 'lightning') {
+      // Answered without storage: the service only validates the address and asks the provider.
+      return await createAliasService({ store: null, origins: [ORIGIN], rpId: RP_ID, lightning: resolver }).handle(
+        request,
+      )
+    }
     let target, body
     if (method === 'GET' && route === 'available') target = parseAlias(url.searchParams.get('alias'))
     if (method === 'POST' && route !== 'challenge') {
@@ -61,10 +106,50 @@ export async function handleAliasV2(request, env, { slot, isProtectedName }) {
 
     const registry = env.ALIAS_V2.get(env.ALIAS_V2.idFromName('registry'))
     const headers = method === 'POST' ? { origin: ORIGIN, 'content-type': 'application/json' } : {}
+    if (route === 'register' || route === 'update')
+      headers[CHECKS] = encodeURIComponent(JSON.stringify(await checkDestinations(body, resolver)))
     return await registry.fetch(request.url, { method, headers, body })
   } catch {
     return error(503, 'unavailable')
   }
+}
+
+/**
+ * LUD-16 for aliases held in the registry. Call it before the Worker's own lnurlp route, on both
+ * hosts. Null means: continue with the existing routes. The v1 directory always wins.
+ */
+export async function payAliasV2(request, env, { slot, isProtectedName, checkHost, fetchImpl }) {
+  const { hostname, pathname } = new URL(request.url)
+  const name = lnurlpName(pathname)
+  const resolver = lightningResolver(env, { checkHost, fetchImpl })
+  if (!name || !HOSTS.includes(hostname) || !resolver) return null
+  let route
+  try {
+    if (isProtectedName(name) || (await slot(env, name, hostname).get())) return null
+    const registry = env.ALIAS_V2.get(env.ALIAS_V2.idFromName('registry'))
+    const response = await registry.fetch(ROUTE_URL + name + '@' + hostname)
+    if (response.status !== 200) return null
+    route = await response.json()
+  } catch {
+    return null // The existing routes answer when either registry cannot be read.
+  }
+  if (request.method !== 'GET') return lnurlError('Method not allowed', 405)
+  try {
+    const key = 'pay:' + (request.headers.get('cf-connecting-ip') || 'unknown')
+    if (!(await env.ALIAS_V2_LIMIT.limit({ key })).success) return lnurlError('Too many requests', 429)
+    return lnurlReply(await resolver.resolveRoute(route))
+  } catch {
+    return lnurlError()
+  }
+}
+
+/** For the v1 registration: it must refuse names held here. Throws if the registry cannot answer. */
+export async function takenInV2(env, name, domain) {
+  const registry = env.ALIAS_V2.get(env.ALIAS_V2.idFromName('registry'))
+  const response = await registry.fetch(ROUTE_URL + name + '@' + domain)
+  await response.body?.cancel?.().catch(() => {})
+  if (response.status !== 200 && response.status !== 404) throw new Error('alias_v2')
+  return response.status === 200
 }
 
 // One registry keeps alias ownership, the reverse credential index and challenges
@@ -76,6 +161,11 @@ export class AliasV2 {
   }
 
   async fetch(request) {
+    if (request.url.startsWith(ROUTE_URL)) {
+      const rec = await this.storage.get('alias:' + request.url.slice(ROUTE_URL.length))
+      return rec ? Response.json(rec.routes.lightning ?? null) : new Response(null, { status: 404 })
+    }
+    const checks = JSON.parse(decodeURIComponent(request.headers.get(CHECKS) ?? '{}'))
     // Transaction callbacks may retry. Read the stream once outside the transaction.
     const body = request.body ? await request.arrayBuffer() : undefined
     return this.storage.transaction(async (tx) => {
@@ -95,6 +185,12 @@ export class AliasV2 {
         rpId: RP_ID,
         origins: [ORIGIN],
         foundersCode: this.env.FOUNDERS_CODE,
+        lightning: {
+          async resolveAddress(address) {
+            const result = Object.hasOwn(checks, address) ? checks[address] : 'lightning_unavailable'
+            if (result !== 'ok') throw new LightningError(result)
+          },
+        },
       })
       const response = await service.handle(
         new Request(request.url, { method: request.method, headers: request.headers, body }),

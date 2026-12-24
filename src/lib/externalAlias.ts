@@ -26,7 +26,13 @@ export type OnchainRoute =
   /** Only `addresses` is published. The descriptor stays on this device: an xpub reveals the whole wallet history. */
   | { kind: 'descriptor'; descriptor: string; script: DescriptorScript; addresses: string[] }
 
-export type LightningRoute = { kind: 'address'; address: string } | { kind: 'lnurl'; lnurl: string; url: string }
+/** Shown as a hint only: the service decides. Matches PROVIDERS in server/aliases/lightning.mjs. */
+export const LIGHTNING_PROVIDERS = ['blink.sv'] as const
+
+export type LightningRoute =
+  /** `fallback` is only used when the primary does not answer. `enabled` is only ever stored as false. */
+  | { kind: 'address'; address: string; fallback?: string; enabled?: false }
+  | { kind: 'lnurl'; lnurl: string; url: string }
 
 export type ArkRoute = { address: string }
 
@@ -39,7 +45,7 @@ export interface ExternalRoutes {
 /** What leaves the device: destinations only, never descriptors or keys. */
 export interface PublicRoutes {
   onchain?: { addresses: string[] }
-  lightning?: { address?: string; lnurl?: string }
+  lightning?: { address?: string; lnurl?: string; fallback?: string; enabled?: false }
   ark?: { address: string }
 }
 
@@ -50,6 +56,7 @@ export type RouteError =
   | 'invalid_descriptor'
   | 'unsupported_network'
   | 'invalid_lightning'
+  | 'invalid_fallback'
   | 'invalid_ark'
   | 'no_routes'
 
@@ -214,6 +221,10 @@ export const parseLightning = (raw: string): Parsed<LightningRoute> => {
   if (!url) return fail('invalid_lightning')
   try {
     const parsed = new URL(url)
+    // A link to a Lightning Address endpoint is that address: keep the form that can be delegated.
+    const user = /^\/\.well-known\/lnurlp\/([a-zA-Z0-9._+-]+)$/.exec(parsed.pathname)?.[1]
+    const address = user && !parsed.port && !parsed.search ? externalAddress(`${user}@${parsed.hostname}`) : undefined
+    if (address && parsed.protocol === 'https:') return { ok: true, value: { kind: 'address', address } }
     if (parsed.protocol !== 'https:' || parsed.username || parsed.password || !publicLightningHost(parsed.hostname))
       return fail('invalid_lightning')
   } catch {
@@ -256,7 +267,13 @@ export const publicRoutes = (routes: ExternalRoutes): PublicRoutes => {
     }
   if (routes.lightning)
     out.lightning =
-      routes.lightning.kind === 'address' ? { address: routes.lightning.address } : { lnurl: routes.lightning.lnurl }
+      routes.lightning.kind === 'address'
+        ? {
+            address: routes.lightning.address,
+            ...(routes.lightning.fallback ? { fallback: routes.lightning.fallback } : {}),
+            ...(routes.lightning.enabled === false ? { enabled: false as const } : {}),
+          }
+        : { lnurl: routes.lightning.lnurl }
   if (routes.ark) out.ark = { address: routes.ark.address }
   return out
 }
@@ -276,9 +293,8 @@ export const canonicalJson = (value: unknown): string => {
 // ---------------------------------------------------------------------------
 // Receive QR
 
-/** LUD-16 endpoint the alias domain serves, so payers reach whatever Lightning route is currently published. */
-export const aliasLnurl = (name: string, domain: string): string =>
-  encodeLnurl(`https://${domain}/.well-known/lnurlp/${name}`)
+export const isLightningActive = (routes: ExternalRoutes): boolean =>
+  !!routes.lightning && !(routes.lightning.kind === 'address' && routes.lightning.enabled === false)
 
 /**
  * The payment request shown under an alias. One rail: that rail alone. Both: a BIP-21 unified URI that
