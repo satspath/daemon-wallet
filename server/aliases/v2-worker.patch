@@ -63,3 +63,46 @@
 +[[migrations]]
 +tag = "alias-bip353"
 +new_sqlite_classes = ["AliasBip353"]
+--- a/identity.test.mjs
++++ b/identity.test.mjs
+@@ -313,6 +313,9 @@
+  assert.equal(JSON.parse(event.content).profile.methods.find(m=>m.type==='Lightning').lightning_address,lightningAddress)
+- const lookup=async()=> (await worker.fetch(new Request(origin+'/.well-known/lnurlp/external'),env)).json()
+- assert.deepEqual(await lookup(),pay)
++ const lookup=async(query='')=> (await worker.fetch(new Request(origin+'/.well-known/lnurlp/external'+query),env)).json()
++ const transferAmounts = [{ method: 'Ark', available: true }]
++ assert.deepEqual(await lookup('?method=ark'), {address:row.arkAddress})
++ assert.equal((await lookup('?method=ark&method=ln')).status,'ERROR')
++ assert.deepEqual(await lookup(),{...pay, transferAmounts})
+  pay.commentAllowed=100
+- assert.deepEqual(await lookup(),pay)
++ assert.deepEqual(await lookup(),{...pay, transferAmounts})
+  pay.payerData={email:{mandatory:true}}
+@@ -425,3 +428,3 @@
+   const active = storage.get('routes')
+-  const lookup = () => worker.fetch(new Request('https://' + domain + '/.well-known/lnurlp/' + name), env).then((r) => r.json())
++  const lookup = (query = '') => worker.fetch(new Request('https://' + domain + '/.well-known/lnurlp/' + name + query), env).then((r) => r.json())
+
+@@ -436,2 +439,4 @@
+   const filtered = await lookup()
++  assert.equal(filtered.transferAmounts, undefined)
++  assert.equal((await lookup('?method=ark')).status, 'ERROR')
+   assert.equal(filtered.tag, 'payRequest')
+--- a/routes.mjs
++++ b/routes.mjs
+@@ -302,5 +302,6 @@
+     json({ status: "ERROR", reason: "Lightning address unavailable" });
++  const arkRequest = new URL(request.url).search === "?method=ark";
+   if (
+     request.method !== "GET" ||
+-    request.url.includes("?") ||
++    (request.url.includes("?") && !arkRequest) ||
+     !label.test(name)
+@@ -325,3 +326,7 @@
+     if (!rails.lightning) return unavailable();
++    // Arkade Money asks the alias itself for its directory-bound public Ark
++    // address. Never send this request to a delegated Lightning callback.
++    if (arkRequest) return rails.ark ? json({ address: row.arkAddress }) : unavailable();
+     const pay = await checkProviderBinding(row);
++    if (rails.ark) pay.transferAmounts = [{ method: "Ark", available: true }];
+     if (Array.isArray(pay.paymentOptions)) {

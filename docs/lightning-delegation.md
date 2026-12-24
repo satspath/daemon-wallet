@@ -190,3 +190,14 @@ LIVE_LIGHTNING=una@blink.sv LIVE_LIGHTNING_ALT=otra@blink.sv pnpm exec playwrigh
   Arkade (ver arriba). Mientras tanto, el QR LNURL del alias evita esa consulta.
 - Falta probar con varias wallets externas y completar una transferencia real.
 - Quien controle la cuenta de Blink, o Blink mismo, controla los fondos recibidos allí.
+
+### Descubrimiento desde Arkade Money
+
+El Worker implementa la compatibilidad de LNURL en `server/aliases/v2-worker.patch`.
+Con Lightning y Ark activos, el payRequest del alias anuncia
+`transferAmounts: [{ method: "Ark", available: true }]`, incluso con Lightning delegado.
+La segunda consulta GET a `/.well-known/lnurlp/<nombre>?method=ark` devuelve
+`{ "address": "ark1…" }` con la dirección pública reutilizable del alias tras verificar
+el digest del directorio. El callback de Lightning conserva los datos del proveedor.
+Para comprobar el despliegue, comparar esa dirección con la del TXT firmado del alias
+y verificar que al desactivar Ark desaparece el anuncio y la consulta devuelve ERROR.
