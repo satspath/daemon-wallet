@@ -70,6 +70,7 @@ const addressKey = (hash, index) => `address:${hash}:${String(index).padStart(10
  *   verifyDns: (alias: string) => Promise<{ ok: boolean, uri?: string, ttl?: number, code?: string }>,
  *   sealer: ReturnType<typeof createSealer>,
  *   mode?: () => 'on' | 'withdraw' | 'off',
+ *   boardingMatches?: (owner: string, address: string) => Promise<boolean>,
  *   ownerOf?: (alias: string) => Promise<string | null>,
  *   schedule?: (at: number) => Promise<void> | void,
  *   confirmations?: number, pollMs?: number, now?: () => number }} options
@@ -83,6 +84,7 @@ export function createBip353Service({
   sealer,
   mode = () => 'on',
   ownerOf,
+  boardingMatches,
   schedule = () => {},
   confirmations = 1,
   pollMs = MINUTE,
@@ -138,6 +140,7 @@ export function createBip353Service({
       alias,
       network: NETWORK_NAME,
       enabled: !!target,
+      fixed: target?.fixed === true,
       verification_status: target ? 'verified' : 'none',
       current_address: target?.address ?? null,
       // Approved by the alias owner. Nothing here proves who runs the node behind it.
@@ -179,6 +182,7 @@ export function createBip353Service({
   }
 
   async function retire(target, at) {
+    if (target.fixed) return
     const key = addressKey(target.hash, target.index)
     const entry = await store.get(key)
     if (entry) await store.put(key, { ...entry, retiredAt: at })
@@ -321,10 +325,14 @@ export function createBip353Service({
         await setOffer(state, null, 'offer_owner_changed')
     }
     if (mode() === 'withdraw') return reconcile(state, null)
+    if (state.target?.fixed && boardingMatches) {
+      const valid = await boardingMatches(state.target.owner, state.target.address).catch(() => undefined)
+      if (valid === false) await removeTarget(state, 'boarding_changed')
+    }
     // Payments first: a used address must not be published again after a pause.
     try {
       const { target } = state
-      if (target) {
+      if (target && !target.fixed) {
         const key = addressKey(target.hash, target.index)
         if (await checkPayments(state, key, await store.get(key))) {
           const parsed = parseDescriptor(await sealer.open(alias, target.sealed))
@@ -341,6 +349,25 @@ export function createBip353Service({
 
   return {
     status: async () => describe(await load()),
+
+    // The Ark and boarding contracts both signed this fixed destination.
+    boarding: (owner, address) =>
+      serial(async () => {
+        if (mode() !== 'on') fail('bip353_disabled')
+        if (!boardingMatches || !(await boardingMatches(owner, address))) fail('forbidden')
+        if (foreignRecord(await publisher.getRecord(name).catch(() => fail('dns_unavailable')))) fail('dns_busy')
+        const state = await loadCurrent()
+        if (state.target) fail('already_enabled')
+        dnsPaymentUri({ onchain: address, bolt12: state.offer?.value }, now())
+        await store.delete('proof')
+        state.target = { owner, address, fixed: true, provenAt: now() }
+        pointDns(state)
+        await audit(state, 'boarding_authorized', { address })
+        await save(state)
+        await reconcile(state)
+        await plan(state)
+        return describe(state)
+      }),
 
     /** First step: checks the descriptor and returns the message its wallet has to sign. */
     register: (owner, descriptor) =>
@@ -484,6 +511,7 @@ const STATUS = {
   rate_limited: 429,
 }
 const ACTIONS = {
+  boarding: ({ alias, address, descriptor }) => ({ alias, address, descriptor }),
   register: ({ alias, descriptor }) => ({ alias, descriptor }),
   activate: ({ alias, challenge, address }) => ({ alias, challenge, address }),
   disable: ({ alias }) => ({ alias }),
@@ -493,7 +521,7 @@ const ACTIONS = {
 
 /**
  * GET  status?alias=   what the public DNS already shows, and its state
- * POST register | activate | disable | offer | history
+ * POST boarding | register | activate | disable | offer | history
  *
  * `authorize(action, payload, body)` returns the alias's current owner after checking a one-time
  * signature over exactly that action and payload. `run(alias, operation, args)` runs it.
@@ -505,6 +533,7 @@ export async function handleBip353({ method, route, query, body }, { authorize, 
     if (!Object.hasOwn(ACTIONS, route)) return [404, { error: 'not_found' }]
     const owner = await authorize('bip353-' + route, ACTIONS[route](body), body)
     const args = {
+      boarding: [owner, body.address],
       register: [owner, body.descriptor],
       activate: [owner, { challenge: body.challenge, address: body.address, signature: body.signature }],
       disable: [],

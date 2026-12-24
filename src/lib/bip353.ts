@@ -2,7 +2,12 @@ import type { ServiceWorkerWallet } from '@arkade-os/sdk'
 // Shared with the alias service, so the wallet checks its answers with the same rules.
 import { dnsPaymentUri, LONGEST_ADDRESS, PaymentUriError } from '../../server/aliases/bip321.mjs'
 import { proofMessage } from '../../server/aliases/bip353-message.mjs'
-import { DescriptorError, descriptorHash, parseDescriptor } from '../../server/aliases/descriptor.mjs'
+import {
+  boardingDescriptor,
+  DescriptorError,
+  descriptorHash,
+  parseDescriptor,
+} from '../../server/aliases/descriptor.mjs'
 import { OFFER_MIN_LIFE_MS, OfferError, readOffer } from '../../server/aliases/offer.mjs'
 import {
   AliasControlFailure,
@@ -12,6 +17,7 @@ import {
   signWithAliasPasskey,
   type AliasSession,
 } from './aliasControl'
+import { isPilotBitcoinAddress } from './aliasClaim'
 import { prove } from './aliasTransfer'
 
 /** Payments to an alias by BIP-353: one URI with an address that rotates, a BOLT12 offer, or both. */
@@ -19,6 +25,7 @@ import { prove } from './aliasTransfer'
 export interface Bip353Status {
   alias: string
   enabled: boolean
+  fixed?: boolean
   verification_status: 'none' | 'verified'
   current_address: string | null
   bolt12: string | null
@@ -156,4 +163,44 @@ export async function setBip353Offer(alias: string, offer: string | null, sign: 
   const status = await signed<Bip353Status>(sign, 'offer', { alias, offer } as { alias: string })
   if (status.bolt12 !== offer) throw new Bip353Failure('address_mismatch')
   return status
+}
+
+export async function prepareBoarding(
+  wallet: ServiceWorkerWallet,
+  alias: string,
+  ark: string,
+  exitDelay: bigint,
+  boardingDelay: bigint,
+  valid: () => boolean,
+) {
+  const address = await wallet.getBoardingAddress()
+  const check = async () => {
+    if (
+      !valid() ||
+      !isPilotBitcoinAddress(address) ||
+      (await wallet.getAddress()) !== ark ||
+      (await wallet.getBoardingAddress()) !== address ||
+      !valid()
+    )
+      throw new Bip353Failure('address_mismatch')
+  }
+  await check()
+  const descriptor = boardingDescriptor(address)
+  return {
+    address,
+    descriptor,
+    publish: async () => {
+      await check()
+      const payload = { alias, address, descriptor }
+      const nonce = await aliasNonce()
+      const message = await aliasChallenge('bip353-boarding', nonce, payload)
+      const proof = await prove(wallet, ark, exitDelay, message)
+      const boarding = await prove(wallet, address, boardingDelay, message)
+      await check()
+      const status = await call<Bip353Status>('boarding', { ...payload, nonce, proof, boarding })
+      if (!status.fixed || status.alias !== alias || status.current_address !== address)
+        throw new Bip353Failure('address_mismatch')
+      return status
+    },
+  }
 }

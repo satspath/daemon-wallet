@@ -367,6 +367,9 @@ export const translations = {
       identity: 'Copy {name}',
       record: 'DNS record',
       off: 'Turn off on-chain',
+      native: 'Use this Daemon Wallet',
+      fixed:
+        'This public Bitcoin address stays the same. Anyone can link payments to it. Open Daemon regularly to settle deposits.',
       offConfirm: 'Tap again to turn off',
       reuse: 'The address changes after each confirmed payment. Two people who pay before that may use the same one.',
       published: 'Published. DNSSEC verified.',
@@ -1905,6 +1908,9 @@ export const translations = {
       identity: 'Copiar {name}',
       record: 'Registro DNS',
       off: 'Desactivar on-chain',
+      native: 'Usar esta Daemon Wallet',
+      fixed:
+        'La dirección pública de Bitcoin es fija. Cualquiera puede relacionar los pagos. Abrí Daemon periódicamente para liquidar los depósitos.',
       offConfirm: 'Toca otra vez para desactivar',
       reuse: 'La dirección cambia después de cada pago confirmado. Dos personas que paguen antes pueden usar la misma.',
       published: 'Publicado. DNSSEC verificado.',
@@ -3453,6 +3459,9 @@ export const translations = {
       identity: 'Copiar {name}',
       record: 'Registro DNS',
       off: 'Desativar on-chain',
+      native: 'Usar esta Daemon Wallet',
+      fixed:
+        'O endereço público de Bitcoin é fixo. Qualquer pessoa pode relacionar os pagamentos. Abra o Daemon regularmente para liquidar os depósitos.',
       offConfirm: 'Toque de novo para desativar',
       reuse: 'O endereço muda após cada pagamento confirmado. Duas pessoas que paguem antes disso podem usar o mesmo.',
       published: 'Publicado. DNSSEC verificado.',
