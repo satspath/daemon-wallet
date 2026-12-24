@@ -609,3 +609,16 @@ test('a long URI is one TXT record made of several character-strings', async () 
   assert.equal(strings.join(''), value)
   assert.equal((await publisher.getRecord(NAME))[0].value, value)
 })
+
+test('Esplora rejects incomplete counts and confirmations before rotating addresses', async () => {
+  const reader = (data) => esploraChain({ urls: ['https://a'], fetchImpl: async () => Response.json(data) })
+  const unavailable = { message: 'chain_unavailable' }
+  for (const count of [null, -1]) {
+    const chain = reader({ chain_stats: { tx_count: count }, mempool_stats: { tx_count: 0 } })
+    await assert.rejects(chain.used('address'), unavailable)
+  }
+  for (const status of [{ confirmed: true }, { confirmed: 'false', block_height: 1 }, {}]) {
+    const tx = { status, vout: [{ scriptpubkey_address: 'address', value: 7 }] }
+    await assert.rejects(reader([tx]).payments('address'), unavailable)
+  }
+})
