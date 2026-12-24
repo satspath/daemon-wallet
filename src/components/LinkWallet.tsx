@@ -1,4 +1,4 @@
-import { externalAddress, type LightningDraft } from '../lib/externalLightning'
+import { lightningAddressInput, type LightningDraft } from '../lib/externalLightning'
 import LightningChoice from './LightningChoice'
 import { mainnetOffer } from '../lib/bolt12'
 import { useContext, useState } from 'react'
@@ -62,7 +62,7 @@ export default function LinkWallet({ wallet, ark, bitcoin, aliases, lnurl, open,
         const alias = text.trim().toLowerCase()
         if (!hostedAliasDomain(alias) || !isPilotLnurl(lnurl) || !isPilotBitcoinAddress(bitcoin)) throw Error()
         const bolt12 = external?.kind === 'bolt12' ? mainnetOffer(external.value, true) : undefined
-        const lightningAddress = external?.kind === 'address' ? externalAddress(external.value) : undefined
+        const lightningAddress = external?.kind === 'address' ? lightningAddressInput(external.value) : undefined
         if (external !== undefined && !bolt12 && !lightningAddress) throw Error()
         const routes = {
           bolt12,

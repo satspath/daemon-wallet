@@ -162,7 +162,7 @@ export const translations = {
       walletDefault: 'Use this wallet',
       externalHint:
         'Lightning payments to the alias go to this external address. Confirm you control it before publishing it on Nostr.',
-      externalInvalid: 'Enter a valid public Lightning address.',
+      externalInvalid: 'Enter a public Lightning address or its equivalent LNURL-pay.',
       optionalLightning: 'Lightning from another wallet (optional)',
       offerHint:
         'Use a reusable mainnet offer without an amount or expiry. Claiming publishes it on Nostr. Payments go to the wallet that issued it. Your Lightning address remains available.',
@@ -228,6 +228,8 @@ export const translations = {
         'Publishing makes {address} public and sends future Lightning payments for {alias} there. Check that you control this address.',
       railsReviewHeading: 'Review public change before signing',
       railsReviewNative: 'Publishing sends future Lightning payments for {alias} to this wallet.',
+      publishKeys:
+        'Publish these changes on the alias and Nostr. A dash removes a key. Signing keys and payment routes stay unchanged.',
       railsSaveAction: 'Publish alias changes',
       railsSaving: 'Publishing…',
       railsSigningStatus: 'Signing the change…',
@@ -1697,7 +1699,7 @@ export const translations = {
       walletDefault: 'Usar esta wallet',
       externalHint:
         'Los pagos Lightning al alias llegan a esta dirección externa. Verificá que sea tuya antes de publicarla en Nostr.',
-      externalInvalid: 'Ingresá una dirección Lightning pública válida.',
+      externalInvalid: 'Ingresá una dirección Lightning pública o su LNURL-pay equivalente.',
       optionalLightning: 'Lightning de otra wallet (opcional)',
       offerHint:
         'Usá una oferta reutilizable de mainnet sin monto ni vencimiento. Al reclamar se publica en Nostr. Cobra la wallet que la emitió. Tu dirección Lightning sigue disponible.',
@@ -1766,6 +1768,8 @@ export const translations = {
         'Al publicar, {address} quedará visible y recibirá los pagos Lightning de {alias}. Verificá que la dirección sea tuya.',
       railsReviewHeading: 'Revisá el cambio público antes de firmar',
       railsReviewNative: 'Al publicar, esta wallet recibirá los próximos pagos Lightning de {alias}.',
+      publishKeys:
+        'Publicar estos cambios en el alias y Nostr. Un guion elimina una clave. Estas claves no cambian la firma ni los destinos de pago.',
       railsSaveAction: 'Publicar cambios del alias',
       railsSaving: 'Publicando…',
       railsSigningStatus: 'Firmando el cambio…',
@@ -3251,7 +3255,7 @@ export const translations = {
       walletDefault: 'Usar esta carteira',
       externalHint:
         'Os pagamentos Lightning ao alias vão para este endereço externo. Confira se é seu antes de publicá-lo no Nostr.',
-      externalInvalid: 'Digite um endereço Lightning público válido.',
+      externalInvalid: 'Digite um endereço Lightning público ou seu LNURL-pay equivalente.',
       optionalLightning: 'Lightning de outra carteira (opcional)',
       offerHint:
         'Use uma oferta reutilizável de mainnet sem valor nem vencimento. Ao registrar, ela será publicada no Nostr. A carteira que a emitiu recebe os pagamentos. Seu endereço Lightning continua disponível.',
@@ -3320,6 +3324,8 @@ export const translations = {
         'Ao publicar, {address} ficará visível e receberá os pagamentos Lightning de {alias}. Confira se o endereço é seu.',
       railsReviewHeading: 'Revise a alteração pública antes de assinar',
       railsReviewNative: 'Ao publicar, esta carteira receberá os próximos pagamentos Lightning de {alias}.',
+      publishKeys:
+        'Publicar estas alterações no alias e no Nostr. Um traço remove uma chave. Estas chaves não alteram a assinatura nem os destinos de pagamento.',
       railsSaveAction: 'Publicar alterações do alias',
       railsSaving: 'Publicando…',
       railsSigningStatus: 'Assinando a alteração…',

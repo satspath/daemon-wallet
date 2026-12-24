@@ -1,3 +1,4 @@
+import { bech32 } from '@scure/base'
 // Syntax only. The worker checks public DNS and the LNURL-pay response.
 export function publicLightningHost(host: string): boolean {
   if (host.length > 253 || !host.includes('.') || host === 'satspath.com' || host === 'daemon.satspath.com')
@@ -34,4 +35,19 @@ export type LightningDraft = { kind: 'address' | 'bolt12'; value: string }
 export function lightningDraft(keys: { bolt12?: string; lightningAddress?: string }): LightningDraft | undefined {
   if (keys.lightningAddress) return { kind: 'address', value: keys.lightningAddress }
   if (keys.bolt12) return { kind: 'bolt12', value: keys.bolt12 }
+}
+
+// Hosted profiles bind a Lightning Address. Never discard opaque paths, query tokens or credentials.
+export function lightningAddressInput(raw: string): string | undefined {
+  const input = raw.trim().replace(/^lightning:/i, '')
+  if (!/^lnurl1/i.test(input) || input.includes('@')) return externalAddress(input)
+  try {
+    const { prefix, words } = bech32.decode(input as `${string}1${string}`, 2000)
+    if (prefix !== 'lnurl') return
+    const url = new TextDecoder('utf-8', { fatal: true }).decode(bech32.fromWords(words))
+    const match = /^https:\/\/([a-zA-Z0-9.-]+)\/\.well-known\/lnurlp\/([a-z0-9._+-]+)$/.exec(url)
+    if (match) return externalAddress(match[2] + '@' + match[1])
+  } catch {
+    return
+  }
 }

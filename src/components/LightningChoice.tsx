@@ -1,6 +1,6 @@
 import { useTranslation } from '../providers/language'
 import { mainnetOffer } from '../lib/bolt12'
-import { externalAddress, type LightningDraft } from '../lib/externalLightning'
+import { lightningAddressInput, type LightningDraft } from '../lib/externalLightning'
 
 export default function LightningChoice({
   value,
@@ -47,19 +47,21 @@ export default function LightningChoice({
           <>
             <input
               type='text'
-              inputMode='email'
+              inputMode='text'
               aria-label={t('settings.lightningAddress')}
               autoCapitalize='none'
               spellCheck={false}
               autoComplete='off'
-              maxLength={254}
+              maxLength={2010}
               className='w-full rounded-xl border border-border bg-background p-3 font-mono text-base'
               value={value.value}
               placeholder='usuario@blink.sv'
               onChange={(e) => onChange({ kind: 'address', value: e.target.value })}
             />
             <p className='text-xs text-muted-foreground'>{t('alias.externalHint')}</p>
-            {value.value && !externalAddress(value.value) ? <p role='alert'>{t('alias.externalInvalid')}</p> : null}
+            {value.value && !lightningAddressInput(value.value) ? (
+              <p role='alert'>{t('alias.externalInvalid')}</p>
+            ) : null}
           </>
         ) : value?.kind === 'bolt12' ? (
           <>
