@@ -52,6 +52,9 @@ const errorText = (code: string, t: T): string => {
       return t('bip353.errDns')
     case 'chain_unavailable':
       return t('bip353.errChain')
+    case 'timeout':
+    case 'unavailable':
+      return t('bip353.errTimeout')
     case 'scan_limit':
       return t('bip353.errScan')
     case 'invalid_offer':

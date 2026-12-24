@@ -17,6 +17,10 @@ import { OFFER_MIN_LIFE_MS, OfferError, readOffer } from './offer.mjs'
 
 export const GAP_LIMIT = 20 // Wallets such as Sparrow stop looking after this many unused addresses.
 const SCAN_LIMIT = 200
+// The wallet waits 20 seconds for an answer. Stop earlier, so it gets a reason instead of silence.
+const SCAN_BUDGET_MS = 10_000
+const SEEN_MS = 15 * 60_000
+const SEEN_MAX = 1000
 const PROOF_TTL_MS = 15 * 60_000
 const PROOF_ATTEMPTS = 5
 const MINUTE = 60_000
@@ -107,24 +111,40 @@ export function createBip353Service({
     await store.put(`audit:${String(state.serial).padStart(8, '0')}`, { action, at: now(), ...details })
   }
 
+  // Unused addresses of recent scans, so a retry continues where the last one stopped. Only in memory.
+  // Used ones are not remembered: an unconfirmed payment can vanish, and the gap must not grow from it.
+  const unusedAt = new Map()
   const used = async (address) => {
     try {
-      return await chain.used(address)
+      const value = await chain.used(address)
+      if (value) unusedAt.delete(address)
+      else {
+        if (unusedAt.size >= SEEN_MAX) unusedAt.clear()
+        unusedAt.set(address, now())
+      }
+      return value
     } catch {
       return fail('chain_unavailable')
     }
   }
+  const usedRecently = async (address) => (now() - unusedAt.get(address) < SEEN_MS ? false : used(address))
 
   /** First index after the last used one, looking ahead as far as the owner's wallet would. */
   async function firstUnused(parsed) {
-    let next = 0
-    for (let index = 0; index < next + GAP_LIMIT; index += 5) {
-      if (index >= SCAN_LIMIT) fail('scan_limit')
-      const seen = await Promise.all([0, 1, 2, 3, 4].map((i) => used(parsed.derive(index + i))))
-      const last = seen.lastIndexOf(true)
-      if (last >= 0) next = index + last + 1
+    const startedAt = now()
+    for (;;) {
+      let next = 0
+      for (let index = 0; index < next + GAP_LIMIT; index += 5) {
+        if (index >= SCAN_LIMIT) fail('scan_limit')
+        if (now() - startedAt > SCAN_BUDGET_MS) fail('chain_unavailable')
+        const results = await Promise.all([0, 1, 2, 3, 4].map((i) => usedRecently(parsed.derive(index + i))))
+        const last = results.lastIndexOf(true)
+        if (last >= 0) next = index + last + 1
+      }
+      // The chosen one is always asked again. If it was paid meanwhile, the rest of the memory is old too.
+      if (!(await used(parsed.derive(next)))) return next
+      unusedAt.clear()
     }
-    return next
   }
 
   async function nextUnused(parsed, from) {
@@ -256,13 +276,7 @@ export function createBip353Service({
     const before = dns.status
     dns.checkedAt = now()
     // A longer or missing TTL means another record or an incomplete proof, even with the same text.
-    if (
-      answer.ok &&
-      answer.uri === wanted &&
-      Number.isFinite(answer.ttl) &&
-      answer.ttl >= 0 &&
-      answer.ttl <= MAX_TTL
-    )
+    if (answer.ok && answer.uri === wanted && Number.isFinite(answer.ttl) && answer.ttl >= 0 && answer.ttl <= MAX_TTL)
       Object.assign(dns, { status: 'published', verifiedAt: now(), error: null })
     else if (answer.code === 'unavailable') dns.error = 'dnssec_unavailable'
     else if (now() - dns.changedAt > (2 * publisher.ttl + 60) * 1000)

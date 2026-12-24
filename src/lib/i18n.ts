@@ -389,7 +389,10 @@ export const translations = {
       errExpired: 'The message expired. Start again.',
       errBusy: 'This name already has another payment record in DNS. It has to be moved before this can be turned on.',
       errDns: 'The DNS provider did not answer. Try again.',
-      errChain: 'The address history could not be checked. Try again.',
+      errChain:
+        'The Bitcoin servers are busy and the address history could not be checked. Wait a minute and tap again.',
+      errTimeout:
+        'The service took too long to answer. Wait a minute, reload the page and check what is published before you try again.',
       errScan: 'Too many used addresses. Use a new account in your wallet.',
       errDisabled: 'BIP-353 publishing is off right now.',
       uri: 'Published payment link',
@@ -1929,7 +1932,10 @@ export const translations = {
       errExpired: 'El mensaje caducó. Empieza de nuevo.',
       errBusy: 'Este nombre ya tiene otro registro de pago en DNS. Hay que moverlo antes de activar esto.',
       errDns: 'El proveedor DNS no respondió. Inténtalo de nuevo.',
-      errChain: 'No se pudo comprobar el historial de la dirección. Inténtalo de nuevo.',
+      errChain:
+        'Los servidores de Bitcoin están ocupados y no se pudo comprobar el historial de direcciones. Espera un minuto y vuelve a pulsar.',
+      errTimeout:
+        'El servicio tardó demasiado en responder. Espera un minuto, recarga la página y mira qué está publicado antes de reintentar.',
       errScan: 'Demasiadas direcciones usadas. Usa una cuenta nueva en tu wallet.',
       errDisabled: 'La publicación BIP-353 está desactivada ahora mismo.',
       uri: 'Enlace de pago publicado',
@@ -3481,7 +3487,10 @@ export const translations = {
       errExpired: 'A mensagem expirou. Comece de novo.',
       errBusy: 'Este nome já tem outro registro de pagamento no DNS. É preciso movê-lo antes de ativar isto.',
       errDns: 'O provedor DNS não respondeu. Tente de novo.',
-      errChain: 'Não foi possível verificar o histórico do endereço. Tente de novo.',
+      errChain:
+        'Os servidores Bitcoin estão ocupados e não foi possível verificar o histórico de endereços. Espere um minuto e toque de novo.',
+      errTimeout:
+        'O serviço demorou demais para responder. Espere um minuto, recarregue a página e veja o que está publicado antes de tentar de novo.',
       errScan: 'Endereços usados demais. Use uma conta nova na sua carteira.',
       errDisabled: 'A publicação BIP-353 está desativada agora.',
       uri: 'Link de pagamento publicado',
