@@ -64,9 +64,11 @@ export async function publishHosted(
   previousEnabled = true,
   profileHash = null,
   previousProfileHash = null,
+  split = false,
 ) {
+  if (split && (btc || profileHash !== null || previousProfileHash !== null)) throw Error('conflict')
   const rail = btc ? 'btc' : 'ark'
-  const fqdn = name + '.user._bitcoin-payment.' + (btc ? 'btc.' : '') + host
+  const fqdn = name + '.user._bitcoin-payment.' + (btc ? 'btc.' : split ? 'ark.' : '') + host
   const validProfileName =
     HOSTED_DOMAINS.has(host) && typeof name === 'string' && ALIAS_LABEL.test(name) && !LEGACY_SPECIAL_NAMES.has(name)
   if (profileHash !== null && (btc || enabled || !mustExist || !validProfileName)) throw Error('conflict')
@@ -86,6 +88,7 @@ export async function publishHosted(
     checkOnly,
     mustExist,
     previous,
+    ...(split ? { split: true } : {}),
     ...(enabled ? {} : { enabled: false }),
     ...(previousEnabled ? {} : { previousEnabled: false }),
     ...(profileHash !== null ? { profileHash } : {}),
@@ -113,7 +116,7 @@ export async function publishHosted(
   return { name: fqdn, created: result.created === true, ...(result.exists ? { exists: true } : {}) }
 }
 
-export async function replaceHosted(env, old, next) {
+export async function replaceHosted(env, old, next, split = false) {
   if (old.name !== next.name || old.domain !== next.domain) throw Error('conflict')
   const rails = [false, true]
   const hashes = new Map(
@@ -136,6 +139,7 @@ export async function replaceHosted(env, old, next) {
       railEnabled(old, btc),
       profileHash,
       previousProfileHash,
+      split && !btc,
     )
   }
   // Enable newly activated rails before disabling others so a partial failure never leaves zero methods.
@@ -159,6 +163,7 @@ export async function replaceHosted(env, old, next) {
       railEnabled(old, btc),
       profileHash,
       previousProfileHash,
+      split && !btc,
     )
   }
 }

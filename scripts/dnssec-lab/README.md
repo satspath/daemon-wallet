@@ -7,17 +7,17 @@ docker build -t satspath-dns-lab:local .
 ./lab.sh
 ```
 
-The image build downloads Ubuntu packages. The rehearsal has no external network, published ports, permanent keys or real payment addresses. It creates a signed parent under `.test` and four child zones under that parent. BIND verifies each complete signed file. Python checks DS and DNSKEY starting at the local parent, then compares the first, middle and last TXT response of every child over both UDP and TCP. The temporary authority has recursion disabled. The container exits after verification and discards the signing keys and zone files.
+The image build downloads Ubuntu packages. The rehearsal has no external network, published ports, permanent keys or real payment addresses. It creates a signed parent under `.test` and four child zones under that parent. BIND verifies each complete signed file. Python checks DS and DNSKEY starting at the local parent, checks signed NXDOMAIN (including wildcard denial) and NODATA, then compares the first, middle and last TXT response of every child over both UDP and TCP. The temporary authority has recursion disabled. The container exits after verification and discards the signing keys and zone files.
 
 With 10,000 names per domain and two TXT records per name, this measures signing, zone loading and sample resolution. It does not estimate concurrent registrations, payment throughput, latency of public recursive resolvers, or the maximum capacity of the host.
 
 ## Production prerequisites
 
-- Keep web, mail, NIP-05 and LNURL endpoints in the current parent zone. Delegate only `user._bitcoin-payment.{host}` and `user._bitcoin-payment.btc.{host}` for the root and daemon hosts. Confirm the parent provider supports NS and DS at each exact label. Keep the original DNSSEC chain intact during staging.
+- Keep web, mail, NIP-05 and LNURL endpoints in the current parent zone. Inventory `user._bitcoin-payment.{host}`, `user._bitcoin-payment.btc.{host}` and `user._bitcoin-payment.ark.{host}` separately for the root and daemon hosts. Confirm the parent provider supports NS and DS at each exact label. Keep the original DNSSEC chain intact during staging.
 - Provision independent authoritative servers and persistent, protected signing keys. Enable ongoing resigning, monitor signature expiry, zone serials and transfers, and rehearse restore and rollover. Use authenticated replication. Keep update interfaces private. The lab image is disposable.
 - Adapt both the registration and the wallet transfer publisher. They currently use Cloudflare record operations. Persist revisions and reconcile both zones after interrupted updates before reporting success. The two zone changes do not propagate atomically. Preserve the Nostr identity and current destination until the change is confirmed.
 - Test on a disposable signed delegation from the public root with both wallet DNS providers, mobile relay fallback, stale proofs, negative answers and a secondary failover. Rehearse rollback. The local parent in the lab cannot validate this path.
-- Export all existing records and alias routes, including legacy entries. Freeze mutations during the final reconciliation. Compare every destination and signed answer on both servers before delegating. Monitor cached data and negative TTLs through the change. Do not remove old data or revoke keys while cached delegations or DS records can still be used.
+- Export all existing records and alias routes, including legacy entries. Freeze mutations during the final reconciliation. Compare every destination and signed answer on both servers before delegating. Monitor cached data and negative TTLs through the change. Do not remove old data or revoke keys while cached delegations or DS records can still be used. See the rehearsal and rollback checklist below.
 
 ### Read-only inventory
 
@@ -29,11 +29,11 @@ The script requires authenticated-data answers over HTTPS from Google and Cloudf
 
 Build the same Docker image as above and run `NODE_BIN=/absolute/path/to/node ./failover.sh` on Linux with GNU tar and a standalone Node 22+ binary. The container uses two BIND processes with different data directories, signing on the primary, TSIG-authenticated updates, a separate TSIG key for zone replication, and loopback ports 1053 and 2053. No ports are published. All addresses, keys and zones in this test are ephemeral fixtures.
 
-The test invokes the JS publisher and Python backend over a local pipe, confirms replicated creations, duplicate retries, conflicts and transfers, then stops the primary. The client retries reads on the secondary. Writes must fail while the primary is down. After restart, the SOA serials and TXT answers must converge. The client pins the initial lab DNSKEY sets. This checks signed authoritative responses, not public recursive resolver failover or the public DS chain. Both instances share one machine and cannot survive its loss.
+The primary starts with 2,000 synthetic aliases on each host, two TXT per alias, and a separate split Ark fixture on the root host. The test invokes the JS publisher and Python backend over a local pipe, confirms replicated creations, duplicate retries, conflicts and transfers, then stops the primary. The client retries reads on the secondary and validates all 8,000 seeded TXT values and signatures while the primary is down. It checks the monitoring output during the outage and after recovery. Writes must fail while the primary is down. After restart, the SOA serials and TXT answers must converge. The client pins the initial lab DNSKEY sets. This checks signed authoritative responses, not public recursive resolver failover or the public DS chain. Both instances share one machine and cannot survive its loss.
 
 ### Private Worker integration
 
-Apply `server/aliases/publisher.patch` to the private Worker with `patch -p1` in its source directory and copy the authoritative and replace modules alongside publish.mjs. Use the existing authenticated claim, reservation and two-owner transfer paths. Leave DNS_PUBLISHER unset for Cloudflare. Setting it to `authoritative` requires a private `DNS_AUTHORITY.publish` RPC binding that dispatches to `Authority.publish` from authority.py. No service URL or TSIG key goes in the wallet. A missing binding or failed private write never retries against Cloudflare.
+The private Worker branch already includes the hosted publisher. The legacy publisher.patch is only for older baselines. Keep the private modules and their public lab counterparts in sync. Use the existing authenticated claim, reservation and two-owner transfer paths. Leave DNS_PUBLISHER unset for Cloudflare. Setting it to `authoritative` requires a private `DNS_AUTHORITY.publish` RPC binding that dispatches to `Authority.publish` from authority.py. No service URL or TSIG key goes in the wallet. A missing binding or failed private write never retries against Cloudflare.
 
 Before production, connect that binding through an authenticated private transport to the VPS, provide persistent independent DNSSEC trust anchors with a rollover process, TSIG credentials, two independent endpoints and an explicit mapping from approved hosts to their own zones. Never deploy the test mapping or pipe. Only the primary accepts writes. Keep reconciliation alarms active. TXT changes across zones are sequential and can briefly disagree. The publisher checks prior values and requires both servers to return the intended signed value before acknowledging each change. Retrying a partially completed change is idempotent.
 
@@ -123,3 +123,54 @@ frozen snapshot. Verify independent signed answers and serial convergence,
 configure authenticated updates and reconcile all destinations before rollout.
 To retire this candidate, remove only its scoped firewall rules and stop
 satspath-dns-collector. Preserve the volume for key recovery.
+
+## Five-zone rehearsal and rollback
+
+An alias normally consumes two application TXT records. The branches are siblings,
+so delegating the standard branch does not move BTC or split Ark. A split Ark
+alias can have an additional owner-managed TXT at the standard name. Count
+DNSSEC metadata separately when checking limits with a provider.
+
+The five-zone lab assumes the Daemon split Ark branch stays empty and remains
+with its parent. Keep all six keys in the snapshot, including empty dictionaries.
+Confirm by a fresh full parent export and the writer configuration. Block a
+sixth branch until independently replicated. A five-slot account needs its
+disposable test slot released after the test delegation and all cached data
+expire, before enrolling the fifth live zone. Never publish lab DS records.
+
+1. Rehearse with a separate disposable zone and keys after explicit approval.
+   Verify TSIG-only transfers, denied unauthorized AXFR, unsigned and altered
+   update rejection, identical DNSKEY, signed positive and negative answers,
+   and serial convergence on every server. Check DS to DNSKEY from the root
+   through Google and Cloudflare DoH and independently validate signatures.
+   Stop only the disposable primary and repeat with uncached test names.
+2. Record parent NS, DS, positive and negative TTLs and SOA timers. Back up both
+   application state and signer state with pins and journals. Restore off-network
+   and compare the prior pins before use. Missing shadow pins or interrupted
+   initialization require restoring a consistent volume or explicitly enrolling a
+   fresh empty volume. Keep the old volume. Never accept replacement keys on restart.
+3. Before a live change, pause mutations and alarms that write DNS. Reconcile the
+   complete provider export with both servers, including multipart data, disabled
+   markers, unlisted names and pending revisions. Keep the parent records. Confirm
+   room for rollback including growth since the export. If edits cannot be
+   replayed within parent quotas, keep writes paused. Verify the exact provider
+   behavior with retained parent TXT in the disposable test first.
+4. If validation fails before delegation, leave the parent unchanged and stop only
+   the staging writer. After an approved cutover, freeze changes and reconcile
+   every acknowledged revision into the previous signed source before reverting.
+   If the parent cannot serve the complete state, recover the signed child on
+   its existing keys instead. With approval restore the previous NS and DS
+   state together as rehearsed. Keep the child signed and available through
+   all cached NS, DS, DNSKEY, TXT and negative TTLs. Do not disable parent
+   DNSSEC. Recheck both resolvers before resuming the previous publisher.
+
+## Monitoring
+
+Run `python3 -B monitor.py /private/pins.json PRIMARY_IP SECONDARY_IP` for each
+independent secondary with the reviewed pin format from shadow.py. Write stdout
+to a temporary file and rename into the Prometheus node exporter textfile
+directory on success. Run every minute. Alert on missing or stale probe timestamp
+(over 180 seconds), any `satspath_dns_verified == 0`, `satspath_dns_replicated == 0`
+for five minutes, or `satspath_dns_signature_seconds < 259200`. The expiry
+measurement samples DNSKEY and SOA only. Continue full inventory comparison and
+independent TXT and negative probes. These scripts do not install any jobs.

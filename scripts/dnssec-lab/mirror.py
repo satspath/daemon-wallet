@@ -52,13 +52,15 @@ def inspect(item):
         if first != second:
             raise ValueError("resolvers disagree")
         if first is None:
-            if not rail:
-                raise ValueError("missing standard record")
             continue
         value = bytes.fromhex("".join(first))
         if digest is not None and value.startswith(b"bitcoin:?ark=") and hashlib.sha256(value.split(b"=", 1)[1]).hexdigest() != digest:
             raise ValueError("directory mismatch")
         rows[zone] = first
+    if f"user._bitcoin-payment.{host}" not in rows:
+        split = rows.get(f"user._bitcoin-payment.ark.{host}", [])
+        if digest is None or not bytes.fromhex("".join(split)).startswith(b"bitcoin:?ark="):
+            raise ValueError("missing standard record and verified split destination")
     return label, rows
 
 

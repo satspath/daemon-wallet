@@ -68,6 +68,34 @@ class ShadowTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "missing standard"):
                 mirror.inspect(("chello@satspath.com", None))
 
+    def test_split_only_requires_a_matching_direct_destination(self):
+        entry = ("demo@satspath.com", hashlib.sha256(b"destination").hexdigest())
+        for value in (b"bitcoin:?ark=destination", b"bitcoin:other"):
+            answers = [None] * 4 + [[value.hex()]] * 2
+            with patch.object(mirror, "lookup", side_effect=answers):
+                if value.endswith(b"destination"):
+                    self.assertEqual(len(mirror.inspect(entry)[1]), 1)
+                else:
+                    with self.assertRaises(ValueError):
+                        mirror.inspect(entry)
+
+    def test_empty_zone_preserved_and_pins_never_reenroll(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "snapshot.json"
+            src.write_text(json.dumps({zone: {} for zone in mirror.ZONES}))
+            (root / "initialized").write_text(hashlib.sha256(src.read_bytes()).hexdigest())
+            with patch.object(shadow, "ROOT", root), patch.object(shadow, "SOURCE", src):
+                data = shadow.snapshot()
+                self.assertEqual(len(data), 6)
+                with self.assertRaisesRegex(RuntimeError, "missing DNSKEY"):
+                    shadow.initialize(data)
+                pins = root / "pins.json"
+                shadow.pin(pins, {"zone": ["example"]}, True)
+                self.assertFalse(shadow.initialize(data))
+                with self.assertRaisesRegex(RuntimeError, "DNSKEY changed"):
+                    shadow.pin(pins, {}, True)
+
     def test_disagreement_stops_export(self):
         with patch.object(mirror, "lookup", side_effect=[["01"], ["02"]]):
             with self.assertRaisesRegex(ValueError, "disagree"):

@@ -59,6 +59,22 @@ class AuthorityRailsTest(unittest.TestCase):
         with patch("authority.dns.query.tcp", side_effect=lambda update, *a, **kw: self.auth.apply_update(update)):
             return self.auth.publish(kwargs)
 
+    def test_split_requires_a_pinned_existing_name_and_correct_branch(self):
+        zone = "user._bitcoin-payment.ark.satspath.com"
+        payload = dict(name="alice", host="satspath.com", rail="ark", address=ARK_B,
+                       previous=ARK_A, mustExist=True, checkOnly=False, split=True)
+        self.assertEqual(self._publish(**payload)["status"], "conflict")
+        self.auth.split_aliases = {"alice@satspath.com"}
+        self.assertEqual(self._publish(**dict(payload, split=False))["status"], "conflict")
+        self.assertEqual(self._publish(**dict(payload, mustExist=False, previous=None))["status"], "conflict")
+        self.auth.primary_db[zone, "alice"] = f"bitcoin:?ark={ARK_A}"
+        self.assertEqual(self._publish(**payload)["status"], "ok")
+        self.assertEqual(self.auth.primary_db[zone, "alice"], f"bitcoin:?ark={ARK_B}")
+        self.assertEqual(self.auth.primary_db[self.ark_zone, "alice"], f"bitcoin:?ark={ARK_A}")
+        for bad in (dict(checkOnly=0), dict(mustExist=1), dict(split="true")):
+            self.assertEqual(self._publish(**dict(payload, **bad))["status"], "conflict")
+        self.assertEqual(len(self.auth.updates), 1)
+
     def test_disable_retry_reactivate_and_marker_format(self):
         expected_ark_marker = f"satspath-rail-disabled=v1;rail=ark;sha256={hashlib.sha256(ARK_A.encode()).hexdigest()}"
         self.assertEqual(disabled_marker("ark", ARK_A), expected_ark_marker)

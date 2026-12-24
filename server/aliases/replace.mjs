@@ -31,9 +31,9 @@ export function splitArkDns(env, row) {
 export async function replaceDns(env, old, next, { listRecords, request, isExact }, send = fetch) {
   const split = splitArkDns(env, next)
   if (useAuthority(env)) {
-    // The authoritative zones have no `ark.` names. Never report a layout that was not published.
-    if (split) throw Error('unavailable')
-    return replaceHosted(env, old, next)
+    // Only explicitly inventoried names may already use a separate Ark zone.
+    if (env.ARK_DNS_SPLIT === 'on') throw Error('unavailable')
+    return replaceHosted(env, old, next, split)
   }
   if (old.name !== next.name || old.domain !== next.domain) throw Error('conflict')
   const url = 'https://api.cloudflare.com/client/v4/zones/' + env.DNS_ZONE_ID + '/dns_records'

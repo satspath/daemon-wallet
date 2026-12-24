@@ -321,3 +321,9 @@ test('native descriptor needs both contracts and follows the live boarding rail'
   assert.equal((await w.send('bip353/status?alias=' + V1)).body.onchain_off, false)
   assert.equal((await post(await request())).status, 403)
 })
+
+test('the owner-record publisher cannot fall back to Cloudflare in authority mode', () => {
+  const Alias = defineAliasBip353({})
+  const instance = new Alias({ storage: storage() }, { DNS_PUBLISHER: 'authoritative' })
+  assert.throws(() => instance.service(ALIAS), /unsupported DNS publisher/)
+})

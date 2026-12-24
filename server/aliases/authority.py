@@ -33,7 +33,8 @@ def profile_commitment(profile_hash):
 
 
 class Authority:
-    def __init__(self, primary, secondary, keyring, pins, hosts):
+    def __init__(self, primary, secondary, keyring, pins, hosts, split_aliases=()):
+        self.split_aliases = frozenset(split_aliases)
         self.primary, self.secondary = primary, secondary
         self.keyring, self.pins, self.hosts = keyring, pins, hosts
 
@@ -44,8 +45,25 @@ class Authority:
         if not reply.flags & dns.flags.AA or reply.rcode() not in (0, 3):
             raise RuntimeError("authority unavailable")
         if not reply.answer:
-            return None  # Atomic UPDATE prerequisites also require an empty name.
-        if len(reply.answer) != 2:
+            if reply.rcode() != dns.rcode.NXDOMAIN:
+                raise Conflict()  # Never claim a name with another record type.
+            # Direct children of a flat NSEC zone. Require denial for both the label
+            # and a wildcard. UPDATE also requires that the name is still absent.
+            origin = dns.name.from_text(zone)
+            absent = {query.question[0].name, dns.name.from_text("*", origin)}
+            for rr in reply.authority:
+                if rr.rdtype != dns.rdatatype.NSEC or not rr.name.is_subdomain(origin):
+                    continue
+                sig = reply.find_rrset(reply.authority, rr.name, "IN", "RRSIG", rr.rdtype)
+                dns.dnssec.validate(rr, sig, {origin: self.pins[zone]})
+                end = rr[0].next
+                if not end.is_subdomain(origin):
+                    raise Conflict()
+                absent = {n for n in absent if not (rr.name < n and (n < end or end == origin))}
+            if absent:
+                raise RuntimeError("missing signed denial")
+            return None
+        if reply.rcode() or len(reply.answer) != 2:
             raise Conflict()
         txt, sig = reply.answer
         if txt.name != query.question[0].name or txt.rdtype != dns.rdatatype.TXT or len(txt) != 1:
@@ -72,8 +90,16 @@ class Authority:
         previousEnabled=True,
         profileHash=None,
         previousProfileHash=None,
+        split=False,
     ):
-        if host not in self.hosts or rail not in ("ark", "btc") or name == "chello":
+        if (not isinstance(checkOnly, bool) or not isinstance(mustExist, bool)
+                or not isinstance(split, bool) or name in LEGACY_SPECIAL_NAMES
+                or host not in self.hosts or rail not in ("ark", "btc")):
+            raise Conflict()
+        # Only inventoried aliases may already use a separate Ark zone.
+        if split != (rail == "ark" and f"{name}@{host}" in self.split_aliases):
+            raise Conflict()
+        if split and (profileHash is not None or previousProfileHash is not None):
             raise Conflict()
         if not isinstance(enabled, bool) or not isinstance(previousEnabled, bool):
             raise Conflict()
@@ -108,8 +134,9 @@ class Authority:
         else:
             previous_profile = None
         prefix = "bitcoin:" if btc else "bitcoin:?ark="
-        zone = "user._bitcoin-payment." + ("btc." if btc else "") + self.hosts[host]
-        fqdn = f"{name}.user._bitcoin-payment." + ("btc." if btc else "") + host
+        branch = "btc." if btc else ("ark." if split else "")
+        zone = "user._bitcoin-payment." + branch + self.hosts[host]
+        fqdn = f"{name}.user._bitcoin-payment." + branch + host
         target = prefix + address if enabled else (
             target_profile if target_profile is not None else disabled_marker(rail, address)
         )
@@ -119,7 +146,7 @@ class Authority:
             )
         )
         current = self.read(self.primary, zone, name)
-        if current is None and mustExist:
+        if current is None and (mustExist or split):
             raise Conflict()
         if current is not None and current != target and (expected_previous is None or current != expected_previous):
             raise Conflict()

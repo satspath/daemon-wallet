@@ -119,6 +119,9 @@ export const defineAliasBip353 = ({ slot, loadSdk, chain, publisher, verifyDns }
     }
 
     service(alias) {
+      // Rotating owner records still require Cloudflare ownership metadata.
+      if (!publisher && this.env.DNS_PUBLISHER !== undefined && this.env.DNS_PUBLISHER !== 'cloudflare')
+        throw new Error('unsupported DNS publisher')
       if (this.current) return this.current
       const { env, storage } = this
       this.current = createBip353Service({

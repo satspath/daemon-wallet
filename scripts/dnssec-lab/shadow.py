@@ -37,7 +37,7 @@ def snapshot():
     if set(data) != ZONES:
         raise ValueError("invalid zone set")
     for zone, rows in data.items():
-        if not isinstance(rows, dict) or (".ark." not in zone and not rows):
+        if not isinstance(rows, dict):
             raise ValueError("missing records")
         for name, chunks in rows.items():
             if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", name):
@@ -52,7 +52,9 @@ def initialize(data):
     if marker.exists():
         if marker.read_text() != fingerprint:
             raise RuntimeError("snapshot changed; use a fresh volume")
-        return
+        if not (ROOT / "pins.json").is_file():
+            raise RuntimeError("missing DNSKEY pins; restore the volume")
+        return False
     if any(ROOT.iterdir()):
         raise RuntimeError("incomplete initialization")
     with (ROOT / "replicate.key").open("w") as stream:
@@ -90,11 +92,14 @@ $TTL 300
         conf.write_text(config)
         subprocess.run(["named-checkconf", str(conf)], check=True)
     marker.write_text(fingerprint)
+    return True
 
 
 def query(port, name, kind, transport, address="127.0.0.1"):
     q = dns.message.make_query(name + ".", kind, want_dnssec=True, flags=0)
     r = transport(q, address, port=port, timeout=2)
+    if transport is dns.query.udp and r.flags & dns.flags.TC:
+        r = dns.query.tcp(q, address, port=port, timeout=2)
     if (r.rcode() or not r.flags & dns.flags.AA or r.flags & (dns.flags.RA | dns.flags.TC)
             or len(r.answer) != 2):
         raise RuntimeError("expected signed authoritative response")
@@ -102,6 +107,19 @@ def query(port, name, kind, transport, address="127.0.0.1"):
     if rr.name != q.question[0].name or rr.rdtype != q.question[0].rdtype:
         raise RuntimeError("wrong RRset")
     return rr, sig
+
+
+def pin(path, observed, enroll):
+    if enroll and not path.exists():
+        temp = path.with_suffix(".next")
+        with temp.open("x") as stream:
+            json.dump(observed, stream)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.link(temp, path)
+        temp.unlink()
+    if json.loads(path.read_text()) != observed:
+        raise RuntimeError("DNSKEY changed")
 
 
 def verify(data, enroll=False):
@@ -125,16 +143,12 @@ def verify(data, enroll=False):
                         raise RuntimeError("snapshot mismatch")
         if len(serials) != 1:
             raise RuntimeError("serial mismatch")
-    if enroll and not pins.exists():
-        with pins.open("x") as stream:
-            json.dump(observed, stream)
-    if json.loads(pins.read_text()) != observed:
-        raise RuntimeError("DNSKEY changed")
+    pin(pins, observed, enroll)
     print("Verified", len(data), "zones and", sum(map(len, data.values())), "TXT on both servers over TCP/UDP", flush=True)
 
 
 def serve(data):
-    initialize(data)
+    fresh = initialize(data)
     processes = []
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     try:
@@ -144,7 +158,7 @@ def serve(data):
         deadline = time.monotonic() + 90
         while all(p.poll() is None for p in processes):
             try:
-                verify(data, enroll=True)
+                verify(data, enroll=fresh)
                 break
             except (dns.exception.DNSException, OSError, RuntimeError):
                 if time.monotonic() > deadline:
