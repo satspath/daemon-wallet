@@ -1,4 +1,4 @@
-import { externalAddress, lightningDraft, type LightningDraft } from '../lib/externalLightning'
+import { lightningAddressInput, lightningDraft, type LightningDraft } from '../lib/externalLightning'
 import LightningChoice from './LightningChoice'
 import { mainnetOffer } from '../lib/bolt12'
 import LinkWallet from './LinkWallet'
@@ -148,7 +148,7 @@ export default function AliasPanel() {
 
   const [offer, setOffer] = useState<LightningDraft>()
   const bolt12 = offer?.kind === 'bolt12' ? mainnetOffer(offer.value, true) : undefined
-  const lightningAddress = offer?.kind === 'address' ? externalAddress(offer.value) : undefined
+  const lightningAddress = offer?.kind === 'address' ? lightningAddressInput(offer.value) : undefined
   const invalidOffer = offer !== undefined && !bolt12 && !lightningAddress
   const [savedKeys, setSavedKeys] = useState<LocalPublicKeys>({})
   const [draftKeys, setDraftKeys] = useState<KeyDraft>(EMPTY_DRAFT)
@@ -1249,6 +1249,7 @@ export default function AliasPanel() {
                   hasNetworkMismatch={hasNetworkMismatch}
                   isScopeValid={isActiveWalletScopeValid}
                   scopeKey={scopeKey}
+                  savedPublicKeys={savedKeys}
                   savedLightningAddress={savedKeys.lightningAddress}
                   onBusyChange={handleRailsBusyChange}
                   onPublished={refresh ?? retry}
@@ -1453,6 +1454,11 @@ export default function AliasPanel() {
                   testId='alias-save-keys'
                   onClick={handleSaveKeys}
                 />
+                {alias && !isDirty ? (
+                  <button type='button' className='text-sm underline' onClick={scrollToRails}>
+                    {t('alias.keysGoToRails')}
+                  </button>
+                ) : null}
                 {hasAnySavedKey(savedKeys) ? (
                   <Button
                     label={t('alias.keysClearAllAction')}

@@ -1,6 +1,12 @@
 import type { ServiceWorkerWallet } from '@arkade-os/sdk'
 import { hex } from '@scure/base'
-import { hostedAliasDomain, isExactTesterAuthOrigin, isPilotAddress, type AliasTranslateFn } from './aliasClaim'
+import {
+  validateCompressedPubkey,
+  hostedAliasDomain,
+  isExactTesterAuthOrigin,
+  isPilotAddress,
+  type AliasTranslateFn,
+} from './aliasClaim'
 import { prove } from './aliasTransfer'
 import { externalAddress } from './externalLightning'
 
@@ -14,7 +20,22 @@ const POST_TIMEOUT_MS = 30_000
 const SHA256_HEX_RE = /^[0-9a-f]{64}$/
 
 export type AliasRails = { readonly ark: boolean; readonly lightning: boolean; readonly onchain: boolean }
+export const publicKeyFields = ['identityPubkey', 'lightningReceiverPubkey', 'arkadeOperatorPubkey'] as const
+export type AliasPublicKeys = Partial<Record<(typeof publicKeyFields)[number], string>>
+function validKeys(value: unknown): value is AliasPublicKeys {
+  return (
+    isObj(value) &&
+    Object.entries(value).every(([name, key]) => {
+      const parsed = validateCompressedPubkey(key)
+      return publicKeyFields.some((field) => field === name) && parsed.ok && parsed.value === key
+    })
+  )
+}
+export function keyValues(keys?: AliasPublicKeys) {
+  return JSON.stringify(publicKeyFields.map((field) => keys?.[field] ?? null))
+}
 export type AliasRailsState = {
+  readonly publicKeys?: AliasPublicKeys
   readonly alias: string
   readonly digest: string
   readonly revision: number
@@ -73,12 +94,14 @@ export const isAliasRailsCommitConfirmed = (
   expected: {
     readonly revision: number
     readonly rails: AliasRails
+    readonly publicKeys?: AliasPublicKeys
     readonly lightningAddress?: string | null
     readonly priorLightningAddress?: string
     readonly priorHasBolt12?: true
     readonly priorLightningDisabled?: true
   },
 ): boolean => {
+  if (expected.publicKeys && keyValues(expected.publicKeys) !== keyValues(state.publicKeys)) return false
   if (state.pending || state.revision !== expected.revision || !isRailsEqual(state.rails, expected.rails)) return false
   if (state.hasBolt12 === true && state.lightningAddress !== undefined) return false
   if (!expected.rails.lightning) {
@@ -123,31 +146,46 @@ export async function aliasRailsMessage(p: {
   revision: number
   rails: AliasRails
   expires: number
+  publicKeys?: AliasPublicKeys
   lightningAddress?: string | null
 }): Promise<Uint8Array> {
   const data =
-    p.lightningAddress === undefined
+    p.publicKeys !== undefined
       ? JSON.stringify([
-          DOMAIN_TAG_V1,
+          'SatsPath/daemon.satspath.com/mainnet/rails/v3',
           p.alias,
           p.arkAddress,
           p.revision,
           p.rails.ark,
           p.rails.lightning,
           p.rails.onchain,
+          p.lightningAddress !== undefined,
+          p.lightningAddress ?? null,
+          ...publicKeyFields.map((field) => p.publicKeys?.[field] ?? null),
           p.expires,
         ])
-      : JSON.stringify([
-          DOMAIN_TAG_V2,
-          p.alias,
-          p.arkAddress,
-          p.revision,
-          p.rails.ark,
-          p.rails.lightning,
-          p.rails.onchain,
-          p.lightningAddress,
-          p.expires,
-        ])
+      : p.lightningAddress === undefined
+        ? JSON.stringify([
+            DOMAIN_TAG_V1,
+            p.alias,
+            p.arkAddress,
+            p.revision,
+            p.rails.ark,
+            p.rails.lightning,
+            p.rails.onchain,
+            p.expires,
+          ])
+        : JSON.stringify([
+            DOMAIN_TAG_V2,
+            p.alias,
+            p.arkAddress,
+            p.revision,
+            p.rails.ark,
+            p.rails.lightning,
+            p.rails.onchain,
+            p.lightningAddress,
+            p.expires,
+          ])
   return new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(data)))
 }
 
@@ -225,6 +263,7 @@ export async function fetchAliasRails(
       !isValidRev(p.revision) ||
       !isValidRails(p.rails) ||
       typeof p.pending !== 'boolean' ||
+      (p.publicKeys !== undefined && !validKeys(p.publicKeys)) ||
       p.bolt12 !== undefined ||
       (p.hasBolt12 !== undefined && p.hasBolt12 !== true) ||
       (p.lightningAddress !== undefined &&
@@ -240,6 +279,7 @@ export async function fetchAliasRails(
         revision: p.revision,
         rails: pickRails(p.rails),
         pending: p.pending,
+        ...(p.publicKeys ? { publicKeys: p.publicKeys } : {}),
         ...(p.lightningAddress !== undefined ? { lightningAddress: p.lightningAddress } : {}),
         ...(p.hasBolt12 === true ? { hasBolt12: true as const } : {}),
       },
@@ -254,6 +294,7 @@ export async function saveAliasRails(
     readonly alias: string
     readonly state: AliasRailsState
     readonly rails: AliasRails
+    readonly publicKeys?: AliasPublicKeys
     readonly lightningAddress?: string | null
     readonly wallet: ServiceWorkerWallet
     readonly arkAddress: string
@@ -281,6 +322,8 @@ export async function saveAliasRails(
     signal,
     onPhaseChange,
   } = options
+  const publicKeys = options.publicKeys && { ...options.publicKeys }
+  if (publicKeys !== undefined && !validKeys(publicKeys)) return { ok: false, code: 'bad_request' }
   if (!isEligibleRailsContext(network, getLoc(deps))) return { ok: false, code: 'not_eligible' }
   if (typeof alias !== 'string' || !hostedAliasDomain(alias)) return { ok: false, code: 'invalid_alias' }
   if (
@@ -346,6 +389,7 @@ export async function saveAliasRails(
         arkAddress,
         revision: state.revision,
         rails: normalized,
+        publicKeys,
         expires,
         ...(lightningAddress !== undefined ? { lightningAddress } : {}),
       }),
@@ -399,7 +443,7 @@ export async function saveAliasRails(
       redirect: 'error',
       cache: 'no-store',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
+      body: JSON.stringify({ ...body, publicKeys }),
       signal: postAbort.signal,
     })
     const parsed = await readJson(res, 202, signal)

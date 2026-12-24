@@ -4,6 +4,9 @@ import { RefreshCw } from 'lucide-react'
 import { Switch } from '@/components/ui/switch'
 import { isPilotAddress } from '../lib/aliasClaim'
 import {
+  publicKeyFields,
+  keyValues,
+  type AliasPublicKeys,
   fetchAliasRails,
   filterEligibleRailsAliases,
   hasActiveRail,
@@ -32,6 +35,7 @@ type RailKey = keyof AliasRailsFlags
 type LightningMode = 'keep' | 'external' | 'native'
 type SavePhase = 'signing' | 'posting'
 type AwaitingPublish = {
+  publicKeys?: AliasPublicKeys
   readonly revision: number
   readonly rails: AliasRailsFlags
   readonly lightningAddress?: string | null
@@ -54,6 +58,7 @@ type Props = {
   hasNetworkMismatch: boolean
   isScopeValid: () => boolean
   scopeKey: string
+  savedPublicKeys?: AliasPublicKeys
   savedLightningAddress?: string
   onBusyChange?: (busy: boolean) => void
   onPublished?: () => void
@@ -67,6 +72,7 @@ type EditorProps = {
   arkAddress: string | undefined
   network: string | undefined
   isScopeValid: () => boolean
+  savedPublicKeys?: AliasPublicKeys
   savedLightningAddress?: string
   awaiting: AwaitingPublish | undefined
   confirmed: AliasRailsState | undefined
@@ -86,6 +92,7 @@ function AliasRailsEditor({
   arkAddress,
   network,
   isScopeValid,
+  savedPublicKeys,
   savedLightningAddress,
   awaiting,
   confirmed,
@@ -308,7 +315,14 @@ function AliasRailsEditor({
     confirmed.hasBolt12 === state.hasBolt12
   const isRailsDirty = Boolean(state && draft && !isRailsEqual(draft, state.rails))
   const isDestinationDirty = requestedLightningAddress !== undefined
-  const isDirty = isRailsDirty || isDestinationDirty
+  const proposal = Object.fromEntries(
+    publicKeyFields.flatMap((field) => (savedPublicKeys?.[field] ? [[field, savedPublicKeys[field]]] : [])),
+  )
+  const [approval, setApproval] = useState<string>()
+  const review = JSON.stringify([alias, state?.revision, proposal])
+  const changedKeys = keyValues(proposal) !== keyValues(state?.publicKeys)
+  const includeKeys = changedKeys && approval === review
+  const isDirty = isRailsDirty || isDestinationDirty || includeKeys
   const activeCount = draft ? (draft.ark ? 1 : 0) + (draft.lightning ? 1 : 0) + (draft.onchain ? 1 : 0) : 0
   const canSign = Boolean(wallet && arkAddress && isPilotAddress(arkAddress))
 
@@ -374,6 +388,7 @@ function AliasRailsEditor({
       alias,
       state,
       rails: draft,
+      ...(includeKeys ? { publicKeys: proposal } : {}),
       ...(nextLightningAddress !== undefined ? { lightningAddress: nextLightningAddress } : {}),
       wallet,
       arkAddress,
@@ -401,11 +416,13 @@ function AliasRailsEditor({
     const nextAwaiting: AwaitingPublish = {
       revision: res.revision,
       rails: { ...draft },
+      ...(includeKeys ? { publicKeys: proposal } : {}),
       ...(nextLightningAddress !== undefined ? { lightningAddress: nextLightningAddress } : {}),
       ...(state.lightningAddress !== undefined ? { priorLightningAddress: state.lightningAddress } : {}),
       ...(state.hasBolt12 === true ? { priorHasBolt12: true as const } : {}),
       ...(!state.rails.lightning ? { priorLightningDisabled: true as const } : {}),
     }
+    setApproval(undefined)
     awaitingRef.current = nextAwaiting
     setDraft({ ...state.rails })
     setLightningMode('keep')
@@ -671,6 +688,34 @@ function AliasRailsEditor({
         </p>
       ) : null}
 
+      {state && !digestMismatch && (changedKeys || state.publicKeys) ? (
+        <div className='space-y-2 rounded-lg border border-border p-3 text-xs'>
+          <strong>
+            {t('alias.tabKeys')} · {alias}
+          </strong>
+          {publicKeyFields.map((field, i) => (
+            <div key={field} className='break-all'>
+              {t((['alias.keysIdentityLabel', 'alias.keysLightningLabel', 'alias.keysOperatorLabel'] as const)[i])}
+              <code className='block'>{state.publicKeys?.[field] ?? '—'}</code>
+              {state.publicKeys?.[field] !== proposal[field] && (
+                <code className='block'>→ {proposal[field] ?? '—'}</code>
+              )}
+            </div>
+          ))}
+          {changedKeys ? (
+            <label className='flex gap-2'>
+              <input
+                type='checkbox'
+                data-testid='alias-publish-keys'
+                disabled={locked}
+                checked={includeKeys}
+                onChange={(e) => setApproval(e.target.checked ? review : undefined)}
+              />
+              {t('alias.publishKeys')}
+            </label>
+          ) : null}
+        </div>
+      ) : null}
       <Button
         label={saving ? t('alias.railsSaving') : t('alias.railsSaveAction')}
         disabled={locked || !isDirty || !draft || !hasActiveRail(draft) || !canSign}
@@ -713,6 +758,7 @@ export default function AliasRails({
   hasNetworkMismatch,
   isScopeValid,
   scopeKey,
+  savedPublicKeys,
   savedLightningAddress,
   onBusyChange,
   onPublished,
@@ -855,6 +901,7 @@ export default function AliasRails({
       arkAddress={arkAddress}
       network={network}
       isScopeValid={isScopeValid}
+      savedPublicKeys={savedPublicKeys}
       savedLightningAddress={savedLightningAddress}
       awaiting={awaitingMap[activeAlias]}
       confirmed={confirmedMap[activeAlias]}

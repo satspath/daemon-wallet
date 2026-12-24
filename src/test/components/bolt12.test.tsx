@@ -1,4 +1,4 @@
-import { externalAddress } from '../../lib/externalLightning'
+import { externalAddress, lightningAddressInput } from '../../lib/externalLightning'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import { bech32 } from '@scure/base'
@@ -99,4 +99,22 @@ it('accepts LUD-16 names independently of provider and rejects non-public syntax
     'x@[::1]',
   ])
     expect(externalAddress(bad)).toBeUndefined()
+})
+
+it('only maps LNURLs with an equivalent public Lightning Address', () => {
+  const encode = (url: string) => bech32.encode('lnurl', bech32.toWords(new TextEncoder().encode(url)), 2000)
+  const path = '/.well-known/lnurlp/alice'
+  const valid = 'https://pay.wallet.org' + path
+  expect(lightningAddressInput('lightning:' + encode(valid))).toBe('alice@pay.wallet.org')
+  for (const url of [
+    valid + '?token=x',
+    valid + '#x',
+    'https://user@pay.wallet.org' + path,
+    'https://localhost' + path,
+    'http://pay.wallet.org' + path,
+    'https://pay.wallet.org/withdraw/123',
+  ]) {
+    expect(lightningAddressInput(encode(url))).toBeUndefined()
+  }
+  expect(lightningAddressInput(encode(valid) + 'x')).toBeUndefined()
 })
