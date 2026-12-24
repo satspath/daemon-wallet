@@ -161,6 +161,8 @@ export function createBip353Service({
       network: NETWORK_NAME,
       enabled: !!target,
       fixed: target?.fixed === true,
+      // The owner turned it off, so a wallet must not publish it again on its own.
+      onchain_off: state.onchainOff === true,
       verification_status: target ? 'verified' : 'none',
       current_address: target?.address ?? null,
       // Approved by the alias owner. Nothing here proves who runs the node behind it.
@@ -197,6 +199,7 @@ export function createBip353Service({
     await store.put(key, { payments: [], ...known, address, index, hash: target.hash, assignedAt: at, retiredAt: null })
     await audit(state, action, { hash: target.hash, index, address, from: before?.address ?? null })
     state.target = { ...target, index, address }
+    state.onchainOff = false
     pointDns(state)
     await save(state)
   }
@@ -375,6 +378,7 @@ export function createBip353Service({
         dnsPaymentUri({ onchain: address, bolt12: state.offer?.value }, now())
         await store.delete('proof')
         state.target = { owner, address, fixed: true, provenAt: now() }
+        state.onchainOff = false
         pointDns(state)
         await audit(state, 'boarding_authorized', { address })
         await save(state)
@@ -461,6 +465,7 @@ export function createBip353Service({
       serial(async () => {
         const state = await loadCurrent()
         await store.delete('proof')
+        state.onchainOff = true
         await removeTarget(state, 'disable')
         await reconcile(state, mode() === 'on' ? state.dns.uri : null)
         await plan(state)

@@ -105,13 +105,25 @@ interface Props {
   /** Prefills the form when this device already has the descriptor. */
   descriptor?: string
   boarding?: () => ReturnType<typeof prepareBoarding>
+  /** The owner just saved the payment rails: publish the wallet's own address if Phoenix keeps working. */
+  autoPublish?: boolean
+  /** The alias takes Lightning through LNURL, which Phoenix only tries when the name has no record. */
+  lightning?: boolean
   sign: AliasSigner
   /** The development mock: nothing reaches DNS. */
   local?: boolean
 }
 
 /** BIP-353 at the alias: on-chain wallet, optional BOLT12 offer, and the one URI published for both. */
-export default function Bip353Panel({ alias, descriptor = '', sign, boarding, local = false }: Props) {
+export default function Bip353Panel({
+  alias,
+  descriptor = '',
+  sign,
+  boarding,
+  autoPublish = false,
+  lightning = true,
+  local = false,
+}: Props) {
   const { t } = useTranslation()
   const id = useId()
   const [status, setStatus] = useState<Bip353Status>()
@@ -126,7 +138,9 @@ export default function Bip353Panel({ alias, descriptor = '', sign, boarding, lo
   const [confirmOff, setConfirmOff] = useState(false)
   const [error, setError] = useState('')
   const [copied, setCopied] = useState('')
+  const [offerSaved, setOfferSaved] = useState(false)
   const mounted = useRef(true)
+  const autoTried = useRef(false)
 
   const load = useCallback(async () => {
     try {
@@ -156,8 +170,6 @@ export default function Bip353Panel({ alias, descriptor = '', sign, boarding, lo
     if (!boarding || status?.enabled) setNative(undefined)
   }, [boarding, status?.enabled])
 
-  if (!status) return null
-
   const run = async (work: () => Promise<void>) => {
     setBusy(true)
     setError('')
@@ -171,6 +183,25 @@ export default function Bip353Panel({ alias, descriptor = '', sign, boarding, lo
       setBusy(false)
     }
   }
+  const canAuto = !!boarding && !!status && !status.enabled && !status.onchain_off
+  const autoReady =
+    canAuto && !busy && !editing && !native && (offerSaved || autoPublish) && (!!status?.bolt12 || !lightning)
+  useEffect(() => {
+    if (!offerSaved && !autoPublish) autoTried.current = false
+    if (!autoReady || autoTried.current || !boarding) return
+    autoTried.current = true
+    void run(async () => {
+      try {
+        setStatus(await (await boarding()).publish())
+      } catch (e) {
+        // Another record holds the name. Nobody pressed anything, and the button explains it.
+        if (!(e instanceof Bip353Failure && e.code === 'dns_busy')) throw e
+      }
+    })
+  })
+
+  if (!status) return null
+
   const close = () => {
     setEditing(false)
     setProof(undefined)
@@ -212,6 +243,7 @@ export default function Bip353Panel({ alias, descriptor = '', sign, boarding, lo
   const saveOffer = (offer: string | null) =>
     run(async () => {
       setStatus(await setBip353Offer(alias, offer, sign))
+      setOfferSaved(offer !== null)
       closeOffer()
     })
   const copy = async (what: string, value: string) => {
@@ -487,6 +519,7 @@ export default function Bip353Panel({ alias, descriptor = '', sign, boarding, lo
                 </dd>
               </dl>
               <p className='m-0'>{t('bip353.offerUnproven')}</p>
+              {canAuto ? <p className='m-0'>{t('bip353.auto')}</p> : null}
               <Button
                 label={busy ? t('bip353.working') : t('bip353.offerSave')}
                 disabled={busy}

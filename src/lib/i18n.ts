@@ -415,6 +415,7 @@ export const translations = {
       offerExpires: 'Expires {date}. It is removed two hours earlier.',
       preview: 'Payment link to publish',
       offerSave: 'Approve and publish',
+      auto: 'The fixed Bitcoin address of this wallet will also be published in the same record, for wallets that pay on-chain.',
       offerUnproven:
         'SatsPath checked the format only. It cannot tell who owns this offer or whether its node is online. Make a small test payment.',
       errOffer: 'That is not a valid BOLT12 offer for Bitcoin mainnet.',
@@ -1960,6 +1961,7 @@ export const translations = {
       offerExpires: 'Caduca el {date}. Se retira dos horas antes.',
       preview: 'Enlace de pago que se publicará',
       offerSave: 'Aprobar y publicar',
+      auto: 'La dirección fija de Bitcoin de esta wallet también se publicará en el mismo registro, para las wallets que pagan on-chain.',
       offerUnproven:
         'SatsPath solo comprobó el formato. No puede saber de quién es esta oferta ni si su nodo está disponible. Haz un pago pequeño de prueba.',
       errOffer: 'Eso no es una oferta BOLT12 válida para Bitcoin mainnet.',
@@ -3517,6 +3519,7 @@ export const translations = {
       offerExpires: 'Expira em {date}. É removida duas horas antes.',
       preview: 'Link de pagamento a publicar',
       offerSave: 'Aprovar e publicar',
+      auto: 'O endereço fixo de Bitcoin desta carteira também será publicado no mesmo registro, para as carteiras que pagam on-chain.',
       offerUnproven:
         'A SatsPath verificou só o formato. Não pode saber de quem é esta oferta nem se o nó está disponível. Faça um pequeno pagamento de teste.',
       errOffer: 'Isso não é uma oferta BOLT12 válida para a Bitcoin mainnet.',
