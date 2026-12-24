@@ -30,9 +30,11 @@ export function esploraChain({
       clearTimeout(timer)
     }
   }
-  const get = (path, read) =>
+  // Only lookups that stand alone race. A payment and the tip decide a rotation together, so they keep
+  // the order of the list and change server only when one fails.
+  const get = (path, read, race = false) =>
     new Promise((resolve, reject) => {
-      const queue = [...urls].sort((a, b) => isResting(a) - isResting(b))
+      const queue = race ? [...urls].sort((a, b) => isResting(a) - isResting(b)) : [...urls]
       const open = new Set()
       let done = false
       let timer
@@ -47,7 +49,7 @@ export function esploraChain({
         }
         const abort = new AbortController()
         open.add(abort)
-        if (queue.length)
+        if (race && queue.length)
           timer = setTimeout(() => {
             rest(url)
             next()
@@ -73,10 +75,14 @@ export function esploraChain({
     })
   return {
     used: (address) =>
-      get(`/address/${address}`, ({ chain_stats: chain, mempool_stats: mempool }) => {
-        if (!validCount(chain.tx_count) || !validCount(mempool.tx_count)) throw new Error()
-        return chain.tx_count > 0 || mempool.tx_count > 0
-      }),
+      get(
+        `/address/${address}`,
+        ({ chain_stats: chain, mempool_stats: mempool }) => {
+          if (!validCount(chain.tx_count) || !validCount(mempool.tx_count)) throw new Error()
+          return chain.tx_count > 0 || mempool.tx_count > 0
+        },
+        true,
+      ),
     payments: (address) =>
       get(`/address/${address}/txs`, (txs) => {
         if (!Array.isArray(txs)) throw new Error()

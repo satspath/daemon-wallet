@@ -727,3 +727,19 @@ test('a payment that vanishes does not leave a gap, and payments since the last 
   for (let i = 0; i < 20; i += 1) pay(env.world, wallet.address(i), 900_000)
   assert.equal((await env.service.register('o1', wallet.descriptor)).index, 20)
 })
+
+test('payments and the tip come from the first server while it answers, even if it is slow', async () => {
+  const asked = []
+  const chain = esploraChain({
+    urls: ['https://first', 'https://second'],
+    hedgeMs: 5,
+    fetchImpl: async (url) => {
+      asked.push(new URL(url).hostname)
+      if (url.startsWith('https://first')) await new Promise((resolve) => setTimeout(resolve, 30))
+      return Response.json(url.endsWith('/txs') ? [] : 900_000)
+    },
+  })
+  await chain.payments('address')
+  assert.equal(await chain.tip(), 900_000)
+  assert.deepEqual(asked, ['first', 'first'])
+})
