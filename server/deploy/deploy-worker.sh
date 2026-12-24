@@ -10,6 +10,8 @@ umask 077
     exit 1
 }
 
+BIP353=${BIP353:-off}
+[[ "$BIP353" =~ ^(on|off|withdraw)$ ]]
 wallet=$(pwd)
 stage=$(mktemp -d "$RUNNER_TEMP/worker.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT
@@ -31,6 +33,7 @@ if [[ ! -f wrangler.toml ]]; then cd edge; fi
 git apply --check "$wallet/server/aliases/v2-worker.patch" 2>"$stage/patch.log"
 git apply "$wallet/server/aliases/v2-worker.patch" 2>>"$stage/patch.log"
 cp "$wallet"/server/aliases/{v2,v2-worker,lightning}.mjs .
+cp -R "$wallet"/bip353-bundle/{bip353-worker.mjs,dnssec-sdk.mjs,bip353-sdk} .
 phase='run the private Worker tests'
 node --test ./*.test.mjs >"$stage/test.log" 2>&1
 
@@ -41,9 +44,12 @@ export WRANGLER_SEND_METRICS=false WRANGLER_HIDE_BANNER=true
 "$wrangler" deploy --dry-run --var "WALLET_REVISION:$GITHUB_SHA" >"$stage/build.log" 2>&1
 phase='verify the existing Worker secret'
 export CLOUDFLARE_API_TOKEN=$cloud_token
-"$wrangler" secret list --format json 2>"$stage/secret.log" | jq -e 'any(.[]; .name == "FOUNDERS_CODE")' >/dev/null
+"$wrangler" secret list --format json 2>"$stage/secret.log" | jq -e --arg mode "$BIP353" '
+  any(.[]; .name == "FOUNDERS_CODE") and
+  ($mode == "off" or (any(.[]; .name == "BIP353_KEY") and any(.[]; .name == "DNS_ZONE_ID") and
+  any(.[]; .name == "DNS_TOKEN" or .name == "BIP353_DNS_TOKEN")))' >/dev/null
 phase='deploy the Worker'
-"$wrangler" deploy --keep-vars --var "WALLET_REVISION:$GITHUB_SHA" >"$stage/deploy.log" 2>&1
+"$wrangler" deploy --keep-vars --var "BIP353:$BIP353" --var "WALLET_REVISION:$GITHUB_SHA" >"$stage/deploy.log" 2>&1
 unset CLOUDFLARE_API_TOKEN cloud_token
 cd "$wallet"
 phase='verify the deployed Worker'
