@@ -39,7 +39,7 @@ const show = (routes: ExternalRoutes) => {
   }
   saveAliasSession(session)
   return render(
-    <NavigationContext.Provider value={mockNavigationContextValue as any}>
+    <NavigationContext.Provider value={mockNavigationContextValue}>
       <AliasHome />
     </NavigationContext.Provider>,
   )

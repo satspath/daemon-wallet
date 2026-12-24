@@ -219,7 +219,10 @@ export async function checkNewDestinations(next: ExternalRoutes, prev: ExternalR
     const ln = publicRoutes(routes).lightning
     return [ln?.address, ln?.fallback].filter((a): a is string => !!a)
   }
-  if (next.lightning?.kind === 'lnurl') throw new AliasControlFailure('provider_not_allowed')
+  if (next.lightning?.kind === 'lnurl') {
+    if (prev.lightning?.kind === 'lnurl' && prev.lightning.lnurl === next.lightning.lnurl) return
+    throw new AliasControlFailure('provider_not_allowed')
+  }
   const known = addresses(prev)
   for (const address of addresses(next))
     if (!known.includes(address)) await request('/lightning?address=' + encodeURIComponent(address))

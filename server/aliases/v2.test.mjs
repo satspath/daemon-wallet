@@ -325,6 +325,23 @@ test('a destination that does not answer or is not approved cannot be added', as
   assert.equal((await probe('truja@satspath.com')).status, 400)
 })
 
+test('an existing published LNURL can be kept during unrelated route updates', async () => {
+  const s = setup()
+  const owner = await makeAuthenticator()
+  await s.register(owner)
+  const lnurl = 'LNURL1' + 'Q'.repeat(30)
+  const stored = await s.store.get('alias:' + ALIAS)
+  stored.routes = { ...stored.routes, lightning: { lnurl } }
+  await s.store.put('alias:' + ALIAS, stored)
+  const updatedOnchain = { addresses: ['bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr'] }
+  assert.equal((await s.update(owner, ALIAS, { onchain: updatedOnchain, lightning: { lnurl } }, 1)).status, 200)
+  assert.equal(
+    (await s.update(owner, ALIAS, { onchain: updatedOnchain, lightning: { lnurl: 'LNURL1' + 'P'.repeat(30) } }, 2)).body
+      .error,
+    'provider_not_allowed',
+  )
+})
+
 test('another passkey cannot redirect payments, and the public record hides inactive routes', async () => {
   const s = setup()
   const owner = await makeAuthenticator()

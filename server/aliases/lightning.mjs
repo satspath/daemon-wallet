@@ -32,9 +32,15 @@ export const selectDestinations = (lightning) =>
 
 async function readJson(response) {
   // Redirects are refused rather than followed: approved providers answer directly.
-  if (response.status !== 200 || response.redirected) throw new Error('status')
+  if (response.status !== 200 || response.redirected) {
+    await response.body?.cancel?.().catch(() => {})
+    throw new Error('status')
+  }
   const type = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
-  if (type !== 'application/json' || !response.body) throw new Error('type')
+  if (type !== 'application/json' || !response.body) {
+    await response.body?.cancel?.().catch(() => {})
+    throw new Error('type')
+  }
   const reader = response.body.getReader()
   const bytes = new Uint8Array(MAX_BYTES)
   let size = 0
@@ -95,6 +101,7 @@ export function createLightningResolver({
     try {
       return await Promise.race([lookup(), deadline])
     } catch {
+      controller.abort()
       throw new LightningError('lightning_unavailable')
     } finally {
       clearTimeout(timer)

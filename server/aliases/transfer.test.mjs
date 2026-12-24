@@ -110,9 +110,10 @@ test('only the two previously pinned TXT records can be changed', async () => {
   let writes = 0
   const deps = {
     isExact: (row, s) => row.content === s,
-    listRecords: async (_, name) => [
-      { id: 'a'.repeat(32), content: name.includes('.btc.') ? 'bitcoin:oldbtc' : 'bitcoin:?ark=old' },
-    ],
+    listRecords: async (_, name) =>
+      name.includes('.ark.')
+        ? []
+        : [{ id: 'a'.repeat(32), content: name.includes('.btc.') ? 'bitcoin:oldbtc' : 'bitcoin:?ark=old' }],
     request: async (_, init) => {
       const { patches } = JSON.parse(init.body)
       writes++

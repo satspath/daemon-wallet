@@ -5,7 +5,8 @@ import { copyFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { createLightningResolver, lnurlpName, selectDestinations } from './lightning.mjs'
+import { createHash } from 'node:crypto'
+import { createLightningResolver, lnurlpName, lnurlReply, selectDestinations } from './lightning.mjs'
 import { isPublicIp, pinnedFetch, publicLookup } from './pinned-fetch.mjs'
 import { AliasV2, payAliasV2, takenInV2 } from './v2-worker.mjs'
 
@@ -44,6 +45,34 @@ test('requests only the LUD-16 endpoint of the provider and keeps every field', 
   assert.deepEqual(calls, [['https://blink.sv/.well-known/lnurlp/alice', 'manual']])
   assert.deepEqual(pay, payFor(A))
   assert.equal(pay.metadata, metadataFor(A))
+  const wire = await lnurlReply(pay).json()
+  assert.equal(wire.metadata, metadataFor(A))
+  assert.equal(
+    createHash('sha256').update(wire.metadata, 'utf8').digest('hex'),
+    createHash('sha256').update(metadataFor(A), 'utf8').digest('hex'),
+  )
+})
+
+test('cancels upstream response bodies and aborts on rejected answers', async () => {
+  for (const init of [
+    { status: 503, headers: { 'content-type': 'application/json' } },
+    { status: 200, headers: { 'content-type': 'text/html' } },
+  ]) {
+    let cancelled = false
+    let aborted = false
+    const body = new ReadableStream({
+      cancel() {
+        cancelled = true
+      },
+    })
+    const r = resolver(async (_, { signal }) => {
+      signal.addEventListener('abort', () => (aborted = true))
+      return new Response(body, init)
+    })
+    await assert.rejects(r.resolveAddress(A), unavailable)
+    assert.equal(cancelled, true)
+    assert.equal(aborted, true)
+  }
 })
 
 test('refuses unusable provider answers', async () => {

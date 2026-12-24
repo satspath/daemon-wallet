@@ -46,10 +46,17 @@ export default function aliasMock(): Plugin {
           headers,
           body: req.method === 'GET' || req.method === 'HEAD' ? undefined : Buffer.concat(chunks),
         }
-        // The host names the alias domain in production. Localhost stands in for both.
+        // The host names the alias domain in production. Localhost stands in for both unless `?domain=` names one.
+        const parsedUrl = new URL(path, `http://localhost:${port}`)
+        const requestedDomain = payee ? parsedUrl.searchParams.get('domain') : null
+        const hosts = payee
+          ? requestedDomain && ALIAS_HOSTS.includes(requestedDomain)
+            ? [requestedDomain]
+            : ALIAS_HOSTS
+          : [`localhost:${port}`]
         let response: Response | null = null
-        for (const host of payee ? ALIAS_HOSTS : [`localhost:${port}`])
-          response ??= await service.handle(new Request(`http://${host}${path}`, init))
+        for (const host of hosts)
+          response ??= await service.handle(new Request(`http://${host}${parsedUrl.pathname}${parsedUrl.search}`, init))
         if (!response) return next()
         res.statusCode = response.status
         response.headers.forEach((value, key) => res.setHeader(key, value))

@@ -384,7 +384,7 @@ test('Cloudflare replaceDns uses deterministic non-payable markers, supports ret
   let batches = 0
   const cf = {
     isExact: (row, raw, quoted) => row.type === 'TXT' && (row.content === raw || row.content === quoted),
-    listRecords: async (_, name) => [records.get(name)],
+    listRecords: async (_, name) => (records.has(name) ? [records.get(name)] : []),
     request: async (_, init) => {
       batches++
       const { patches } = JSON.parse(init.body)
@@ -545,7 +545,7 @@ test('Cloudflare replaceDns handles hosted Lightning profile commitments, migrat
     isExact: (row, raw, quoted) => row.type === 'TXT' && (row.content === raw || row.content === quoted),
     listRecords: async (_, name) => {
       listCalls++
-      return [records.get(name)]
+      return records.has(name) ? [records.get(name)] : []
     },
     request: async (_, init) => {
       batches++
@@ -658,7 +658,7 @@ test('Cloudflare replaceDns handles hosted Lightning profile commitments, migrat
   ])
   const founderCf = {
     ...cf,
-    listRecords: async (_, name) => [founderRecords.get(name)],
+    listRecords: async (_, name) => (founderRecords.has(name) ? [founderRecords.get(name)] : []),
     request: async (_, init) => {
       const { patches } = JSON.parse(init.body)
       for (const p of patches) founderRecords.set(p.name, { id: p.id, type: 'TXT', content: p.content })
@@ -698,7 +698,7 @@ test('Cloudflare replaceDns handles hosted Lightning profile commitments, migrat
     ])
     const localCf = {
       ...cf,
-      listRecords: async (_, name) => [local.get(name)],
+      listRecords: async (_, name) => (local.has(name) ? [local.get(name)] : []),
       request: async (_, init) => {
         const { patches } = JSON.parse(init.body)
         for (const p of patches) local.set(p.name, { id: p.id, type: 'TXT', content: p.content })

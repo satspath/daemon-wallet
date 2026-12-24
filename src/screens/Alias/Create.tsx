@@ -1,4 +1,4 @@
-import { type ChangeEvent, useContext, useEffect, useMemo, useState } from 'react'
+import { type ChangeEvent, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Fingerprint } from 'lucide-react'
 import Button from '../../components/Button'
 import ButtonsOnBottom from '../../components/ButtonsOnBottom'
@@ -44,6 +44,7 @@ export default function AliasCreate() {
   const [checking, setChecking] = useState(false)
   const [claiming, setClaiming] = useState(false)
   const [error, setError] = useState('')
+  const checkSeq = useRef(0)
 
   const alias = `${name}@${domain}`
   const validName = isAliasName(name)
@@ -51,6 +52,13 @@ export default function AliasCreate() {
   const live = aliasServiceAvailable()
   const walletClaim = !live && isExactTesterAuthOrigin()
   const { setInitInfo } = useContext(FlowContext)
+
+  useEffect(
+    () => () => {
+      checkSeq.current += 1
+    },
+    [],
+  )
 
   // Debounced availability check; nothing is sent while the name is invalid.
   useEffect(() => {
@@ -74,6 +82,8 @@ export default function AliasCreate() {
     : validName && availability !== 'taken' && availability !== 'checking' && (!needsCode || !!foundersCode)
 
   const back = () => {
+    checkSeq.current += 1
+    setChecking(false)
     setError('')
     if (step === 'review') return setStep('routes')
     if (step === 'routes') {
@@ -86,16 +96,19 @@ export default function AliasCreate() {
   const nextFromRoutes = async () => {
     setShowRouteErrors(true)
     if (!parsed.routes) return
+    const seq = ++checkSeq.current
     setError('')
     setChecking(true)
     try {
       // Before the passkey exists, so a mistyped destination does not leave an orphan credential.
       if (live) await checkNewDestinations(parsed.routes)
+      if (checkSeq.current !== seq) return
       setStep('review')
     } catch (e) {
+      if (checkSeq.current !== seq) return
       setError(controlErrorText(e instanceof AliasControlFailure ? e.code : 'failed', t))
     } finally {
-      setChecking(false)
+      if (checkSeq.current === seq) setChecking(false)
     }
   }
 
@@ -140,7 +153,7 @@ export default function AliasCreate() {
               ? t('ownAlias.routesTitle')
               : t('ownAlias.reviewTitle')
         }
-        back={back}
+        back={!checking && !claiming ? back : undefined}
       />
       <Content noRefresh>
         <Padded>

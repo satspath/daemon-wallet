@@ -632,7 +632,7 @@ function AliasRailsEditor({
               onClick={() => void copyToClipboard(lightningAliasLnurl(alias))}
               testId='alias-rails-lnurl-copy'
             />
-            <LightningAliasCheck alias={alias} />
+            <LightningAliasCheck key={state.revision} alias={alias} />
           </div>
         </details>
       ) : null}

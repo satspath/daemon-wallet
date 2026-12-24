@@ -39,29 +39,47 @@ if (alias) {
     redirect: 'error',
     signal: AbortSignal.timeout(15_000),
   })
-  served = await response.json()
-  report(served.tag === 'payRequest', `${alias} returns a payRequest`)
-  for (const key of ['callback', 'metadata', 'minSendable', 'maxSendable', 'tag'])
-    report(served[key] === expected[key], `${alias} ${key} is identical to the provider's`)
-  const missing = Object.keys(expected).filter((k) => JSON.stringify(served[k]) !== JSON.stringify(expected[k]))
-  report(!missing.length, `${alias} keeps every extension${missing.length ? '; differs in ' + missing.join(', ') : ''}`)
-  report(/no-store/.test(response.headers.get('cache-control') ?? ''), 'response is not cached')
-  report(response.headers.get('access-control-allow-origin') === '*', 'browser wallets may read it')
+  report(response.status === 200, `${alias} returns HTTP 200 (got ${response.status})`)
+  if (response.status === 200) {
+    served = await response.json()
+    report(served.tag === 'payRequest', `${alias} returns a payRequest`)
+    report(
+      Number.isSafeInteger(served.minSendable) &&
+        Number.isSafeInteger(served.maxSendable) &&
+        served.minSendable >= 1 &&
+        served.maxSendable >= served.minSendable,
+      `${alias} limits are valid millisatoshi integers (${served.minSendable}–${served.maxSendable} msat)`,
+    )
+    report(typeof served.metadata === 'string', `${alias} metadata is a serialized JSON string`)
+    for (const key of ['callback', 'metadata', 'minSendable', 'maxSendable', 'tag'])
+      report(served[key] === expected[key], `${alias} ${key} is identical to the provider's`)
+    const missing = Object.keys(expected).filter((k) => JSON.stringify(served[k]) !== JSON.stringify(expected[k]))
+    report(
+      !missing.length,
+      `${alias} keeps every extension${missing.length ? '; differs in ' + missing.join(', ') : ''}`,
+    )
+    report(/no-store/.test(response.headers.get('cache-control') ?? ''), 'response is not cached')
+    report(response.headers.get('access-control-allow-origin') === '*', 'browser wallets may read it')
+  }
 }
 
 if (wantInvoice && !failed) {
   const url = new URL(served.callback)
   url.searchParams.set('amount', String(served.minSendable))
-  const { pr } = await (await pinnedFetch(url.href, { signal: AbortSignal.timeout(15_000) })).json()
-  const { sections, expiry = 3600 } = bolt11.decode(pr)
-  const value = (name) => sections.find((s) => s.name === name)?.value
-  const left = value('timestamp') + expiry - Date.now() / 1000
-  report(value('coin_network')?.bech32 === 'bc', 'invoice is for Bitcoin mainnet')
-  report(Number(value('amount')) === served.minSendable, `invoice amount is ${served.minSendable} msat`)
-  report(left > 0, `invoice expires in ${Math.round(left)} s`)
-  report(
-    value('description_hash') === createHash('sha256').update(served.metadata, 'utf8').digest('hex'),
-    'invoice description hash commits to the metadata served',
-  )
+  const invoiceResponse = await pinnedFetch(url.href, { signal: AbortSignal.timeout(15_000) })
+  report(invoiceResponse.ok, `invoice callback returns HTTP 2xx (got ${invoiceResponse.status})`)
+  if (invoiceResponse.ok) {
+    const { pr } = await invoiceResponse.json()
+    const { sections, expiry = 3600 } = bolt11.decode(pr)
+    const value = (name) => sections.find((s) => s.name === name)?.value
+    const left = value('timestamp') + expiry - Date.now() / 1000
+    report(value('coin_network')?.bech32 === 'bc', 'invoice is for Bitcoin mainnet')
+    report(Number(value('amount')) === served.minSendable, `invoice amount is ${served.minSendable} msat`)
+    report(left > 0, `invoice expires in ${Math.round(left)} s`)
+    report(
+      value('description_hash') === createHash('sha256').update(served.metadata, 'utf8').digest('hex'),
+      'invoice description hash commits to the metadata served',
+    )
+  }
 }
 process.exitCode = failed ? 1 : 0

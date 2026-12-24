@@ -162,7 +162,7 @@ export default function RoutesForm({
                 testId='alias-lightning-swap'
               />
             ) : null}
-            {parsed.lightning?.ok ? (
+            {parsed.lightning?.ok && parsed.lightning.value.kind === 'address' ? (
               <Toggle
                 checked={!draft.lightningOff}
                 onClick={() => onChange({ ...draft, lightningOff: !draft.lightningOff })}

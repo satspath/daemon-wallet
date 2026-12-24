@@ -273,7 +273,7 @@ export function createAliasService({
    */
   const checkAddedLightning = async (next, prev) => {
     if (!next) return null
-    if (next.lnurl !== undefined) return 'provider_not_allowed'
+    if (next.lnurl !== undefined) return prev?.lnurl === next.lnurl ? null : 'provider_not_allowed'
     const known = [prev?.address, prev?.fallback]
     for (const address of [next.address, next.fallback]) {
       if (!address || known.includes(address)) continue

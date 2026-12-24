@@ -146,9 +146,10 @@ export async function payAliasV2(request, env, { slot, isProtectedName, checkHos
 /** For the v1 registration: it must refuse names held here. Throws if the registry cannot answer. */
 export async function takenInV2(env, name, domain) {
   const registry = env.ALIAS_V2.get(env.ALIAS_V2.idFromName('registry'))
-  const { status } = await registry.fetch(ROUTE_URL + name + '@' + domain)
-  if (status !== 200 && status !== 404) throw new Error('alias_v2')
-  return status === 200
+  const response = await registry.fetch(ROUTE_URL + name + '@' + domain)
+  await response.body?.cancel?.().catch(() => {})
+  if (response.status !== 200 && response.status !== 404) throw new Error('alias_v2')
+  return response.status === 200
 }
 
 // One registry keeps alias ownership, the reverse credential index and challenges

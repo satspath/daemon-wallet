@@ -117,6 +117,7 @@ test('never touches unrelated, duplicated or missing records', async () => {
   const both = legacy()
   both.add(ARK, 'bitcoin:?ark=' + row.arkAddress)
   await assert.rejects(replaceDns(on, row, row, both), /ambiguous DNS/)
+  await assert.rejects(replaceDns({}, row, row, both), /ambiguous DNS/)
 
   const missing = zone({ [BTC]: 'bitcoin:' + row.onchainAddress })
   await assert.rejects(replaceDns(on, row, row, missing), /ambiguous DNS/)

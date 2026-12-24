@@ -47,7 +47,7 @@ export async function replaceDns(env, old, next, { listRecords, request, isExact
     const name = nameFor(btc ? 'btc.' : split ? 'ark.' : '')
     let rows = await list(name)
     let from = name
-    if (!btc && (split || rows.length === 0)) {
+    if (!btc) {
       const other = nameFor(split ? '' : 'ark.')
       const others = await list(other)
       if (others.length) {
