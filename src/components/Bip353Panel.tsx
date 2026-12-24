@@ -165,6 +165,7 @@ export default function Bip353Panel({ alias, descriptor = '', sign, local = fals
     setEditing(false)
     setProof(undefined)
     setSignature('')
+    setConfirmOff(false)
     setError('')
   }
   const request = () => {
@@ -190,6 +191,7 @@ export default function Bip353Panel({ alias, descriptor = '', sign, local = fals
   const closeOffer = () => {
     setOfferText(undefined)
     setReview(undefined)
+    setConfirmOff(false)
     setError('')
   }
   const reviewOffer = () =>
@@ -257,7 +259,15 @@ export default function Bip353Panel({ alias, descriptor = '', sign, local = fals
             {status.current_address}
           </code>
           <p className='m-0 text-muted-foreground'>{t('bip353.reuse')}</p>
-          <Button secondary label={t('bip353.change')} disabled={busy} onClick={() => setEditing(true)} />
+          <Button
+            secondary
+            label={t('bip353.change')}
+            disabled={busy}
+            onClick={() => {
+              setConfirmOff(false)
+              setEditing(true)
+            }}
+          />
           <Button
             secondary
             label={busy ? t('bip353.working') : confirmOff ? t('bip353.offConfirm') : t('bip353.off')}
@@ -269,7 +279,16 @@ export default function Bip353Panel({ alias, descriptor = '', sign, local = fals
       ) : null}
 
       {!status.enabled && !editing ? (
-        <Button secondary label={t('bip353.start')} onClick={() => setEditing(true)} testId='bip353-start' />
+        <Button
+          secondary
+          label={t('bip353.start')}
+          disabled={busy}
+          onClick={() => {
+            setConfirmOff(false)
+            setEditing(true)
+          }}
+          testId='bip353-start'
+        />
       ) : null}
 
       {editing && !proof ? (
@@ -369,7 +388,10 @@ export default function Bip353Panel({ alias, descriptor = '', sign, local = fals
             secondary
             label={status.bolt12 ? t('bip353.offerChange') : t('bip353.offerAdd')}
             disabled={busy}
-            onClick={() => setOfferText('')}
+            onClick={() => {
+              setConfirmOff(false)
+              setOfferText('')
+            }}
             testId='bip353-offer-add'
           />
           {status.bolt12 ? (

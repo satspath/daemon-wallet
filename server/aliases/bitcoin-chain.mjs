@@ -11,6 +11,7 @@ export function esploraChain({ urls = ESPLORA, fetchImpl = (...args) => fetch(..
       try {
         const response = await fetchImpl(url + path, { redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS) })
         if (response.ok) return read(await response.json())
+        await response.body?.cancel?.().catch(() => {})
       } catch {
         // Try the next server.
       }
@@ -27,16 +28,22 @@ export function esploraChain({ urls = ESPLORA, fetchImpl = (...args) => fetch(..
     payments: (address) =>
       get(`/address/${address}/txs`, (txs) => {
         if (!Array.isArray(txs)) throw new Error()
-        for (const { status } of txs) {
-          if (typeof status.confirmed !== 'boolean' || (status.confirmed && !validCount(status.block_height)))
-            throw new Error()
-        }
         return txs
-          .map((tx) => ({
-            txid: tx.txid,
-            sats: tx.vout.reduce((sum, out) => sum + (out.scriptpubkey_address === address ? out.value : 0), 0),
-            height: tx.status.confirmed ? tx.status.block_height : null,
-          }))
+          .map((tx) => {
+            if (typeof tx?.txid !== 'string' || !Array.isArray(tx.vout) || typeof tx.status?.confirmed !== 'boolean')
+              throw new Error()
+            if (tx.status.confirmed && !validCount(tx.status.block_height)) throw new Error()
+            const sats = tx.vout.reduce((sum, out) => {
+              if (out?.scriptpubkey_address !== address) return sum
+              if (!Number.isSafeInteger(out.value)) throw new Error()
+              return sum + out.value
+            }, 0)
+            return {
+              txid: tx.txid,
+              sats,
+              height: tx.status.confirmed ? tx.status.block_height : null,
+            }
+          })
           .filter((tx) => tx.sats > 0)
       }),
     tip: () =>

@@ -40,7 +40,7 @@ function world() {
   }
   const verifyDns = async (alias) => {
     const [row] = await publisher.getRecord(recordName(alias))
-    return row ? { ok: true, uri: row.value } : { ok: false, code: 'missing' }
+    return row ? { ok: true, uri: row.value, ttl: publisher.ttl } : { ok: false, code: 'missing' }
   }
   const AliasBip353 = defineAliasBip353({ slot, chain, publisher, verifyDns })
   const env = {
@@ -79,7 +79,7 @@ function world() {
     return { status: response.status, body: await response.json(), headers: response.headers }
   }
   const nonce = async () => (await send('challenge', {})).body.nonce
-  return { env, rows, publisher, paid, object, objects, send, nonce, registry }
+  return { env, rows, publisher, paid, object, objects, send, nonce, registry, deps }
 }
 
 const byPasskey = (w, passkey) => async (action, payload) => {
@@ -243,4 +243,16 @@ test('an offer needs its own approval, and other routes of the alias do not touc
   const bad = { alias: ALIAS, offer: 'lnurl1dp68gurn8ghj7' }
   const refused = await w.send('bip353/offer', { ...bad, ...(await sign('offer', bad)) })
   assert.deepEqual([refused.status, refused.body.error], [422, 'invalid_offer'])
+})
+
+test('awaits async verifyOwner strictly and refuses POST queries', async () => {
+  const w = world()
+  const wallet = testWallet()
+  w.deps.verifyOwner = async (address, proof, message) =>
+    proof.key === address && proof.signed === b64url.encode(message)
+  assert.equal((await w.send('bip353/disable?x=1', { alias: V1 })).status, 400)
+  assert.equal((await enable(w, V1, byWallet(w, 'ark1other'), wallet)).status, 403)
+  assert.equal((await enable(w, V1, byWallet(w, 'ark1truja'), wallet)).status, 200)
+  w.deps.verifyOwner = async () => 'yes'
+  assert.equal((await w.send('bip353/disable', { alias: V1, ...(await byWallet(w, 'ark1truja')('disable', { alias: V1 })) })).status, 403)
 })

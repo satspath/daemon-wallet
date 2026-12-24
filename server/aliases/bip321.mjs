@@ -75,6 +75,8 @@ export function dnsPaymentUri({ onchain, bolt12, ...rest }, now = Date.now()) {
   return uri
 }
 export const MAX_DNS_URI = 2000
+// Room for a taproot address, so adding one later cannot make the record too long.
+export const LONGEST_ADDRESS = 'bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr'
 
 const ONCE = ['amount', 'label', 'message', 'pop']
 

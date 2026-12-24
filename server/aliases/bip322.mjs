@@ -97,6 +97,8 @@ function checkSpend(type, script, { version, lockTime, sequence, scriptSig, witn
   // P2WPKH, native or inside P2SH.
   if (witness.length !== 2) return 'invalid'
   const [signature, pubkey] = witness
+  // BIP-141 WITNESS_PUBKEYTYPE: only compressed keys are valid in segwit v0 P2WPKH.
+  if (pubkey.length !== 33 || (pubkey[0] !== 2 && pubkey[0] !== 3)) return 'invalid'
   const hash = hash160(pubkey)
   const program = OutScript.encode({ type: 'wpkh', hash })
   if (type === 'wpkh') {

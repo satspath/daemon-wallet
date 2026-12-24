@@ -76,7 +76,7 @@ export function cloudflarePublisher({ zoneId, token, ttl = MIN_TTL, fetchImpl = 
       return result
         .filter((row) => row.name === name && ['TXT', 'CNAME'].includes(row.type))
         .map((row) => ({ id: row.id, type: row.type, value: joinTxt(row.content), ours: row.comment === OWNER }))
-        .filter((row) => row.type === 'CNAME' || /^bitcoin:/i.test(row.value))
+        .filter((row) => row.type === 'CNAME' || /^(?:bitcoin:|satspath-rail-disabled=)/i.test(row.value))
         .map(({ type, ...row }) => (type === 'CNAME' ? { ...row, ours: false } : row))
     },
     async createRecord(name, value) {

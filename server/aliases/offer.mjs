@@ -16,6 +16,7 @@ const fail = (code) => {
 }
 
 const MAX_LENGTH = 4096
+export const OFFER_MIN_LIFE_MS = 24 * 60 * 60_000
 
 /**
  * @returns {{ offer: string, expiresAt: number | null, reusable: boolean, description: string | null,

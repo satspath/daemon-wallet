@@ -36,6 +36,7 @@ export async function handleBip353Request(request, env, { slot, verifyOwner }) {
   const { method } = request
   if (method !== 'GET' && method !== 'POST') return error(405, 'method_not_allowed')
   if (method === 'POST' && request.headers.get('origin') !== ORIGIN) return error(403, 'origin')
+  if (method === 'POST' && url.search) return error(400, 'query_not_allowed')
   if (mode(env) === 'off') return error(503, 'bip353_disabled')
   try {
     const key = 'bip353:' + (request.headers.get('cf-connecting-ip') || 'unknown')
@@ -66,9 +67,9 @@ export async function handleBip353Request(request, env, { slot, verifyOwner }) {
         return data.owner
       }
       const owner = walletOwner(row)
-      if (!owner) throw new Bip353Error('forbidden')
+      if (!owner || !proof) throw new Bip353Error('forbidden')
       if (!(await registry('nonce', { nonce })).data.ok) throw new Bip353Error('forbidden')
-      if (!proof || !verifyOwner(row.arkAddress, proof, await challengeFor(action, nonce, payload)))
+      if ((await verifyOwner(row.arkAddress, proof, await challengeFor(action, nonce, payload))) !== true)
         throw new Bip353Error('forbidden')
       return owner
     }

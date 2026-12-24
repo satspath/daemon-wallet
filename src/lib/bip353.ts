@@ -1,9 +1,9 @@
 import type { ServiceWorkerWallet } from '@arkade-os/sdk'
 // Shared with the alias service, so the wallet checks its answers with the same rules.
-import { dnsPaymentUri, PaymentUriError } from '../../server/aliases/bip321.mjs'
+import { dnsPaymentUri, LONGEST_ADDRESS, PaymentUriError } from '../../server/aliases/bip321.mjs'
 import { proofMessage } from '../../server/aliases/bip353-message.mjs'
 import { DescriptorError, descriptorHash, parseDescriptor } from '../../server/aliases/descriptor.mjs'
-import { OfferError, readOffer } from '../../server/aliases/offer.mjs'
+import { OFFER_MIN_LIFE_MS, OfferError, readOffer } from '../../server/aliases/offer.mjs'
 import {
   AliasControlFailure,
   aliasChallenge,
@@ -131,8 +131,10 @@ export interface OfferTerms {
 /** Reads an offer here, with the rules of the service, so the owner can review it before approving. */
 export function checkOffer(text: string): OfferTerms {
   try {
-    const terms = readOffer(text)
+    const now = Date.now()
+    const terms = readOffer(text, now)
     if (!terms.reusable) throw new Bip353Failure('offer_not_reusable')
+    if (terms.expiresAt !== null && terms.expiresAt - now < OFFER_MIN_LIFE_MS) throw new Bip353Failure('offer_expired')
     return terms as OfferTerms
   } catch (e) {
     throw e instanceof OfferError ? new Bip353Failure(e.code) : e
@@ -142,6 +144,7 @@ export function checkOffer(text: string): OfferTerms {
 /** The URI the alias would publish with these instructions. */
 export function previewUri(onchain: string | null, bolt12: string | null): string {
   try {
+    if (bolt12 && !onchain) dnsPaymentUri({ onchain: LONGEST_ADDRESS, bolt12 })
     return dnsPaymentUri({ onchain: onchain ?? undefined, bolt12: bolt12 ?? undefined })
   } catch (e) {
     throw e instanceof PaymentUriError ? new Bip353Failure(e.code) : e

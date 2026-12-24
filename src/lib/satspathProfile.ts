@@ -310,7 +310,7 @@ const resolveArkRecord = async (
   const separate = arkRecordAlias(canonicalAlias)
   try {
     const raw = await resolve(canonicalAlias)
-    if (!separate || !isPaymentRecord(raw)) return { raw, recordAlias: canonicalAlias }
+    if (!separate || !isPaymentRecord(raw) || !isCurrent()) return { raw, recordAlias: canonicalAlias }
   } catch (error) {
     if (!separate || !isCurrent()) throw error
   }

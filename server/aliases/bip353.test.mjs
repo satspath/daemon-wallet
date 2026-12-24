@@ -376,17 +376,20 @@ test('Cloudflare publisher: exact name, own records only, short TTL and no leake
     },
   })
   assert.equal(publisher.ttl, 60)
+  const disabledMarker = 'satspath-rail-disabled=v1;rail=ark;sha256=' + 'a'.repeat(64)
   reply.result = [
     { id: '1', type: 'TXT', name: NAME, content: '"bitcoin:bc1q" "abc"', comment: 'satspath-bip353' },
     { id: '2', type: 'TXT', name: NAME, content: '"BITCOIN:?ark=x"', comment: null },
     { id: '3', type: 'TXT', name: NAME, content: '"v=spf1"' },
     { id: '4', type: 'TXT', name: 'other.' + NAME, content: '"bitcoin:x"' },
     { id: '5', type: 'CNAME', name: NAME, content: 'elsewhere.example' },
+    { id: '6', type: 'TXT', name: NAME, content: `"${disabledMarker}"`, comment: null },
   ]
   assert.deepEqual(await publisher.getRecord(NAME), [
     { id: '1', value: 'bitcoin:bc1qabc', ours: true },
     { id: '2', value: 'BITCOIN:?ark=x', ours: false },
     { id: '5', value: 'elsewhere.example', ours: false },
+    { id: '6', value: disabledMarker, ours: false },
   ])
   reply = { success: true, result: { id: '9' } }
   assert.equal(await publisher.createRecord(NAME, 'bitcoin:bc1q'), '9')
@@ -404,8 +407,12 @@ test('Cloudflare publisher: exact name, own records only, short TTL and no leake
 
 test('Esplora reader: another server on failure, and an outage is never an unused address', async () => {
   const address = 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu'
+  let cancelled = 0
   const answers = {
     [`https://b/address/${address}`]: { chain_stats: { tx_count: 1 }, mempool_stats: { tx_count: 0 } },
+    [`https://a/address/${address}/txs`]: [
+      { txid: 'bad', status: { confirmed: true }, vout: [{ scriptpubkey_address: address, value: 7 }] },
+    ],
     [`https://b/address/${address}/txs`]: [
       {
         txid: 'a',
@@ -417,11 +424,25 @@ test('Esplora reader: another server on failure, and an outage is never an unuse
   }
   const chain = esploraChain({
     urls: ['https://a', 'https://b'],
-    fetchImpl: async (url) => (answers[url] ? Response.json(answers[url]) : new Response('no', { status: 500 })),
+    fetchImpl: async (url) => {
+      if (answers[url]) return Response.json(answers[url])
+      return new Response(new ReadableStream({ cancel: () => void cancelled++ }), { status: 500 })
+    },
   })
   assert.equal(await chain.used(address), true)
+  assert.equal(cancelled, 1)
   assert.deepEqual(await chain.payments(address), [{ txid: 'a', sats: 7, height: 5 }])
   await assert.rejects(chain.tip(), { message: 'chain_unavailable' })
+  assert.equal(cancelled, 3)
+
+  const malformed = esploraChain({
+    urls: ['https://a'],
+    fetchImpl: async () =>
+      Response.json([
+        { txid: 'bad', status: { confirmed: true }, vout: [{ scriptpubkey_address: address, value: 7 }] },
+      ]),
+  })
+  await assert.rejects(malformed.payments(address), { message: 'chain_unavailable' })
 })
 
 test('HTTP: every change is authorized over exactly what it does, and errors stay generic', async () => {
@@ -568,6 +589,7 @@ test('says published only for the exact URI and TTL', async () => {
   for (const stale of [
     { ok: true, uri: 'bitcoin:' + wallet.address(0), ttl: 60 }, // without the offer
     { ok: true, uri: `bitcoin:${wallet.address(0)}?lno=${OFFER}`, ttl: 86_400 },
+    { ok: true, uri: `bitcoin:${wallet.address(0)}?lno=${OFFER}`, ttl: undefined },
     { ok: false, code: 'dnssec_invalid' },
   ]) {
     await env.service.offer('o1', null)

@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { verifyBip322 } from './bip322.mjs'
+import { secp256k1 } from '@noble/curves/secp256k1.js'
+import { ripemd160 } from '@noble/hashes/legacy.js'
+import { sha256 } from '@noble/hashes/sha2.js'
+import { concatBytes } from '@noble/hashes/utils.js'
+import { base64 } from '@scure/base'
+import { Address, NETWORK, OutScript, RawWitness, SigHash, Transaction } from '@scure/btc-signer'
+import { toSpendHash, verifyBip322 } from './bip322.mjs'
 
 // Official vectors of BIP-322 2.2.0 (bitcoin/bips, bip-0322/*.json), merged into one file.
 const vectors = JSON.parse(readFileSync(new URL('./fixtures/bip322-vectors.json', import.meta.url), 'utf8'))
@@ -38,4 +44,21 @@ test('the original form without prefix still verifies, and any other message or 
   assert.notEqual(verifyBip322(other, message, bare).state, 'valid')
   for (const junk of ['', 'smp', 'ful', 'x', null, undefined, 7])
     assert.equal(verifyBip322(address, message, junk).state, 'invalid')
+})
+
+test('P2WPKH rejects an uncompressed 65-byte public key in the witness', () => {
+  const priv = new Uint8Array(32).fill(1)
+  const uncompressed = secp256k1.getPublicKey(priv, false)
+  assert.equal(uncompressed.length, 65)
+  const hash = ripemd160(sha256(uncompressed))
+  const address = Address(NETWORK).encode({ type: 'wpkh', hash })
+  const script = OutScript.encode({ type: 'wpkh', hash })
+  const message = 'test uncompressed wpkh'
+  const tx = new Transaction({ version: 0, lockTime: 0, allowUnknownVersion: true, allowUnknownOutputs: true })
+  tx.addInput({ txid: toSpendHash(message, script), index: 0, sequence: 0 })
+  tx.addOutput({ amount: 0n, script: Uint8Array.of(0x6a) })
+  const digest = tx.preimageWitnessV0(0, OutScript.encode({ type: 'pkh', hash }), SigHash.ALL, 0n)
+  const sig = secp256k1.sign(digest, priv, { prehash: false, format: 'der', lowS: true })
+  const witness = RawWitness.encode([concatBytes(sig, Uint8Array.of(SigHash.ALL)), uncompressed])
+  assert.equal(verifyBip322(address, message, 'smp' + base64.encode(witness)).state, 'invalid')
 })

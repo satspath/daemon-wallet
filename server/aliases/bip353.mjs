@@ -9,11 +9,11 @@
 // What should be published is stored before DNS is touched, and tick() makes DNS match it. A crash
 // or a provider failure at any point is repaired by the next tick, which repeats the same steps.
 import { verifyBip322 } from './bip322.mjs'
-import { PaymentUriError, dnsPaymentUri } from './bip321.mjs'
+import { LONGEST_ADDRESS, PaymentUriError, dnsPaymentUri } from './bip321.mjs'
 import { MAX_TTL, recordName } from './bip353-dns.mjs'
 import { NETWORK_NAME, proofMessage } from './bip353-message.mjs'
 import { DescriptorError, canonicalDescriptor, descriptorHash, parseDescriptor } from './descriptor.mjs'
-import { OfferError, readOffer } from './offer.mjs'
+import { OFFER_MIN_LIFE_MS, OfferError, readOffer } from './offer.mjs'
 
 export const GAP_LIMIT = 20 // Wallets such as Sparrow stop looking after this many unused addresses.
 const SCAN_LIMIT = 200
@@ -26,7 +26,6 @@ const RECHECK_MS = 10 * MINUTE
 const LATE_PER_TICK = 5
 // An offer leaves DNS this long before it expires, so no cache can still hold it. A new one needs more.
 const OFFER_MARGIN_MS = 2 * HOUR
-const OFFER_MIN_LIFE_MS = DAY
 
 export { proofMessage }
 
@@ -62,8 +61,6 @@ export function createSealer(keyBase64) {
 }
 
 const OFF = { status: 'off', uri: null, attempts: 0, error: null, changedAt: 0, checkedAt: 0, verifiedAt: 0 }
-// Room for a taproot address, so adding one later cannot make the record too long.
-const LONGEST_ADDRESS = 'bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr'
 const addressKey = (hash, index) => `address:${hash}:${String(index).padStart(10, '0')}`
 
 /**
@@ -254,8 +251,14 @@ export function createBip353Service({
     const answer = await verifyDns(alias).catch(() => ({ ok: false, code: 'unavailable' }))
     const before = dns.status
     dns.checkedAt = now()
-    // A longer TTL than ours means another record, even with the same text.
-    if (answer.ok && answer.uri === wanted && !(answer.ttl > MAX_TTL))
+    // A longer or missing TTL means another record or an incomplete proof, even with the same text.
+    if (
+      answer.ok &&
+      answer.uri === wanted &&
+      Number.isFinite(answer.ttl) &&
+      answer.ttl >= 0 &&
+      answer.ttl <= MAX_TTL
+    )
       Object.assign(dns, { status: 'published', verifiedAt: now(), error: null })
     else if (answer.code === 'unavailable') dns.error = 'dnssec_unavailable'
     else if (now() - dns.changedAt > (2 * publisher.ttl + 60) * 1000)

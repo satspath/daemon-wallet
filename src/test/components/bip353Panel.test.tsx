@@ -158,6 +158,16 @@ describe('Bitcoin on-chain at an alias', () => {
     ['an LNURL', 'lnurl1dp68gurn8ghj7um9wfmxjcm99e3k7mf0v9cxj0m385ekvcenxc6r2c35', tr.errOffer],
     ['a fixed amount', testOffer({ amount: 5000, description: 'x' }), tr.errOfferFixed],
     ['an expired offer', testOffer({ expiry: 1_700_000_000 }), tr.errOfferExpired],
+    [
+      'an offer expiring in under 24h',
+      testOffer({ expiry: Math.floor((Date.now() + 12 * 3600_000) / 1000) }),
+      tr.errOfferExpired,
+    ],
+    [
+      'an offer too long to coexist with a taproot address',
+      testOffer({ description: 'x'.repeat(1200) }),
+      tr.errOfferLong,
+    ],
   ])('refuses %s as an offer without sending it', async (_, text, message) => {
     render(<Bip353Panel alias={ALIAS} sign={sign} />)
     fireEvent.click(await screen.findByTestId('bip353-offer-add'))
