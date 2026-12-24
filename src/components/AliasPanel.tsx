@@ -140,6 +140,7 @@ export default function AliasPanel() {
   const hasNetworkMismatch = Boolean(walletNetwork && operatorNetwork && walletNetwork !== operatorNetwork)
   const network = walletNetwork || operatorNetwork
   const hasScope = Boolean(walletId && network && !hasNetworkMismatch)
+  const [publicationVersion, setPublicationVersion] = useState(0)
   const [selectedName, setSelectedName] = useState<string>()
   const alias = activeTab === 'keys' ? selectedName : undefined
   const scope = useMemo(() => ({ walletId, network, alias }), [walletId, network, alias])
@@ -650,7 +651,7 @@ export default function AliasPanel() {
     handleKeyInputChange(field, '')
   }
 
-  const handleSaveKeys = () => {
+  const handleSaveKeys = (review = false) => {
     setKeysStorageError(false)
     setKeysFeedback('')
 
@@ -691,6 +692,7 @@ export default function AliasPanel() {
     setSavedKeys(result.keys)
     setDraftKeys(draftFromSaved(result.keys))
     setShowBlinkGuide(isValidBlinkAddress(result.keys.lightningAddress))
+    if (review) requestAnimationFrame(scrollToRails)
     setKeysFeedback(hasAnySavedKey(result.keys) ? t('alias.keysSavedFeedback') : t('alias.keysClearedFeedback'))
   }
 
@@ -1237,7 +1239,11 @@ export default function AliasPanel() {
                   {t('linkWallet.title')}
                 </button>
               ) : null}
-              <NostrAliasCheck aliases={aliases} />
+              <NostrAliasCheck
+                key={JSON.stringify([scopeKey, publicationVersion, KEY_FIELDS.map((field) => savedKeys[field])])}
+                aliases={aliases}
+                saved={savedKeys}
+              />
               <div ref={railsSectionRef}>
                 <AliasRails
                   candidates={managementCandidates}
@@ -1252,7 +1258,11 @@ export default function AliasPanel() {
                   savedPublicKeys={savedKeys}
                   savedLightningAddress={savedKeys.lightningAddress}
                   onBusyChange={handleRailsBusyChange}
-                  onPublished={refresh ?? retry}
+                  onPublished={() => {
+                    setPublicationVersion((version) => version + 1)
+                    const reload = refresh ?? retry
+                    void reload?.()
+                  }}
                 />
               </div>
               <div className='flex flex-col gap-1 rounded-[10px] border border-border bg-background px-3 py-2'>
@@ -1452,8 +1462,16 @@ export default function AliasPanel() {
                   label={t('alias.keysSaveAction')}
                   disabled={!canPersistKeys || invalidOffer}
                   testId='alias-save-keys'
-                  onClick={handleSaveKeys}
+                  onClick={() => handleSaveKeys()}
                 />
+                {alias && isDirty && KEY_FIELDS.some((field) => draftKeys[field].trim()) ? (
+                  <Button
+                    label={t('alias.keysReview', { alias })}
+                    disabled={!canPersistKeys || invalidOffer}
+                    testId='alias-review-keys'
+                    onClick={() => handleSaveKeys(true)}
+                  />
+                ) : null}
                 {alias && !isDirty ? (
                   <button type='button' className='text-sm underline' onClick={scrollToRails}>
                     {t('alias.keysGoToRails')}

@@ -470,7 +470,7 @@ describe('AliasRails', () => {
     const confirmed = screen.getByTestId('alias-rails-confirmed')
     expect(confirmed).toHaveTextContent(ALIAS_A)
     expect(confirmed).toHaveTextContent('alice@blink.sv')
-    expect(confirmed).toHaveTextContent('5 minutes')
+    expect(confirmed).toHaveTextContent('Verify via Nostr')
     expect(onPublished).toHaveBeenCalledTimes(1)
     expect(onBusyChange).toHaveBeenCalledWith(true)
     expect(onBusyChange).toHaveBeenLastCalledWith(false)

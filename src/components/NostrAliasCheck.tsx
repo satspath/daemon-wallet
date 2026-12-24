@@ -2,14 +2,33 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from '../providers/language'
 import { canonicalizeSatspathAlias } from '../lib/satspathHistory'
 import { verifyNostrAlias } from '../lib/nostrAlias'
+import { checkAliasKeys } from '../lib/aliasKeyStatus'
+import type { AliasPublicKeys } from '../lib/aliasRails'
 import Button from './Button'
 
 /** A user-initiated directory lookup. The result never enters the send or key stores. */
-export default function NostrAliasCheck({ aliases = [] }: { aliases?: readonly string[] }) {
+export default function NostrAliasCheck({
+  aliases = [],
+  saved,
+}: {
+  aliases?: readonly string[]
+  saved?: AliasPublicKeys
+}) {
   const { t } = useTranslation()
+  const messages = {
+    keysAbsent: t('alias.keysAbsent'),
+    keysMatched: t('alias.keysMatched'),
+    keysDiffer: t('alias.keysDiffer'),
+    keysMismatch: t('alias.keysMismatch'),
+    keysNoCard: t('alias.keysNoCard'),
+    keysPending: t('alias.keysPending'),
+    keysUnknown: t('alias.keysUnknown'),
+    keysUnchecked: t('alias.keysUnchecked'),
+  }
   const [input, setInput] = useState('')
   const [author, setAuthor] = useState('')
   const [result, setResult] = useState<string>()
+  const [keys, setKeys] = useState<Awaited<ReturnType<typeof checkAliasKeys>>>()
   const [busy, setBusy] = useState(false)
   const request = useRef<AbortController>()
   const alias = canonicalizeSatspathAlias(input)
@@ -26,12 +45,21 @@ export default function NostrAliasCheck({ aliases = [] }: { aliases?: readonly s
       current.abort()
       setResult('')
       setBusy(false)
-    }, 12000)
+    }, 18000)
     setBusy(true)
+    setKeys(undefined)
     setResult(undefined)
     try {
       const verified = await verifyNostrAlias(alias, current.signal, pin)
-      if (!current.signal.aborted) setResult(verified.pubkey)
+      if (current.signal.aborted) return
+      // A pinned lookup must not disclose the alias to the directory.
+      const status = pin
+        ? 'keysUnchecked'
+        : await checkAliasKeys(alias, verified.pubkey, current.signal, saved).catch(() => 'keysUnknown' as const)
+      if (!current.signal.aborted) {
+        setKeys(status)
+        setResult(verified.pubkey)
+      }
     } catch {
       if (!current.signal.aborted) setResult('')
     } finally {
@@ -93,6 +121,11 @@ export default function NostrAliasCheck({ aliases = [] }: { aliases?: readonly s
         {result !== undefined ? (
           <p role='status' className='break-all select-all'>
             {result ? t('alias.nostrOk') + ' ' + result : t('alias.nostrFail')}
+            {result && keys ? (
+              <span data-testid='alias-key-status' className='mt-2 block font-semibold'>
+                {alias} · {messages[keys]}
+              </span>
+            ) : null}
           </p>
         ) : null}
       </div>
