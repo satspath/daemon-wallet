@@ -40,6 +40,7 @@ jobs:
     needs: revision
     outputs:
       alias_v2: ${{ steps.build.outputs.alias_v2 }}
+      bip353: ${{ steps.build.outputs.bip353 }}
     if: needs.revision.outputs.skip != 'true'
     # Match playwright.yml to avoid Playwright's ffmpeg install failure on Ubuntu 26.04.
     runs-on: ubuntu-24.04
@@ -73,6 +74,8 @@ jobs:
     
     - name: Check deployment and alias services
       run: |
+        mkdir bip353-bundle
+        node scripts/build-bip353-worker.mjs bip353-bundle
         node --test server/aliases/*.test.mjs server/deploy/*.test.mjs
         python3 -m venv "$RUNNER_TEMP/alias-tests"
         "$RUNNER_TEMP/alias-tests/bin/python" -m pip install --only-binary=:all: dnspython==2.8.0
@@ -98,8 +101,13 @@ jobs:
       id: build
       env:
         VITE_OPERATOR_URL: https://arkade.computer
+        BIP353: ${{ vars.BIP353 || 'off' }}
         VITE_ALIAS_V2: ${{ vars.WALLET_ALIAS_V2 == 'true' }}
       run: |
+        [[ "$BIP353" =~ ^(on|off|withdraw)$ ]]
+        export VITE_BIP353=false
+        if [[ "$BIP353" == on ]]; then export VITE_BIP353=true; fi
+        echo "bip353=$BIP353" >> "$GITHUB_OUTPUT"
         pnpm build
         echo "alias_v2=$VITE_ALIAS_V2" >> "$GITHUB_OUTPUT"
 
@@ -117,7 +125,9 @@ jobs:
       if: github.repository == 'satspath/daemon-wallet' && github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
       with:
         name: mainnet-wallet
-        path: wallet.tar.gz
+        path: |
+          wallet.tar.gz
+          bip353-bundle/
         if-no-files-found: error
         retention-days: 3
 
@@ -147,7 +157,7 @@ jobs:
         id: revision
         env:
           GH_TOKEN: ${{ github.token }}
-          DEPLOY_WORKER: ${{ needs.test.outputs.alias_v2 == 'true' || vars.WALLET_DEPLOY_WORKER == 'true' }}
+          DEPLOY_WORKER: ${{ needs.test.outputs.alias_v2 == 'true' || needs.test.outputs.bip353 == 'on' || needs.test.outputs.bip353 == 'withdraw' || vars.WALLET_DEPLOY_WORKER == 'true' }}
         run: |
           head_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/master" --jq .sha)
           if [[ "$head_sha" == "$GITHUB_SHA" ]]; then
@@ -159,6 +169,7 @@ jobs:
       - name: Deploy and verify the private Cloudflare Worker
         if: steps.revision.outputs.worker == 'true'
         env:
+          BIP353: ${{ needs.test.outputs.bip353 }}
           WALLET_WORKER_SOURCE: ${{ vars.WALLET_WORKER_SOURCE }}
           RELEASE_CHECK_TOKEN: ${{ secrets.RELEASE_CHECK_TOKEN }}
           GH_TOKEN: ${{ secrets.WALLET_WORKER_READ_TOKEN }}

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { aliasServiceAvailable } from '@/lib/aliasControl'
+import { aliasServiceAvailable, bip353Available } from '@/lib/aliasControl'
 
 const hosted = { hostname: 'daemon.satspath.com', protocol: 'https:' }
 
@@ -24,4 +24,17 @@ describe('alias service rollout', () => {
     vi.stubEnv('DEV', false)
     expect(aliasServiceAvailable(local)).toBe(false)
   })
+})
+
+it('can publish BIP-353 from the production wallet without enabling passkey registration', () => {
+  try {
+    vi.stubEnv('VITE_ALIAS_V2', 'false')
+    vi.stubEnv('VITE_BIP353', 'true')
+    expect(bip353Available(hosted)).toBe(true)
+    expect(aliasServiceAvailable(hosted)).toBe(false)
+    expect(bip353Available({ ...hosted, protocol: 'http:' })).toBe(false)
+    expect(bip353Available({ ...hosted, hostname: 'preview.satspath.com' })).toBe(false)
+  } finally {
+    vi.unstubAllEnvs()
+  }
 })

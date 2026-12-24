@@ -1,3 +1,7 @@
+import { DefaultContractHandler } from '@arkade-os/sdk'
+import { hex } from '@scure/base'
+import { schnorr } from '@noble/curves/secp256k1.js'
+import { verifyOwner } from './ownership.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { defineAliasBip353, handleBip353Request } from './bip353-worker.mjs'
@@ -147,7 +151,16 @@ test('a passkey alias publishes, rotates on the alarm and turns off', async () =
 
 test('the wallet that claimed an alias controls it, and losing it withdraws the record', async () => {
   const w = world()
-  const on = await enable(w, V1, byWallet(w, 'ark1truja'))
+  const key = schnorr.utils.randomSecretKey()
+  const server = schnorr.getPublicKey(schnorr.utils.randomSecretKey())
+  const params = { pubKey: hex.encode(schnorr.getPublicKey(key)), serverPubKey: hex.encode(server), csvTimelock: '144' }
+  w.rows[V1].arkAddress = DefaultContractHandler.createScript(params).address('ark', server).encode()
+  w.deps.verifyOwner = verifyOwner
+  const on = await enable(w, V1, async (action, payload) => {
+    const nonce = await w.nonce()
+    const message = await challengeFor('bip353-' + action, nonce, payload)
+    return { nonce, proof: { type: 'default', params, signature: hex.encode(schnorr.sign(message, key)) } }
+  })
   assert.equal(on.status, 200, JSON.stringify(on.body))
   assert.equal([...w.publisher.rows.values()][0].name, 'truja.user._bitcoin-payment.satspath.com')
   w.rows[V1] = { live: true, arkAddress: 'ark1new' }

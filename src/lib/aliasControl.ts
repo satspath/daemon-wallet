@@ -84,6 +84,10 @@ export const aliasServiceAvailable = (loc: Pick<Location, 'protocol' | 'hostname
   (import.meta.env.VITE_ALIAS_V2 === 'true' && loc.protocol === 'https:' && loc.hostname === 'daemon.satspath.com') ||
   (import.meta.env.DEV && loc.hostname === 'localhost')
 
+export const bip353Available = (loc: Pick<Location, 'protocol' | 'hostname'> = window.location): boolean =>
+  aliasServiceAvailable(loc) ||
+  (import.meta.env.VITE_BIP353 === 'true' && loc.protocol === 'https:' && loc.hostname === 'daemon.satspath.com')
+
 export const passkeysSupported = (): boolean =>
   typeof window !== 'undefined' && !!window.PublicKeyCredential && !!navigator.credentials?.create
 

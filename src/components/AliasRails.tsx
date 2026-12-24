@@ -17,7 +17,7 @@ import {
   type AliasRails as AliasRailsFlags,
   type AliasRailsState,
 } from '../lib/aliasRails'
-import { aliasServiceAvailable } from '../lib/aliasControl'
+import { bip353Available } from '../lib/aliasControl'
 import { walletSigner } from '../lib/bip353'
 import { lightningAliasLnurl } from '../lib/lightningAlias'
 import { copyToClipboard } from '../lib/clipboard'
@@ -679,7 +679,7 @@ function AliasRailsEditor({
         onClick={() => void handleSave()}
       />
 
-      {canSign && wallet && arkAddress && !digestMismatch && aliasServiceAvailable() ? (
+      {canSign && wallet && arkAddress && !digestMismatch && bip353Available() ? (
         <Bip353Panel
           key={alias}
           alias={alias}
