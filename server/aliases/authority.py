@@ -41,11 +41,25 @@ def owner_address(value):
     return hashlib.sha256(hashlib.sha256(raw[:-4]).digest()).digest()[:4] == raw[-4:]
 
 
-def unified_target(uri, ark):
+def unified_target(uri, ark, allow_without_ark=False):
     # Only the authenticated Worker validates the offer semantics. Constrain
     # its wire representation here before constructing any DNS update.
-    if (not isinstance(uri, str) or len(uri) > 1400 or not re.fullmatch(
-            r"bitcoin:bc1p[a-z0-9]{58}\?lno=lno1[a-z0-9]+&ark=" + re.escape(ark), uri)):
+    if not isinstance(uri, str) or len(uri) > 1400:
+        raise Conflict()
+    match = re.fullmatch(
+        r"bitcoin:(bc1p[a-z0-9]{58})?(?:\?(?:lno=(lno1[a-z0-9]+)(?:&ark=(ark1[a-z0-9]{110}))?|ark=(ark1[a-z0-9]{110})))?",
+        uri,
+    )
+    if not match:
+        raise Conflict()
+    btc_part, lno_part, ark_after_lno, ark_only = match.groups()
+    if not (btc_part or lno_part):
+        raise Conflict()
+    ark_part = ark_after_lno if ark_after_lno is not None else ark_only
+    if ark_part is not None:
+        if ark_part != ark:
+            raise Conflict()
+    elif not allow_without_ark:
         raise Conflict()
     return uri
 
@@ -89,11 +103,11 @@ def closest_encloser(qname, origin, nsec_owner, nsec_next):
     return max(candidates, key=lambda n: len(n.labels))
 
 
-def matches_ark_standard(value, ark):
+def matches_ark_standard(value, ark, allow_without_ark=False):
     if value == f"bitcoin:?ark={ark}" or value == disabled_marker("ark", ark):
         return True
     try:
-        unified_target(value, ark)
+        unified_target(value, ark, allow_without_ark=allow_without_ark)
         return True
     except Conflict:
         return False
@@ -180,7 +194,19 @@ class Authority:
         dns.dnssec.validate(txt, sig, {dns.name.from_text(zone): self.pins[zone]})
         return b"".join(txt[0].strings).decode("ascii")
 
-    def check_standard(self, host, name, *, check_only, must_exist, compat, address, previous):
+    def check_standard(
+        self,
+        host,
+        name,
+        *,
+        check_only,
+        must_exist,
+        compat,
+        address,
+        previous,
+        enabled=True,
+        previous_enabled=True,
+    ):
         zone = "user._bitcoin-payment." + self.hosts[host]
         standard = self.read(self.primary, zone, name)
         if standard != self.read(self.secondary, zone, name):
@@ -190,8 +216,13 @@ class Authority:
                 if must_exist or not check_only:
                     raise Conflict()
                 return
-            allowed_arks = (address,) if previous is None else (address, previous)
-            if not any(matches_ark_standard(standard, ark) for ark in allowed_arks):
+            target_ok = matches_ark_standard(
+                standard, address, allow_without_ark=(must_exist and not enabled)
+            )
+            prev_ok = check_only and previous is not None and matches_ark_standard(
+                standard, previous, allow_without_ark=(must_exist and not previous_enabled)
+            )
+            if not (target_ok or prev_ok):
                 raise Conflict()
             return
         # Only an absent name or unambiguous owner instructions trigger wallet fallback.
@@ -292,15 +323,16 @@ class Authority:
             if unified is not None:
                 if not enabled:
                     raise Conflict()
-                target = unified_target(unified, address)
+                target = unified_target(unified, address, allow_without_ark=mustExist)
             if previousUnified is not None:
                 if previous is None or not previousEnabled:
                     raise Conflict()
-                expected_previous = unified_target(previousUnified, previous)
+                expected_previous = unified_target(previousUnified, previous, allow_without_ark=True)
         if split:
             self.check_standard(
                 host, name, check_only=checkOnly, must_exist=mustExist,
                 compat=compat, address=address, previous=previous,
+                enabled=enabled, previous_enabled=previousEnabled,
             )
         current = self.read(self.primary, zone, owner)
         if current is None and (mustExist or (split and (known_split or host not in self.split_hosts))):
@@ -337,6 +369,7 @@ class Authority:
                 self.check_standard(
                     host, name, check_only=False, must_exist=mustExist,
                     compat=compat, address=address, previous=previous,
+                    enabled=enabled, previous_enabled=previousEnabled,
                 )
             receipt["standardChecked"] = True
         if not enabled:

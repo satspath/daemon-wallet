@@ -55,16 +55,26 @@ export async function replaceDns(env, old, next, { listRecords, request, isExact
     let rows = await list(name)
     let from = name
     if (!btc) {
-      const other = railFqdn(old.name, old.domain, false, !split)
-      // With the split layout the standard name may hold the owner's BIP-353 record. It is not Ark data.
-      const others = (await list(other)).filter(
-        (row) =>
-          !split || !rows.length || [oldValue, nextValue].some((value) => isExact(row, value, JSON.stringify(value))),
-      )
-      if (others.length) {
-        if (rows.length) throw Error('ambiguous DNS')
-        rows = others
-        from = other
+      const standard = railFqdn(old.name, old.domain, false, false)
+      const candidates = [railFqdn(old.name, old.domain, false, !split)]
+      if (old.domain === 'daemon.satspath.com') {
+        const legacy = old.name + '.user._bitcoin-payment.ark.daemon.satspath.com'
+        if (legacy !== name && !candidates.includes(legacy)) candidates.push(legacy)
+      }
+      for (const candidate of candidates) {
+        // With the split layout the standard name may hold the owner's BIP-353 record. It is not Ark data.
+        const found = (await list(candidate)).filter(
+          (row) =>
+            candidate !== standard ||
+            !split ||
+            !rows.length ||
+            [oldValue, nextValue].some((value) => isExact(row, value, JSON.stringify(value))),
+        )
+        if (found.length) {
+          if (rows.length) throw Error('ambiguous DNS')
+          rows = found
+          from = candidate
+        }
       }
     }
     if (rows.length !== 1 || !/^[0-9a-f]{32}$/.test(rows[0].id)) throw Error('ambiguous DNS')

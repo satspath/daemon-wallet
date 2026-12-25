@@ -27,6 +27,7 @@ import {
   arkRecordAlias,
   btcRecordAlias,
   canonicalizeSatspathAlias,
+  legacyArkRecordAlias,
   expectedSatspathResponseNetwork,
   isValidOnchainAddressForNetwork,
   loadSatspathAdapter,
@@ -922,6 +923,8 @@ describe('separate Ark DNS record', () => {
   it('maps managed hosted aliases to the consolidated ark.satspath.com and btc. branches', () => {
     expect(arkRecordAlias('alice@satspath.com')).toBe('alice@ark.satspath.com')
     expect(arkRecordAlias('alice@daemon.satspath.com')).toBe('alice@daemon.ark.satspath.com')
+    expect(legacyArkRecordAlias('alice@daemon.satspath.com')).toBe('alice@ark.daemon.satspath.com')
+    expect(legacyArkRecordAlias('alice@satspath.com')).toBeUndefined()
     expect(btcRecordAlias('alice@satspath.com')).toBe('alice@btc.satspath.com')
     expect(btcRecordAlias('alice@daemon.satspath.com')).toBe('alice@btc.daemon.satspath.com')
     expect(arkRecordAlias('alice@example.com')).toBeUndefined()
@@ -954,16 +957,46 @@ describe('separate Ark DNS record', () => {
         offchainAllowed: true,
       }
       expect(validateSatspathBinding(result.verification, context, NOW)).toBeNull()
+      if (host === 'daemon.satspath.com') {
+        expect(
+          validateSatspathBinding(
+            { ...result.verification, proofSubject: 'alice.user._bitcoin-payment.ark.daemon.satspath.com' },
+            context,
+            NOW,
+          ),
+        ).toBeNull()
+      }
       for (const proofSubject of [
         'bob.user._bitcoin-payment.ark.' + host,
         'alice.user._bitcoin-payment.btc.' + host,
         'alice.user._bitcoin-payment.ark.example.com',
-        ...(host === 'daemon.satspath.com' ? ['alice.user._bitcoin-payment.ark.daemon.satspath.com'] : []),
       ]) {
         expect(validateSatspathBinding({ ...result.verification, proofSubject }, context, NOW)).toBe('method_mismatch')
       }
     },
   )
+
+  it('falls back to legacy ark.daemon.satspath.com if both standard and daemon.ark fail', async () => {
+    const alias = 'alice@daemon.satspath.com'
+    const prepare = vi.fn(async (request: { alias: string }) => {
+      if (request.alias !== 'alice@ark.daemon.satspath.com') throw new Error('missing')
+      return handoffFor(request.alias)
+    })
+    const result = await resolveSatspath(input(alias), async () => ({ prepare }) as never)
+    expect(prepare.mock.calls.map(([request]) => request.alias)).toEqual([
+      alias,
+      'alice@daemon.ark.satspath.com',
+      'alice@ark.daemon.satspath.com',
+    ])
+    expect(result).toMatchObject({
+      ok: true,
+      verification: {
+        alias,
+        displayAlias: alias,
+        proofSubject: 'alice.user._bitcoin-payment.ark.daemon.satspath.com',
+      },
+    })
+  })
 
   it('falls back to transition ark. record when SDK rejects a unified TXT record', async () => {
     const alias = 'alice@daemon.satspath.com'

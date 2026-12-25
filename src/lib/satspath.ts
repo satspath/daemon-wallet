@@ -213,6 +213,16 @@ export const arkRecordAlias = (canonicalAlias: string): string | undefined => {
   return domain === 'daemon.satspath.com' ? `${user}@daemon.ark.satspath.com` : `${user}@ark.${domain}`
 }
 
+/**
+ * Transitional legacy DNS name used for Daemon split Ark records prior to the
+ * five-zone consolidation under `ark.satspath.com`.
+ */
+export const legacyArkRecordAlias = (canonicalAlias: string): string | undefined => {
+  if (!isManagedHostedAlias(canonicalAlias)) return undefined
+  const [user, domain] = canonicalAlias.split('@')
+  return domain === 'daemon.satspath.com' ? `${user}@ark.daemon.satspath.com` : undefined
+}
+
 /** Parses a strictly positive whole-satoshi integer string without floating-point rounding. */
 export const parseWholeSats = (raw: string): number | null => {
   if (typeof raw !== 'string') return null
@@ -662,7 +672,7 @@ export const validateSatspathBinding = (
       context.invoice ||
       context.pendingLnSend ||
       binding.proofSource !== 'dnssec' ||
-      ![binding.alias, arkRecordAlias(binding.alias)].some(
+      ![binding.alias, arkRecordAlias(binding.alias), legacyArkRecordAlias(binding.alias)].some(
         (name) => name !== undefined && dnsNameMatchesAlias(binding.proofSubject, name),
       )
     )
@@ -851,10 +861,16 @@ export const resolveSatspath = async (
       return await attempt(request, recordAlias)
     } catch (error) {
       // The SDK reports a missing record as an error. Only then try the separate Ark name,
-      // under the same DNSSEC, operator and address checks.
+      // and legacy ark.daemon.satspath.com if unmigrated, under the same DNSSEC/operator checks.
       const separate = rail === 'ark' && network === 'mainnet' ? arkRecordAlias(canonicalAlias) : undefined
       if (!separate || (input.isCurrent && !input.isCurrent())) throw error
-      return await attempt({ ...request, alias: separate }, separate)
+      try {
+        return await attempt({ ...request, alias: separate }, separate)
+      } catch (splitError) {
+        const legacy = rail === 'ark' && network === 'mainnet' ? legacyArkRecordAlias(canonicalAlias) : undefined
+        if (!legacy || (input.isCurrent && !input.isCurrent())) throw splitError
+        return await attempt({ ...request, alias: legacy }, legacy)
+      }
     }
   } catch {
     // Resolver failures can contain profiles and invoices. Never surface the raw exception.

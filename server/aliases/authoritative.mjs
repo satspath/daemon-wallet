@@ -14,6 +14,7 @@ const PROFILE_HASH = /^[0-9a-f]{64}$/
 const PROFILE_PREFIX = 'bitcoin:?sp-profile-hash='
 
 const railEnabled = (row, btc) => (row?.rails ? Boolean(row.rails[btc ? 'onchain' : 'ark']) : true)
+const lightningEnabled = (row) => Boolean(row?.bolt12) && (row?.rails ? Boolean(row.rails.lightning) : true)
 
 // Five-zone layout: both domains consolidate split Ark records under ark.satspath.com.
 export function railFqdn(name, host, btc, split = false) {
@@ -63,13 +64,25 @@ export async function disabledMarker(rail, address) {
 }
 
 // Only rows pinned by the private registration path use this format.
-// Keep separate BTC and transition Ark records for existing readers. Never encode LNURL as lno.
+// Encode each enabled method independently while keeping separate BTC and transition Ark records.
+// Never encode LNURL as lno.
 export function unifiedUri(row) {
-  if (!row?.unifiedDns || !row.bolt12 || !railEnabled(row, false) || !railEnabled(row, true) ||
-      (row.rails && !row.rails.lightning)) return undefined
-  const uri = `bitcoin:${row.onchainAddress}?lno=${row.bolt12}&ark=${row.arkAddress}`
-  if (!row.lnurl || row.lightningAddress || uri.length > 1400 ||
-      !/^bitcoin:bc1p[a-z0-9]{58}\?lno=lno1[a-z0-9]+&ark=ark1[a-z0-9]{110}$/.test(uri))
+  if (!row?.unifiedDns) return undefined
+  const onchain = railEnabled(row, true)
+  const lightning = lightningEnabled(row)
+  const ark = railEnabled(row, false)
+  if (!onchain && !lightning) return undefined
+  if (!row.lnurl || row.lightningAddress) throw Error('conflict')
+  const params = []
+  if (lightning) params.push(`lno=${row.bolt12}`)
+  if (ark) params.push(`ark=${row.arkAddress}`)
+  const uri = `bitcoin:${onchain ? row.onchainAddress : ''}${params.length ? '?' + params.join('&') : ''}`
+  if (
+    uri.length > 1400 ||
+    !/^bitcoin:(?:bc1p[a-z0-9]{58})?(?:\?(?:lno=lno1[a-z0-9]+(?:&ark=ark1[a-z0-9]{110})?|ark=ark1[a-z0-9]{110}))?$/.test(
+      uri,
+    )
+  )
     throw Error('conflict')
   return uri
 }
@@ -211,6 +224,8 @@ export async function replaceHosted(env, old, next, split = false) {
       ]
   const runOp = (op, checkOnly) => {
     const key = op.btc ? 'onchainAddress' : 'arkAddress'
+    const nextEnabled = !op.btc && !op.compat && op.unified !== undefined ? true : railEnabled(next, op.btc)
+    const prevEnabled = !op.btc && !op.compat && op.previousUnified !== undefined ? true : railEnabled(old, op.btc)
     return publishHosted(
       env,
       old.name,
@@ -220,8 +235,8 @@ export async function replaceHosted(env, old, next, split = false) {
       checkOnly,
       true,
       old[key],
-      railEnabled(next, op.btc),
-      railEnabled(old, op.btc),
+      nextEnabled,
+      prevEnabled,
       op.profileHash,
       op.previousProfileHash,
       op.split,
@@ -233,12 +248,17 @@ export async function replaceHosted(env, old, next, split = false) {
   // Preflight all records before the first write.
   for (const op of ops) await runOp(op, true)
   // Enable newly activated rails before disabling others so a partial failure never leaves zero methods.
-  // For unified layouts, always update the standard record before its transition ark. copy so check_standard agrees.
-  const primaryOps = ops.filter((op) => !op.compat)
-  const ordered = [
-    ...primaryOps.filter((op) => railEnabled(next, op.btc) && !railEnabled(old, op.btc)),
-    ...primaryOps.filter((op) => !(railEnabled(next, op.btc) && !railEnabled(old, op.btc))),
-    ...ops.filter((op) => op.compat),
-  ]
+  // For unified layouts, always write compat immediately after standard so a BTC failure cannot split them.
+  let ordered
+  if (unifiedLayout) {
+    const [standardOp, compatOp, btcOp] = ops
+    const enablingBtc = railEnabled(next, true) && !railEnabled(old, true)
+    ordered = enablingBtc ? [btcOp, standardOp, compatOp] : [standardOp, compatOp, btcOp]
+  } else {
+    ordered = [
+      ...ops.filter((op) => railEnabled(next, op.btc) && !railEnabled(old, op.btc)),
+      ...ops.filter((op) => !(railEnabled(next, op.btc) && !railEnabled(old, op.btc))),
+    ]
+  }
   for (const op of ordered) await runOp(op, false)
 }

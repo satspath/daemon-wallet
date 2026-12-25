@@ -280,7 +280,20 @@ describe('discoverSatspathProfile', () => {
       const result = await resolveDisplayAlias(alias, () => true)
       expect(result).toEqual(bitcoin_uri === uri ? { alias, address: ark, expiresAt: NOW + 300 } : null)
     }
-    expect(bip353ResolveMock).toHaveBeenCalledTimes(4)
+    const noBtcUri = `bitcoin:?lno=${uri.split('lno=')[1]}`
+    bip353ResolveMock.mockResolvedValueOnce(
+      makeDnsJson('', {
+        bitcoin_uri: noBtcUri,
+        name: {
+          user: 'alice',
+          domain: 'satspath.com',
+          dns_name: 'alice.user._bitcoin-payment.satspath.com',
+          display: alias,
+        },
+      }),
+    )
+    expect(await resolveDisplayAlias(alias, () => true)).toEqual({ alias, address: ark, expiresAt: NOW + 300 })
+    expect(bip353ResolveMock).toHaveBeenCalledTimes(5)
   })
 
   it('reads the separate Ark record of a hosted alias only when the standard name fails', async () => {
@@ -305,6 +318,14 @@ describe('discoverSatspathProfile', () => {
     bip353ResolveMock.mockResolvedValueOnce(record('daemon.ark.satspath.com'))
     expect(await resolveDisplayAlias(alias, () => true)).toEqual(found)
     expect(bip353ResolveMock).toHaveBeenLastCalledWith('alice@daemon.ark.satspath.com')
+
+    // Falls back to legacy ark.daemon.satspath.com when daemon.ark.satspath.com is absent.
+    bip353ResolveMock
+      .mockRejectedValueOnce(new Error('missing'))
+      .mockRejectedValueOnce(new Error('missing'))
+      .mockResolvedValueOnce(record('ark.daemon.satspath.com'))
+    expect(await resolveDisplayAlias(alias, () => true)).toEqual(found)
+    expect(bip353ResolveMock).toHaveBeenLastCalledWith('alice@ark.daemon.satspath.com')
 
     // The standard name can hold the owner's own payment instructions (BIP-353) instead.
     for (const bitcoin_uri of [

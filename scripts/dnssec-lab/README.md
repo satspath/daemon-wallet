@@ -199,17 +199,39 @@ Under `DNS_PUBLISHER=authoritative` with `DNS_UNIFIED=staging`:
    state together as rehearsed. Keep the child signed and available through
    all cached NS, DS, DNSKEY, TXT and negative TTLs. Do not disable parent
    DNSSEC. Recheck both resolvers before resuming the previous publisher.
+5. **Reconciling a partial unified rotation:** the adapter preflights all three
+   records and writes standard immediately before the transition `ark.` copy,
+   then `btc.`. If interrupted mid-rotation, compare standard,
+   `ark.satspath.com` and `btc.` against the pending Durable Object transfer
+   record. Keep the pending transfer intact and let the transfer alarm retry to
+   convergence once both authorities are healthy; do not force a manual rollback
+   to the committed `old` row, because the standard URI may already contain the
+   new revision and reject `old` as its expected prior value.
+6. **Rolling back after private `splitDns` or `unifiedDns` aliases exist:**
+   replaying acknowledged DNS records back into Cloudflare restores signed reads
+   only. The Cloudflare `replaceDns` path intentionally refuses rows carrying
+   pinned `splitDns` or `unifiedDns` flags (and private replacement refuses
+   changing layout flags), so turning off `DNS_PUBLISHER` does not migrate
+   those rows. Before cutover, either keep affected mutations frozen and recover
+   the signed child zones on their existing keys, or rehearse converting both
+   the stored Durable Object rows and DNS records to a Cloudflare-managed layout
+   and verify an authorized owner rotation as well as signed reads before
+   resuming writes.
 
 ## Monitoring
 
 Run `python3 -B monitor.py /private/pins.json PRIMARY_IP SECONDARY_IP` for each
-independent secondary with the reviewed pin format from shadow.py. Write stdout
+independent secondary with the reviewed pin format from shadow.py, and scrape
+each monitor's node exporter textfile collector under `job="satspath-dns-monitor"`
+so missing-probe alerts fire per instance. Write stdout
 to a temporary file and rename into the Prometheus node exporter textfile
 directory on success. Run every minute. Alert on missing or stale probe timestamp
-(over 180 seconds), any `satspath_dns_verified == 0`, `satspath_dns_replicated == 0`
-for five minutes, or `satspath_dns_signature_seconds < 259200` (warning) /
-`< 86400` (critical). Declarative Prometheus alert rules matching these exact
-metric names and thresholds are provided in `alerts.yml`. The expiry
+(over 180 seconds), any down monitor target, any target missing
+`satspath_dns_probe_timestamp_seconds`, any `satspath_dns_verified == 0`,
+`satspath_dns_replicated == 0` for five minutes, or
+`satspath_dns_signature_seconds < 259200` (warning) / `< 86400` (critical).
+Declarative Prometheus alert rules matching these exact metric names,
+`job="satspath-dns-monitor"`, and thresholds are provided in `alerts.yml`. The expiry
 measurement samples DNSKEY and SOA only. Continue full inventory comparison and
 independent TXT and negative probes. These scripts do not install any jobs.
 

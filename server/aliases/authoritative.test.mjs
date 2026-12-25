@@ -281,15 +281,91 @@ test('private rotation and withdrawal bind the entire previous unified URI and t
     assert.equal(writes.length, 3)
     const standardWriteIdx = writes.findIndex((r) => r.rail === 'ark' && !r.split)
     const compatWriteIdx = writes.findIndex((r) => r.compat === true)
-    assert.ok(standardWriteIdx >= 0 && compatWriteIdx > standardWriteIdx)
+    assert.equal(compatWriteIdx, standardWriteIdx + 1)
     for (const r of calls) {
       const isStandard = r.rail === 'ark' && !r.split
       assert.equal(r.previousUnified, isStandard ? previous : undefined)
-      assert.equal(r.unified, isStandard && enabled ? previous.replace(old.arkAddress, next.arkAddress) : undefined)
+      assert.equal(
+        r.unified,
+        isStandard
+          ? enabled
+            ? previous.replace(old.arkAddress, next.arkAddress)
+            : `bitcoin:${old.onchainAddress}?lno=${old.bolt12}`
+          : undefined,
+      )
       assert.equal(r.split, r.compat === true ? true : undefined)
+      if (isStandard) assert.equal(r.enabled, undefined)
     }
     await assert.rejects(replaceDns({}, old, next, {}), /unavailable/)
   }
+})
+
+test('unifiedUri encodes enabled methods independently and orders btc enable before standard and compat', async () => {
+  const { unifiedUri } = await import('./authoritative.mjs')
+  const base = {
+    name: 'alice',
+    domain: 'satspath.com',
+    unifiedDns: true,
+    lnurl: 'fixture',
+    bolt12: 'lno1example',
+    arkAddress: 'ark1' + 'a'.repeat(110),
+    onchainAddress: 'bc1p' + 'c'.repeat(58),
+  }
+  assert.equal(
+    unifiedUri({ ...base, rails: { ark: true, lightning: true, onchain: false } }),
+    `bitcoin:?lno=${base.bolt12}&ark=${base.arkAddress}`,
+  )
+  assert.equal(
+    unifiedUri({ ...base, rails: { ark: false, lightning: true, onchain: true } }),
+    `bitcoin:${base.onchainAddress}?lno=${base.bolt12}`,
+  )
+  assert.equal(
+    unifiedUri({ ...base, rails: { ark: true, lightning: false, onchain: true } }),
+    `bitcoin:${base.onchainAddress}?ark=${base.arkAddress}`,
+  )
+  assert.equal(
+    unifiedUri({ ...base, rails: { ark: false, lightning: true, onchain: false } }),
+    `bitcoin:?lno=${base.bolt12}`,
+  )
+  assert.equal(
+    unifiedUri({ ...base, rails: { ark: false, lightning: false, onchain: true } }),
+    `bitcoin:${base.onchainAddress}`,
+  )
+  assert.equal(unifiedUri({ ...base, rails: { ark: true, lightning: false, onchain: false } }), undefined)
+
+  // Re-enabling BTC runs btc before standard, and compat immediately after standard.
+  const calls = []
+  const env = {
+    DNS_PUBLISHER: 'authoritative',
+    DNS_AUTHORITY: {
+      async publish(r) {
+        calls.push(r)
+        return {
+          status: 'ok',
+          exists: true,
+          fqdn: railFqdn(r.name, r.host, r.rail === 'btc', r.split === true),
+          address: r.address,
+          unified: r.unified,
+          ...(r.split ? { standardChecked: true } : {}),
+          ...(r.enabled === false ? { enabled: false, marker: await disabledMarker(r.rail, r.address) } : {}),
+        }
+      },
+    },
+  }
+  await replaceDns(
+    env,
+    { ...base, rails: { ark: true, lightning: true, onchain: false } },
+    { ...base, rails: { ark: true, lightning: true, onchain: true } },
+    {},
+  )
+  assert.deepEqual(
+    calls.filter((r) => !r.checkOnly).map((r) => [r.rail, Boolean(r.split), Boolean(r.compat)]),
+    [
+      ['btc', false, false],
+      ['ark', false, false],
+      ['ark', true, true],
+    ],
+  )
 })
 
 test('splitDns rotations keep both records on consolidated ark.satspath.com and reject layout changes', async () => {

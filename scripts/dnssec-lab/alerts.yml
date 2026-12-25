@@ -10,14 +10,32 @@ groups:
           summary: "SatsPath DNS monitor probe metric is missing"
           description: "No satspath_dns_probe_timestamp_seconds sample received in the last 3 minutes."
 
+      - alert: SatspathDnsMonitorTargetDown
+        expr: up{job="satspath-dns-monitor"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "SatsPath DNS monitor target is down ({{ $labels.instance }})"
+          description: "Prometheus failed to scrape {{ $labels.instance }} in job satspath-dns-monitor for 2 minutes."
+
+      - alert: SatspathDnsMonitorProbeMissing
+        expr: up{job="satspath-dns-monitor"} == 1 unless on(instance, job) satspath_dns_probe_timestamp_seconds
+        for: 3m
+        labels:
+          severity: critical
+        annotations:
+          summary: "SatsPath DNS monitor probe metric missing on {{ $labels.instance }}"
+          description: "Monitor target {{ $labels.instance }} is up, but satspath_dns_probe_timestamp_seconds has not been exported for 3 minutes."
+
       - alert: SatspathDnsProbeStale
         expr: time() - satspath_dns_probe_timestamp_seconds > 180
         for: 1m
         labels:
           severity: critical
         annotations:
-          summary: "SatsPath DNS monitor probe is stale"
-          description: "Last monitor.py probe ran more than 180 seconds ago."
+          summary: "SatsPath DNS monitor probe is stale ({{ $labels.instance }})"
+          description: "Last monitor.py probe on {{ $labels.instance }} ran more than 180 seconds ago."
 
       - alert: SatspathDnsVerificationFailed
         expr: satspath_dns_verified == 0

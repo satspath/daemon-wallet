@@ -93,7 +93,10 @@ def inspect(item, pins=None):
         value = bytes.fromhex("".join(first))
         if digest is not None:
             marker = re.fullmatch(rb"satspath-rail-disabled=v1;rail=ark;sha256=([0-9a-f]{64})", value)
-            unified = re.fullmatch(rb"bitcoin:bc1p[a-z0-9]{58}\?lno=lno1[a-z0-9]+&ark=(ark1[a-z0-9]{110})", value)
+            unified = re.fullmatch(
+                rb"bitcoin:(?:bc1p[a-z0-9]{58})?\?(?:lno=lno1[a-z0-9]+&)?ark=(ark1[a-z0-9]{110})",
+                value,
+            )
             if value.startswith(b"bitcoin:?ark="):
                 actual = hashlib.sha256(value.split(b"=", 1)[1]).hexdigest()
             elif unified and rail == "":
@@ -107,6 +110,13 @@ def inspect(item, pins=None):
             if actual is not None and actual != digest:
                 raise ValueError("directory mismatch")
         rows[(zone, owner)] = first
+    if host == "daemon.satspath.com":
+        legacy_fqdn = f"{label}.user._bitcoin-payment.ark.daemon.satspath.com"
+        first, second = [lookup(provider, legacy_fqdn) for provider in ("dns.google", "cloudflare-dns.com")]
+        if first != second:
+            raise ValueError("resolvers disagree")
+        if first is not None:
+            raise ValueError("unmigrated legacy ark.daemon.satspath.com record")
     if (f"user._bitcoin-payment.{host}", label) not in rows:
         _, split_owner = split_target(host, label)
         if digest is None or (ARK_ZONE, split_owner) not in rows:

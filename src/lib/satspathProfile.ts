@@ -3,7 +3,13 @@ import { sha256 } from '@noble/hashes/sha2.js'
 import { concatBytes } from '@noble/hashes/utils.js'
 import { bech32m, hex } from '@scure/base'
 import type { PrepareRequest, WalletAdapterSdk } from '@satspath/wasm/wallet'
-import { arkRecordAlias, canonicalizeSatspathAlias, SATSPATH_MAX_SATS, type SatspathAdapterLike } from './satspath'
+import {
+  arkRecordAlias,
+  canonicalizeSatspathAlias,
+  legacyArkRecordAlias,
+  SATSPATH_MAX_SATS,
+  type SatspathAdapterLike,
+} from './satspath'
 import { isIOS } from './browser'
 import {
   createHostedLightningRequester,
@@ -315,20 +321,27 @@ const resolveArkRecord = async (
   } catch (error) {
     if (!separate || !isCurrent()) throw error
   }
-  return { raw: await resolve(separate), recordAlias: separate }
+  try {
+    return { raw: await resolve(separate), recordAlias: separate }
+  } catch (error) {
+    const legacy = legacyArkRecordAlias(canonicalAlias)
+    if (!legacy || !isCurrent()) throw error
+    return { raw: await resolve(legacy), recordAlias: legacy }
+  }
 }
 
-// Only recognize the exact three-method form for reverse display. Do not
-// change the split-record lookup used to verify signed payment profiles.
+// Recognize unified forms that include an inline Ark destination for reverse display.
+// Do not change the split-record lookup used to verify signed payment profiles.
 const unifiedDisplayArk = (uri: string): string | null => {
   if (uri.length > 2000) return null
-  const match = /^bitcoin:((?:bc|tb)1[a-z0-9]+)\?lno=lno1[a-z0-9]+&ark=((?:t)?ark1[a-z0-9]{110})$/.exec(uri)
+  const match = /^bitcoin:(?:((?:bc|tb)1[a-z0-9]+))?\?(?:lno=lno1[a-z0-9]+&)?ark=((?:t)?ark1[a-z0-9]{110})$/.exec(uri)
   if (!match) return null
   const [, address, ark] = match
   try {
     const { prefix, words } = bech32m.decode(ark, 115)
     const data = bech32m.fromWords(words)
-    if (data.length !== 65 || data[0] !== 0 || prefix !== (address.startsWith('tb1') ? 'tark' : 'ark')) return null
+    if (data.length !== 65 || data[0] !== 0) return null
+    if (address && prefix !== (address.startsWith('tb1') ? 'tark' : 'ark')) return null
     return ark
   } catch {
     return null

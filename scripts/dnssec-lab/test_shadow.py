@@ -145,6 +145,8 @@ class ShadowTest(unittest.TestCase):
 
         def fake_lookup(_, fqdn):
             seen.append(fqdn)
+            if "ark.daemon.satspath.com" in fqdn:
+                return None
             if ".btc." in fqdn:
                 return [f"bitcoin:{btc}".encode().hex()]
             if "daemon.ark.satspath.com" in fqdn:
@@ -154,6 +156,7 @@ class ShadowTest(unittest.TestCase):
         with patch.object(mirror, "lookup", side_effect=fake_lookup):
             records = mirror.inspect(("alice@daemon.satspath.com", digest))
         self.assertIn("alice.user._bitcoin-payment.daemon.ark.satspath.com", seen)
+        self.assertIn("alice.user._bitcoin-payment.ark.daemon.satspath.com", seen)
         self.assertEqual(
             records[(mirror.ARK_ZONE, "alice.user._bitcoin-payment.daemon")],
             [f"bitcoin:?ark={ark}".encode().hex()],
@@ -167,6 +170,31 @@ class ShadowTest(unittest.TestCase):
         with patch.object(mirror, "lookup", side_effect=fake_lookup):
             with self.assertRaisesRegex(ValueError, "directory mismatch"):
                 mirror.inspect(("alice@daemon.satspath.com", wrong_digest))
+
+        # Partial unified URI without on-chain address still validates Ark digest.
+        no_btc = f"bitcoin:?lno=lno1testoffer&ark={ark}".encode()
+        def fake_no_btc(_, fqdn):
+            if "ark.daemon.satspath.com" in fqdn:
+                return None
+            if ".btc." in fqdn:
+                return None
+            if "daemon.ark.satspath.com" in fqdn:
+                return [f"bitcoin:?ark={ark}".encode().hex()]
+            return [no_btc.hex()]
+        with patch.object(mirror, "lookup", side_effect=fake_no_btc):
+            self.assertEqual(
+                mirror.inspect(("alice@daemon.satspath.com", digest))[("user._bitcoin-payment.daemon.satspath.com", "alice")],
+                [no_btc.hex()],
+            )
+
+        # Unmigrated legacy ark.daemon.satspath.com record aborts export.
+        def fake_legacy(_, fqdn):
+            if "ark.daemon.satspath.com" in fqdn:
+                return [f"bitcoin:?ark={ark}".encode().hex()]
+            return None
+        with patch.object(mirror, "lookup", side_effect=fake_legacy):
+            with self.assertRaisesRegex(ValueError, "unmigrated legacy ark.daemon.satspath.com"):
+                mirror.inspect(("alice@daemon.satspath.com", digest))
 
     def test_empty_zone_preserved_and_pins_never_reenroll(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -213,9 +241,11 @@ class ShadowTest(unittest.TestCase):
             "satspath_dns_verified",
             "satspath_dns_replicated",
             "satspath_dns_signature_seconds",
+            "SatspathDnsMonitorTargetDown",
+            "SatspathDnsMonitorProbeMissing",
         ):
             self.assertIn(name, alerts)
-            if name != "satspath_dns_signature_seconds":
+            if name.startswith("satspath_dns_") and name != "satspath_dns_signature_seconds":
                 self.assertIn(name, metric_names)
 
 

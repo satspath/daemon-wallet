@@ -514,13 +514,85 @@ class AuthorityRailsTest(unittest.TestCase):
             ))["status"], "ok")
             self.assertEqual(auth.secondary_db[("ark.satspath.com", owner)], disabled_marker("ark", ARK_B))
 
-            # Foreign standard record blocks compat update
+            # Foreign standard record blocks compat update; bitcoin:<btc> alone is invalid when Ark is enabled
             auth.primary_db[(std_zone, "bolt")] = auth.secondary_db[(std_zone, "bolt")] = f"bitcoin:{BTC_A}"
+            self.assertEqual(auth.publish(dict(
+                name="bolt", host="daemon.satspath.com", rail="ark", address=ARK_B,
+                checkOnly=True, mustExist=True, previous=ARK_B, enabled=True, previousEnabled=True,
+                split=True, compat=True,
+            ))["status"], "conflict")
+            auth.primary_db[(std_zone, "bolt")] = auth.secondary_db[(std_zone, "bolt")] = "unrelated=record"
             self.assertEqual(auth.publish(dict(
                 name="bolt", host="daemon.satspath.com", rail="ark", address=ARK_B,
                 checkOnly=True, mustExist=True, previous=ARK_B, enabled=False, previousEnabled=False,
                 split=True, compat=True,
             ))["status"], "conflict")
+
+    def test_unified_independent_rail_combinations(self):
+        auth = FakeAuthority({}, split_hosts=("satspath.com", "daemon.satspath.com"))
+        uri_full = f"bitcoin:{BTC_A}?lno=lno1{'a' * 100}&ark={ARK_A}"
+        uri_no_btc = f"bitcoin:?lno=lno1{'a' * 100}&ark={ARK_A}"
+        uri_no_ark = f"bitcoin:{BTC_A}?lno=lno1{'a' * 100}"
+        uri_no_ln = f"bitcoin:{BTC_A}?ark={ARK_A}"
+        std_zone = "user._bitcoin-payment.satspath.com"
+        compat_owner = "indep.user._bitcoin-payment"
+        with patch("authority.dns.query.tcp", side_effect=lambda update, *a, **kw: auth.apply_update(update)):
+            # Plain bitcoin:?ark=... cannot use unified field
+            self.assertEqual(auth.publish(dict(
+                name="indep", host="satspath.com", rail="ark", address=ARK_A,
+                checkOnly=True, mustExist=False, previous=None, unified=f"bitcoin:?ark={ARK_A}",
+            ))["status"], "conflict")
+            # Create full unified + compat
+            self.assertEqual(auth.publish(dict(
+                name="indep", host="satspath.com", rail="ark", address=ARK_A,
+                checkOnly=False, mustExist=False, previous=None, unified=uri_full,
+            ))["status"], "ok")
+            self.assertEqual(auth.publish(dict(
+                name="indep", host="satspath.com", rail="ark", address=ARK_A,
+                checkOnly=False, mustExist=False, previous=None, split=True, compat=True,
+            ))["status"], "ok")
+            # Disable on-chain -> bitcoin:?lno=...&ark=...
+            self.assertEqual(auth.publish(dict(
+                name="indep", host="satspath.com", rail="ark", address=ARK_A,
+                checkOnly=False, mustExist=True, previous=ARK_A, unified=uri_no_btc, previousUnified=uri_full,
+            ))["status"], "ok")
+            self.assertEqual(auth.publish(dict(
+                name="indep", host="satspath.com", rail="ark", address=ARK_A,
+                checkOnly=False, mustExist=True, previous=ARK_A, split=True, compat=True,
+            ))["status"], "ok")
+            # Disable Ark -> bitcoin:<btc>?lno=... and compat disabled marker
+            self.assertEqual(auth.publish(dict(
+                name="indep", host="satspath.com", rail="ark", address=ARK_A,
+                checkOnly=False, mustExist=True, previous=ARK_A, unified=uri_no_ark, previousUnified=uri_no_btc,
+            ))["status"], "ok")
+            self.assertEqual(auth.publish(dict(
+                name="indep", host="satspath.com", rail="ark", address=ARK_A,
+                checkOnly=False, mustExist=True, previous=ARK_A, enabled=False, previousEnabled=True,
+                split=True, compat=True,
+            ))["status"], "ok")
+            self.assertEqual(auth.secondary_db[("ark.satspath.com", compat_owner)], disabled_marker("ark", ARK_A))
+            # Re-enable Ark from bitcoin:<btc>?lno=...
+            self.assertEqual(auth.publish(dict(
+                name="indep", host="satspath.com", rail="ark", address=ARK_A,
+                checkOnly=True, mustExist=True, previous=ARK_A, enabled=True, previousEnabled=False,
+                split=True, compat=True,
+            ))["status"], "ok")
+            self.assertEqual(auth.publish(dict(
+                name="indep", host="satspath.com", rail="ark", address=ARK_A,
+                checkOnly=False, mustExist=True, previous=ARK_A, unified=uri_no_ln, previousUnified=uri_no_ark,
+            ))["status"], "ok")
+            self.assertEqual(auth.publish(dict(
+                name="indep", host="satspath.com", rail="ark", address=ARK_A,
+                checkOnly=False, mustExist=True, previous=ARK_A, enabled=True, previousEnabled=False,
+                split=True, compat=True,
+            ))["status"], "ok")
+            # Foreign standard records still fail compat check
+            for bad in ("unrelated=record", "bitcoin:1BoatSLRHtKNngkdXEeobR76b53LETtpyT"):
+                auth.primary_db[(std_zone, "indep")] = auth.secondary_db[(std_zone, "indep")] = bad
+                self.assertEqual(auth.publish(dict(
+                    name="indep", host="satspath.com", rail="ark", address=ARK_A,
+                    checkOnly=True, mustExist=True, previous=ARK_A, split=True, compat=True,
+                ))["status"], "conflict")
 
     def test_nsec_closest_encloser_helpers(self):
         origin = dns.name.from_text("ark.satspath.test.")
