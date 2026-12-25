@@ -196,3 +196,28 @@ test('hosted Lightning eligibility permits native and canonical @blink.sv only',
     assert.equal(hostedProfileHash(rejected, false), null)
   }
 })
+
+test('private rotation and withdrawal bind the entire previous unified URI', async () => {
+  const old = {
+    name: 'test', domain: 'satspath.com', unifiedDns: true, lnurl: 'fixture',
+    bolt12: 'lno1example', arkAddress: 'ark1' + 'a'.repeat(110), onchainAddress: 'bc1p' + 'c'.repeat(58),
+  }
+  const previous = `bitcoin:${old.onchainAddress}?lno=${old.bolt12}&ark=${old.arkAddress}`
+  for (const enabled of [true, false]) {
+    const next = { ...old, arkAddress: 'ark1' + 'b'.repeat(110), rails: { ark: enabled, lightning: true, onchain: true } }
+    const calls = []
+    const env = { DNS_PUBLISHER: 'authoritative', DNS_AUTHORITY: { async publish(r) {
+      calls.push(r)
+      const fqdn = 'test.user._bitcoin-payment.' + (r.rail === 'btc' ? 'btc.' : '') + old.domain
+      return { status: 'ok', exists: true, fqdn, address: r.address, unified: r.unified,
+        ...(r.enabled === false ? { enabled: false, marker: await disabledMarker(r.rail, r.address) } : {}) }
+    } } }
+    await replaceDns(env, old, next, {})
+    assert.equal(calls.length, 4)
+    for (const r of calls) {
+      assert.equal(r.previousUnified, r.rail === 'ark' ? previous : undefined)
+      assert.equal(r.unified, r.rail === 'ark' && enabled ? previous.replace(old.arkAddress, next.arkAddress) : undefined)
+    }
+    await assert.rejects(replaceDns({}, old, next, {}), /unavailable/)
+  }
+})

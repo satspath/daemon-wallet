@@ -51,6 +51,18 @@ export async function disabledMarker(rail, address) {
   return `satspath-rail-disabled=v1;rail=${rail};sha256=${digest}`
 }
 
+// Only rows pinned by the private registration path use this format.
+// Keep the separate BTC record for existing readers. Never encode LNURL as lno.
+export function unifiedUri(row) {
+  if (!row?.unifiedDns || !row.bolt12 || !railEnabled(row, false) || !railEnabled(row, true) ||
+      (row.rails && !row.rails.lightning)) return undefined
+  const uri = `bitcoin:${row.onchainAddress}?lno=${row.bolt12}&ark=${row.arkAddress}`
+  if (!row.lnurl || row.lightningAddress || uri.length > 1400 ||
+      !/^bitcoin:bc1p[a-z0-9]{58}\?lno=lno1[a-z0-9]+&ark=ark1[a-z0-9]{110}$/.test(uri))
+    throw Error('conflict')
+  return uri
+}
+
 export async function publishHosted(
   env,
   name,
@@ -65,7 +77,10 @@ export async function publishHosted(
   profileHash = null,
   previousProfileHash = null,
   split = false,
+  unified = undefined,
+  previousUnified = undefined,
 ) {
+  if ((unified || previousUnified) && (btc || split)) throw Error('conflict')
   if (split && (btc || profileHash !== null || previousProfileHash !== null)) throw Error('conflict')
   const rail = btc ? 'btc' : 'ark'
   const fqdn = name + '.user._bitcoin-payment.' + (btc ? 'btc.' : split ? 'ark.' : '') + host
@@ -88,6 +103,8 @@ export async function publishHosted(
     checkOnly,
     mustExist,
     previous,
+    ...(unified ? { unified } : {}),
+    ...(previousUnified ? { previousUnified } : {}),
     ...(split ? { split: true } : {}),
     ...(enabled ? {} : { enabled: false }),
     ...(previousEnabled ? {} : { previousEnabled: false }),
@@ -107,6 +124,7 @@ export async function publishHosted(
         : result?.profileHash === undefined)
   if (
     result?.status !== 'ok' ||
+    result.unified !== unified ||
     (split && result.standardChecked !== true) ||
     result.fqdn !== fqdn ||
     typeof result.exists !== 'boolean' ||
@@ -141,6 +159,8 @@ export async function replaceHosted(env, old, next, split = false) {
       profileHash,
       previousProfileHash,
       split && !btc,
+      btc ? undefined : unifiedUri(next),
+      btc ? undefined : unifiedUri(old),
     )
   }
   // Enable newly activated rails before disabling others so a partial failure never leaves zero methods.
@@ -165,6 +185,8 @@ export async function replaceHosted(env, old, next, split = false) {
       profileHash,
       previousProfileHash,
       split && !btc,
+      btc ? undefined : unifiedUri(next),
+      btc ? undefined : unifiedUri(old),
     )
   }
 }

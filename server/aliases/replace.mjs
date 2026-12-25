@@ -35,6 +35,7 @@ export async function replaceDns(env, old, next, { listRecords, request, isExact
     if (env.ARK_DNS_SPLIT === 'on') throw Error('unavailable')
     return replaceHosted(env, old, next, split)
   }
+  if (old.unifiedDns || next.unifiedDns) throw Error('unavailable')
   if (old.name !== next.name || old.domain !== next.domain) throw Error('conflict')
   const url = 'https://api.cloudflare.com/client/v4/zones/' + env.DNS_ZONE_ID + '/dns_records'
   const deletes = []
