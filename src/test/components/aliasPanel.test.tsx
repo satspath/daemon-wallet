@@ -447,6 +447,8 @@ describe('AliasPanel', () => {
     expect(screen.queryByLabelText('Tester access code')).toBeNull()
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
     expect(await screen.findByTestId('alias-claim-registered')).toHaveTextContent('alice@' + domain)
+    expect(screen.getByTestId('alias-claim-btc-alias')).toBeInTheDocument()
+    expect(screen.getByTestId('alias-claim-btc-value')).toHaveTextContent('alice@btc.' + domain)
     for (const [url, init] of fetchMock.mock.calls) {
       expect(url).toBe('/api/aliases/register')
       expect(init?.redirect).toBe('error')

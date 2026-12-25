@@ -25,6 +25,7 @@ import { bip353Available } from '../lib/aliasControl'
 import { prepareBoarding, walletSigner } from '../lib/bip353'
 import { lightningAliasLnurl } from '../lib/lightningAlias'
 import { copyToClipboard } from '../lib/clipboard'
+import { btcRecordAlias } from '../lib/satspath'
 import { useTranslation } from '../providers/language'
 import { OperatorContext } from '../providers/operator'
 import Bip353Panel from './Bip353Panel'
@@ -122,6 +123,7 @@ function AliasRailsEditor({
   const [savePhase, setSavePhase] = useState<SavePhase>()
   const [digestMismatch, setDigestMismatch] = useState(false)
   const [error, setError] = useState<string>()
+  const [btcCopied, setBtcCopied] = useState(false)
 
   const mountedRef = useRef(true)
   const awaitingRef = useRef(awaiting)
@@ -132,6 +134,7 @@ function AliasRailsEditor({
   const saveSeqRef = useRef(0)
   const saveAbortRef = useRef<AbortController | null>(null)
   const timerRef = useRef<number | undefined>(undefined)
+  const btcCopyTimerRef = useRef<number | undefined>(undefined)
   const autoCountRef = useRef(0)
   const onBusyChangeRef = useRef(onBusyChange)
   onBusyChangeRef.current = onBusyChange
@@ -246,6 +249,10 @@ function AliasRailsEditor({
     return () => {
       mountedRef.current = false
       clearTimer()
+      if (btcCopyTimerRef.current !== undefined) {
+        window.clearTimeout(btcCopyTimerRef.current)
+        btcCopyTimerRef.current = undefined
+      }
       readSeqRef.current += 1
       readAbortRef.current?.abort()
       saveSeqRef.current += 1
@@ -253,6 +260,23 @@ function AliasRailsEditor({
       onBusyChangeRef.current(false)
     }
   }, [clearTimer, loadRails])
+
+  useEffect(() => {
+    setBtcCopied(false)
+    if (btcCopyTimerRef.current !== undefined) {
+      window.clearTimeout(btcCopyTimerRef.current)
+      btcCopyTimerRef.current = undefined
+    }
+  }, [alias])
+
+  const handleCopyBtcAlias = async (value: string) => {
+    if (!(await copyToClipboard(value)) || !mountedRef.current) return
+    setBtcCopied(true)
+    if (btcCopyTimerRef.current !== undefined) window.clearTimeout(btcCopyTimerRef.current)
+    btcCopyTimerRef.current = window.setTimeout(() => {
+      if (mountedRef.current) setBtcCopied(false)
+    }, 1500)
+  }
 
   useEffect(() => {
     onBusyChangeRef.current(saving)
@@ -573,6 +597,38 @@ function AliasRailsEditor({
           {t('alias.railsLoading')}
         </p>
       ) : null}
+
+      {state && !state.hasBolt12 && state.rails.onchain
+        ? (() => {
+            const btcAlias = btcRecordAlias(alias)
+            if (!btcAlias) return null
+            return (
+              <div
+                data-testid='alias-rails-btc-alias'
+                className='flex flex-col gap-1.5 rounded-[10px] border border-border bg-card p-3'
+              >
+                <div className='flex items-center justify-between gap-2'>
+                  <span className='text-[11px] font-semibold text-foreground'>{t('alias.onchainBip353Label')}</span>
+                  <button
+                    type='button'
+                    data-testid='alias-rails-btc-copy'
+                    onClick={() => void handleCopyBtcAlias(btcAlias)}
+                    className='inline-flex min-h-9 shrink-0 items-center rounded-[8px] border border-border bg-background px-2 font-mono text-[10px] text-foreground uppercase hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)]'
+                  >
+                    {btcCopied ? t('common.copied') : t('common.copy')}
+                  </button>
+                </div>
+                <code
+                  data-testid='alias-rails-btc-value'
+                  className='font-mono text-xs break-all text-foreground select-all'
+                >
+                  {btcAlias}
+                </code>
+                <p className='text-[11px] leading-snug text-muted-foreground'>{t('alias.onchainBip353Hint')}</p>
+              </div>
+            )
+          })()
+        : null}
 
       {showReceiverSection && state && draft ? (
         <fieldset

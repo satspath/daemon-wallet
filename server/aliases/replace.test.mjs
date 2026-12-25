@@ -156,3 +156,28 @@ test('with the split layout the owner can publish a BIP-353 address without bloc
   await assert.rejects(replaceDns({}, next, next, z), /ambiguous DNS/)
   assert.deepEqual(z.view(), before)
 })
+
+test('migrates legacy ark.daemon.satspath.com records in one batch and rejects ambiguous layouts', async () => {
+  const daemonRow = { ...row, domain: 'daemon.satspath.com' }
+  const daemonStd = 'alice.user._bitcoin-payment.daemon.satspath.com'
+  const daemonLegacy = 'alice.user._bitcoin-payment.ark.daemon.satspath.com'
+  const daemonNew = 'alice.user._bitcoin-payment.daemon.ark.satspath.com'
+  const daemonBtc = 'alice.user._bitcoin-payment.btc.daemon.satspath.com'
+
+  const z = zone({ [daemonLegacy]: 'bitcoin:?ark=' + daemonRow.arkAddress, [daemonBtc]: 'bitcoin:' + daemonRow.onchainAddress })
+  await replaceDns(on, daemonRow, daemonRow, z)
+  assert.equal(z.batches.length, 1)
+  assert.deepEqual(z.view(), { [daemonNew]: 'bitcoin:?ark=' + daemonRow.arkAddress, [daemonBtc]: 'bitcoin:' + daemonRow.onchainAddress })
+
+  const zBack = zone({ [daemonLegacy]: 'bitcoin:?ark=' + daemonRow.arkAddress, [daemonBtc]: 'bitcoin:' + daemonRow.onchainAddress })
+  await replaceDns({}, daemonRow, daemonRow, zBack)
+  assert.deepEqual(zBack.view(), { [daemonStd]: 'bitcoin:?ark=' + daemonRow.arkAddress, [daemonBtc]: 'bitcoin:' + daemonRow.onchainAddress })
+
+  const ambiguous = zone({
+    [daemonLegacy]: 'bitcoin:?ark=' + daemonRow.arkAddress,
+    [daemonNew]: 'bitcoin:?ark=' + daemonRow.arkAddress,
+    [daemonBtc]: 'bitcoin:' + daemonRow.onchainAddress,
+  })
+  await assert.rejects(replaceDns(on, daemonRow, daemonRow, ambiguous), /ambiguous DNS/)
+  assert.equal(ambiguous.batches.length, 0)
+})

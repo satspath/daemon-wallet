@@ -1,0 +1,74 @@
+groups:
+  - name: satspath_dns_authority
+    rules:
+      - alert: SatspathDnsProbeAbsent
+        expr: absent(satspath_dns_probe_timestamp_seconds)
+        for: 3m
+        labels:
+          severity: critical
+        annotations:
+          summary: "SatsPath DNS monitor probe metric is missing"
+          description: "No satspath_dns_probe_timestamp_seconds sample received in the last 3 minutes."
+
+      - alert: SatspathDnsMonitorTargetDown
+        expr: up{job="satspath-dns-monitor"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "SatsPath DNS monitor target is down ({{ $labels.instance }})"
+          description: "Prometheus failed to scrape {{ $labels.instance }} in job satspath-dns-monitor for 2 minutes."
+
+      - alert: SatspathDnsMonitorProbeMissing
+        expr: up{job="satspath-dns-monitor"} == 1 unless on(instance, job) satspath_dns_probe_timestamp_seconds
+        for: 3m
+        labels:
+          severity: critical
+        annotations:
+          summary: "SatsPath DNS monitor probe metric missing on {{ $labels.instance }}"
+          description: "Monitor target {{ $labels.instance }} is up, but satspath_dns_probe_timestamp_seconds has not been exported for 3 minutes."
+
+      - alert: SatspathDnsProbeStale
+        expr: time() - satspath_dns_probe_timestamp_seconds > 180
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "SatsPath DNS monitor probe is stale ({{ $labels.instance }})"
+          description: "Last monitor.py probe on {{ $labels.instance }} ran more than 180 seconds ago."
+
+      - alert: SatspathDnsVerificationFailed
+        expr: satspath_dns_verified == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Authoritative DNSSEC verification failed for {{ $labels.zone }} ({{ $labels.role }})"
+          description: "monitor.py failed pinned DNSKEY/SOA DNSSEC validation on {{ $labels.role }} for {{ $labels.zone }}."
+
+      - alert: SatspathDnsReplicationOutOfSync
+        expr: satspath_dns_replicated == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "DNS SOA serials out of sync for {{ $labels.zone }}"
+          description: "Primary and secondary SOA serials for {{ $labels.zone }} have disagreed for 5 minutes."
+
+      - alert: SatspathDnsSignatureExpiringSoon
+        expr: satspath_dns_signature_seconds < 259200
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "DNSSEC signatures expiring within 72h for {{ $labels.zone }} ({{ $labels.role }})"
+          description: "Minimum DNSKEY/SOA RRSIG validity remaining on {{ $labels.role }} for {{ $labels.zone }} is below 3 days (259200s)."
+
+      - alert: SatspathDnsSignatureCritical
+        expr: satspath_dns_signature_seconds < 86400
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "DNSSEC signatures expiring within 24h for {{ $labels.zone }} ({{ $labels.role }})"
+          description: "Minimum DNSKEY/SOA RRSIG validity remaining on {{ $labels.role }} for {{ $labels.zone }} is below 24 hours (86400s)."

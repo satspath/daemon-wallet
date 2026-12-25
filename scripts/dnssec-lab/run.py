@@ -10,6 +10,7 @@ import dns.message
 import dns.name
 import dns.query
 import dns.rdatatype
+import dns.rrset
 
 COUNT = 10_000
 PARENT = "satspath.test"
@@ -60,19 +61,50 @@ def verified(name, kind, zone, keys=None, tcp=False):
     return rr
 
 
+def negative(zone, keys):
+    # This fixture has only direct children and NSEC (no wildcard, cuts or NSEC3).
+    origin = dns.name.from_text(zone)
+    for label, kind, status in (("absent", "TXT", 3), ("demo0", "A", 0)):
+        name = dns.name.from_text(label, origin)
+        message = dns.message.make_query(name, kind, want_dnssec=True, flags=0)
+        answer = dns.query.tcp(message, "127.0.0.1", port=PORT, timeout=2)
+        if answer.answer or not answer.flags & dns.flags.AA or answer.rcode() != status:
+            raise RuntimeError("unexpected negative reply")
+        nsecs = {}
+        for rr in answer.authority:
+            if rr.rdtype not in (dns.rdatatype.SOA, dns.rdatatype.NSEC):
+                continue
+            sig = answer.find_rrset(answer.authority, rr.name, "IN", "RRSIG", rr.rdtype)
+            dns.dnssec.validate(rr, sig, {origin: keys})
+            if rr.rdtype == dns.rdatatype.NSEC:
+                nsecs[rr.name] = rr[0]
+        answer.find_rrset(answer.authority, origin, "IN", "SOA")
+        if status == 0:
+            types = nsecs[name].to_text().split()[1:]
+            if "TXT" not in types or "A" in types or "CNAME" in types:
+                raise RuntimeError("invalid NODATA bitmap")
+        else:
+            # Both the missing name and wildcard sort before the first demo label.
+            if not all(origin < q < nsecs[origin].next for q in (name, dns.name.from_text("*", origin))):
+                raise RuntimeError("missing NXDOMAIN proof")
+
+
 def check():
     parent_keys = verified(PARENT, "DNSKEY", PARENT)
     for zone in CHILDREN:
         ds = verified(zone, "DS", PARENT, parent_keys)
-        keys = verified(zone, "DNSKEY", zone)
-        if not any(dns.dnssec.make_ds(zone + ".", key, "SHA256") in ds for key in keys):
+        keys, sig = query(zone, "DNSKEY")
+        trusted = [key for key in keys if dns.dnssec.make_ds(zone + ".", key, "SHA256") in ds]
+        if not trusted or keys.name != ds.name:
             raise RuntimeError("DS mismatch")
+        dns.dnssec.validate(keys, sig, {keys.name: dns.rrset.from_rdata_list(keys.name, keys.ttl, trusted)})
+        negative(zone, keys)
         for i in (0, COUNT // 2, COUNT - 1):
             for tcp in (False, True):
                 txt = verified(f"demo{i}.{zone}", "TXT", zone, keys, tcp)
                 if txt[0].strings != (payload(zone, i).encode(),):
                     raise RuntimeError("TXT mismatch")
-        print("verified DS, DNSKEY and sampled UDP/TCP TXT", zone, flush=True)
+        print("verified DS, DNSKEY, NXDOMAIN, NODATA and sampled UDP/TCP TXT", zone, flush=True)
 
 
 def main():

@@ -236,6 +236,34 @@ it('shows confirmed history names even if another DNS lookup stalls', async () =
   stalled.resolve(proof())
 })
 
+it('finds a final-page match among 2,000 aliases per domain without disclosing the address', async () => {
+  const target = 'forum1999@daemon.satspath.com'
+  const pages: { alias: string; digest: string }[][] = []
+  for (const host of ['satspath.com', 'daemon.satspath.com']) {
+    const rows = Array.from({ length: 2000 }, (_, i) => {
+      const name = 'forum' + String(i).padStart(4, '0') + '@' + host
+      return { alias: name, digest: name === target ? digest : '0'.repeat(64) }
+    })
+    while (rows.length) pages.push(rows.splice(0, host === 'satspath.com' ? 128 : 256))
+  }
+  let cursor = ''
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      expect(url).toBe('/api/aliases/published' + (cursor ? '?after=' + encodeURIComponent(cursor) : ''))
+      const routes = pages.shift()!
+      cursor = routes.at(-1)!.alias
+      return Response.json({ routes, ...(pages.length ? { after: cursor } : {}) })
+    }),
+  )
+  vi.mocked(resolveDisplayAlias).mockResolvedValue({ ...proof(), alias: target })
+  const { result } = renderHook(() => useReceiveAliases(address, 'bitcoin'))
+  await waitFor(() => expect(result.current.aliases).toEqual([target]))
+  expect(pages).toHaveLength(0)
+  expect(resolveDisplayAlias).toHaveBeenCalledTimes(1)
+  expect(JSON.stringify(vi.mocked(fetch).mock.calls)).not.toContain(address)
+})
+
 it('checks further directory pages without sending a wallet-specific query', async () => {
   const cursor = 'a@daemon.satspath.com'
   vi.stubGlobal(

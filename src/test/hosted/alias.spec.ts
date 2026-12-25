@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { resolve } from 'node:path'
 import { bech32 } from '@scure/base'
+import { previewAliasTxt, readAliasTxtPreview } from './aliasTxtPreview'
 import keys from '../fixtures/sdk-signed-lightning.json'
 
 const edge = process.env.ALIAS_EDGE || '../daemon-wallet-worker/edge'
@@ -130,6 +131,17 @@ for (const founder of [false, true])
           const storage = objects.get(founder ? 'alice@satspath.com' : 'alice').storage
           const before = storage.get('routes')
           expect(before.lightningAddress).toBe(address)
+          // Compare a candidate TXT to the actual registered routes without changing publication.
+          const candidate = previewAliasTxt(before.onchainAddress, before.arkAddress)
+          expect(candidate).toBeTruthy()
+          if (!candidate) throw new Error('Missing combined TXT preview')
+          expect(readAliasTxtPreview(candidate)).toEqual({
+            onchainAddress: before.onchainAddress,
+            arkAddress: before.arkAddress,
+          })
+          for (const extra of ['&ark=duplicate', '&amount=1', '&req-unknown=1', '#fragment', '\n']) {
+            expect(readAliasTxtPreview(candidate + extra)).toBeNull()
+          }
           await id('alias-tab-keys').click()
           const { publishDue } = await import(resolve(edge, 'nostr.mjs'))
           await publishDue(storage, async () => 'confirmed')

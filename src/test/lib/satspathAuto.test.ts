@@ -1155,6 +1155,76 @@ describe('selectSatspathRoute', () => {
     expect(discoverProfileMock).toHaveBeenCalledWith(alias, 21_000, expect.any(Function))
   })
 
+  it.each([
+    {
+      alias: 'alice@satspath.com',
+      arkAlias: 'alice@ark.satspath.com',
+      arkDns: 'alice.user._bitcoin-payment.ark.satspath.com',
+      btcAlias: 'alice@btc.satspath.com',
+      btcDns: 'alice.user._bitcoin-payment.btc.satspath.com',
+    },
+    {
+      alias: 'alice@daemon.satspath.com',
+      arkAlias: 'alice@daemon.ark.satspath.com',
+      arkDns: 'alice.user._bitcoin-payment.daemon.ark.satspath.com',
+      btcAlias: 'alice@btc.daemon.satspath.com',
+      btcDns: 'alice.user._bitcoin-payment.btc.daemon.satspath.com',
+    },
+  ])('resolves both split Ark and on-chain via the original alias $alias', async (tc) => {
+    discoverProfileMock.mockResolvedValue(undefined)
+    const { loadAdapter, prepare } = makeAdapterLoader(async (req) => {
+      if (req.rail === 'ark' && req.alias === tc.alias) throw new Error('missing standard TXT')
+      if (req.rail === 'ark' && req.alias === tc.arkAlias) {
+        const handoff = mainnetArkHandoff(NOW + 300)
+        return {
+          ...handoff,
+          alias: tc.arkAlias,
+          proof: { source: 'dnssec', dns_name: tc.arkDns, expires_at: NOW + 300 },
+        }
+      }
+      if (req.rail === 'onchain' && req.alias === tc.btcAlias) {
+        const handoff = mainnetOnchainHandoff(NOW + 300)
+        return {
+          ...handoff,
+          alias: tc.btcAlias,
+          proof: { source: 'dnssec', dns_name: tc.btcDns, expires_at: NOW + 300 },
+        }
+      }
+      throw new Error(`unexpected ${req.rail}:${req.alias}`)
+    })
+    const onchainQuote = makeQuote({ railId: WALLET_EXIT_RAIL, amount: 21_000, fee: 600, total: 21_600 })
+    const router = makeRouter(async () => [optionFor(WALLET_EXIT_RAIL, async () => onchainQuote)])
+    const res = await selectSatspathRoute(
+      baseInput({
+        alias: tc.alias,
+        amountSatsText: '21000',
+        walletNetwork: 'bitcoin',
+        ownArkAddress: mainnetArkDestination,
+        offchainAllowed: true,
+        requestInvoice: false,
+        getRouter: async () => router,
+        loadAdapter,
+      }),
+    )
+    expect(res.ok).toBe(true)
+    if (!res.ok) return
+    expect(res.verification).toMatchObject({
+      rail: 'ark',
+      alias: tc.alias,
+      displayAlias: tc.alias,
+      proofSubject: tc.arkDns,
+      address: mainnetArkDestination,
+    })
+    expect(res.comparedRails).toEqual(['ark', 'onchain'])
+    expect(prepare.mock.calls.map(([req]) => [req.rail, req.alias])).toEqual(
+      expect.arrayContaining([
+        ['ark', tc.alias],
+        ['ark', tc.arkAlias],
+        ['onchain', tc.btcAlias],
+      ]),
+    )
+  })
+
   describe('hosted Lightning auto-resolution', () => {
     const HOSTED = 'alice@daemon.satspath.com'
     const idSk = secp256k1.utils.randomSecretKey()

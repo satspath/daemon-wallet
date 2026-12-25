@@ -14,6 +14,18 @@ const PROFILE_HASH = /^[0-9a-f]{64}$/
 const PROFILE_PREFIX = 'bitcoin:?sp-profile-hash='
 
 const railEnabled = (row, btc) => (row?.rails ? Boolean(row.rails[btc ? 'onchain' : 'ark']) : true)
+const lightningEnabled = (row) => Boolean(row?.bolt12) && (row?.rails ? Boolean(row.rails.lightning) : true)
+
+// Five-zone layout: both domains consolidate split Ark records under ark.satspath.com.
+export function railFqdn(name, host, btc, split = false) {
+  if (btc) return name + '.user._bitcoin-payment.btc.' + host
+  if (!split) return name + '.user._bitcoin-payment.' + host
+  return (
+    name +
+    '.user._bitcoin-payment.' +
+    (host === 'daemon.satspath.com' ? 'daemon.ark.satspath.com' : 'ark.' + host)
+  )
+}
 
 // Native or canonical @blink.sv hosted Lightning aliases on managed domains may commit a signed profile hash.
 export function isHostedLightningEligible(row) {
@@ -51,6 +63,30 @@ export async function disabledMarker(rail, address) {
   return `satspath-rail-disabled=v1;rail=${rail};sha256=${digest}`
 }
 
+// Only rows pinned by the private registration path use this format.
+// Encode each enabled method independently while keeping separate BTC and transition Ark records.
+// Never encode LNURL as lno.
+export function unifiedUri(row) {
+  if (!row?.unifiedDns) return undefined
+  const onchain = railEnabled(row, true)
+  const lightning = lightningEnabled(row)
+  const ark = railEnabled(row, false)
+  if (!onchain && !lightning) return undefined
+  if (!row.lnurl || row.lightningAddress) throw Error('conflict')
+  const params = []
+  if (lightning) params.push(`lno=${row.bolt12}`)
+  if (ark) params.push(`ark=${row.arkAddress}`)
+  const uri = `bitcoin:${onchain ? row.onchainAddress : ''}${params.length ? '?' + params.join('&') : ''}`
+  if (
+    uri.length > 1400 ||
+    !/^bitcoin:(?:bc1p[a-z0-9]{58})?(?:\?(?:lno=lno1[a-z0-9]+(?:&ark=ark1[a-z0-9]{110})?|ark=ark1[a-z0-9]{110}))?$/.test(
+      uri,
+    )
+  )
+    throw Error('conflict')
+  return uri
+}
+
 export async function publishHosted(
   env,
   name,
@@ -64,9 +100,16 @@ export async function publishHosted(
   previousEnabled = true,
   profileHash = null,
   previousProfileHash = null,
+  split = false,
+  unified = undefined,
+  previousUnified = undefined,
+  compat = false,
 ) {
+  if ((unified || previousUnified) && (btc || split)) throw Error('conflict')
+  if (split && btc) throw Error('conflict')
+  if (compat && (!split || btc || profileHash !== null || previousProfileHash !== null)) throw Error('conflict')
   const rail = btc ? 'btc' : 'ark'
-  const fqdn = name + '.user._bitcoin-payment.' + (btc ? 'btc.' : '') + host
+  const fqdn = railFqdn(name, host, btc, split)
   const validProfileName =
     HOSTED_DOMAINS.has(host) && typeof name === 'string' && ALIAS_LABEL.test(name) && !LEGACY_SPECIAL_NAMES.has(name)
   if (profileHash !== null && (btc || enabled || !mustExist || !validProfileName)) throw Error('conflict')
@@ -86,6 +129,10 @@ export async function publishHosted(
     checkOnly,
     mustExist,
     previous,
+    ...(unified ? { unified } : {}),
+    ...(previousUnified ? { previousUnified } : {}),
+    ...(split ? { split: true } : {}),
+    ...(compat ? { compat: true } : {}),
     ...(enabled ? {} : { enabled: false }),
     ...(previousEnabled ? {} : { previousEnabled: false }),
     ...(profileHash !== null ? { profileHash } : {}),
@@ -104,6 +151,8 @@ export async function publishHosted(
         : result?.profileHash === undefined)
   if (
     result?.status !== 'ok' ||
+    result.unified !== unified ||
+    (split && result.standardChecked !== true) ||
     result.fqdn !== fqdn ||
     typeof result.exists !== 'boolean' ||
     (result.exists && !validReceipt) ||
@@ -113,52 +162,108 @@ export async function publishHosted(
   return { name: fqdn, created: result.created === true, ...(result.exists ? { exists: true } : {}) }
 }
 
-export async function replaceHosted(env, old, next) {
+export async function replaceHosted(env, old, next, split = false) {
   if (old.name !== next.name || old.domain !== next.domain) throw Error('conflict')
-  const rails = [false, true]
-  const hashes = new Map(
-    rails.map((btc) => [btc, { next: hostedProfileHash(next, btc), prev: hostedProfileHash(old, btc) }]),
+  if (
+    Boolean(old.unifiedDns) !== Boolean(next.unifiedDns) ||
+    Boolean(old.splitDns) !== Boolean(next.splitDns) ||
+    ((old.unifiedDns || next.unifiedDns) && (split || old.splitDns || next.splitDns))
   )
-  // Preflight both zones before the first write.
-  for (const btc of rails) {
-    const key = btc ? 'onchainAddress' : 'arkAddress'
-    const { next: profileHash, prev: previousProfileHash } = hashes.get(btc)
-    await publishHosted(
+    throw Error('conflict')
+  const unifiedLayout = Boolean(old.unifiedDns)
+  const splitArk = split || Boolean(next.splitDns)
+  const ops = unifiedLayout
+    ? [
+        {
+          btc: false,
+          split: false,
+          compat: false,
+          profileHash: hostedProfileHash(next, false),
+          previousProfileHash: hostedProfileHash(old, false),
+          unified: unifiedUri(next),
+          previousUnified: unifiedUri(old),
+        },
+        {
+          btc: false,
+          split: true,
+          compat: true,
+          profileHash: null,
+          previousProfileHash: null,
+          unified: undefined,
+          previousUnified: undefined,
+        },
+        {
+          btc: true,
+          split: false,
+          compat: false,
+          profileHash: hostedProfileHash(next, true),
+          previousProfileHash: hostedProfileHash(old, true),
+          unified: undefined,
+          previousUnified: undefined,
+        },
+      ]
+    : [
+        {
+          btc: false,
+          split: splitArk,
+          compat: false,
+          profileHash: hostedProfileHash(next, false),
+          previousProfileHash: hostedProfileHash(old, false),
+          unified: undefined,
+          previousUnified: undefined,
+        },
+        {
+          btc: true,
+          split: false,
+          compat: false,
+          profileHash: hostedProfileHash(next, true),
+          previousProfileHash: hostedProfileHash(old, true),
+          unified: undefined,
+          previousUnified: undefined,
+        },
+      ]
+  const runOp = (op, checkOnly) => {
+    const key = op.btc ? 'onchainAddress' : 'arkAddress'
+    const nextEnabled = !op.btc && !op.compat && op.unified !== undefined ? true : railEnabled(next, op.btc)
+    const prevEnabled = !op.btc && !op.compat && op.previousUnified !== undefined ? true : railEnabled(old, op.btc)
+    return publishHosted(
       env,
       old.name,
       old.domain,
       next[key],
-      btc,
-      true,
+      op.btc,
+      checkOnly,
       true,
       old[key],
-      railEnabled(next, btc),
-      railEnabled(old, btc),
-      profileHash,
-      previousProfileHash,
+      nextEnabled,
+      prevEnabled,
+      op.profileHash,
+      op.previousProfileHash,
+      op.split,
+      op.unified,
+      op.previousUnified,
+      op.compat,
     )
   }
+  // Preflight all records before the first write.
+  await Promise.all(ops.map((op) => runOp(op, true)))
   // Enable newly activated rails before disabling others so a partial failure never leaves zero methods.
-  const ordered = [
-    ...rails.filter((btc) => railEnabled(next, btc) && !railEnabled(old, btc)),
-    ...rails.filter((btc) => !(railEnabled(next, btc) && !railEnabled(old, btc))),
-  ]
-  for (const btc of ordered) {
-    const key = btc ? 'onchainAddress' : 'arkAddress'
-    const { next: profileHash, prev: previousProfileHash } = hashes.get(btc)
-    await publishHosted(
-      env,
-      old.name,
-      old.domain,
-      next[key],
-      btc,
-      false,
-      true,
-      old[key],
-      railEnabled(next, btc),
-      railEnabled(old, btc),
-      profileHash,
-      previousProfileHash,
-    )
+  // For unified layouts, always write compat immediately after standard so a BTC failure cannot split them.
+  if (unifiedLayout) {
+    const [standardOp, compatOp, btcOp] = ops
+    const enablingBtc = railEnabled(next, true) && !railEnabled(old, true)
+    if (enablingBtc) {
+      await runOp(btcOp, false)
+      await runOp(standardOp, false)
+      await runOp(compatOp, false)
+    } else {
+      await runOp(standardOp, false)
+      await Promise.all([runOp(compatOp, false), runOp(btcOp, false)])
+    }
+  } else {
+    const enabling = ops.filter((op) => railEnabled(next, op.btc) && !railEnabled(old, op.btc))
+    const remaining = ops.filter((op) => !(railEnabled(next, op.btc) && !railEnabled(old, op.btc)))
+    if (enabling.length) await Promise.all(enabling.map((op) => runOp(op, false)))
+    if (remaining.length) await Promise.all(remaining.map((op) => runOp(op, false)))
   }
 }

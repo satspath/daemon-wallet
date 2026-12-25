@@ -321,3 +321,62 @@ test('native descriptor needs both contracts and follows the live boarding rail'
   assert.equal((await w.send('bip353/status?alias=' + V1)).body.onchain_off, false)
   assert.equal((await post(await request())).status, 403)
 })
+
+test('the owner-record publisher cannot fall back to Cloudflare in authority mode', () => {
+  const Alias = defineAliasBip353({})
+  const instance = new Alias({ storage: storage() }, { DNS_PUBLISHER: 'authoritative' })
+  assert.throws(() => instance.service(ALIAS), /unsupported DNS publisher/)
+})
+
+test('authority mode withdraws only tagged legacy records and refuses new registrations', async (t) => {
+  const store = storage()
+  const Alias = defineAliasBip353({})
+  const instance = new Alias(
+    { storage: store },
+    {
+      DNS_PUBLISHER: 'authoritative',
+      BIP353: 'withdraw',
+      BIP353_KEY: btoa('k'.repeat(32)),
+      DNS_ZONE_ID: 'example',
+      DNS_TOKEN: 'fixture',
+    },
+  )
+  await store.put('alias', ALIAS)
+  const requests = []
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    requests.push([init.method, new URL(url).pathname.split('/').pop()])
+    const result = ['owned', 'foreign'].map((id) => ({
+      id,
+      name: recordName(ALIAS),
+      type: 'TXT',
+      content: 'bitcoin:bc1test',
+      comment: id === 'owned' ? 'satspath-bip353' : '',
+    }))
+    return Response.json({ success: true, result })
+  })
+  await instance.alarm()
+  assert.deepEqual(requests, [
+    ['GET', 'dns_records'],
+    ['DELETE', 'owned'],
+  ])
+  assert.throws(() => instance.service(ALIAS), /unsupported DNS publisher/)
+})
+
+test('a failed tick preserves service backoff and supplies a fallback only if absent', async () => {
+  const Alias = defineAliasBip353({})
+  for (const delay of [0, 10_000, 3_600_000]) {
+    const store = storage()
+    await store.put('alias', ALIAS)
+    const instance = new Alias({ storage: store }, {})
+    const start = Date.now()
+    instance.service = () => ({
+      async tick() {
+        if (delay) await store.setAlarm(start + delay)
+        throw Error('offline')
+      },
+    })
+    await assert.rejects(instance.alarm(), /offline/)
+    if (delay) assert.equal(store.alarm, start + delay)
+    else assert.ok(store.alarm >= start + 60_000 && store.alarm <= Date.now() + 60_000)
+  }
+})

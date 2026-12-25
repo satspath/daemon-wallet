@@ -80,6 +80,7 @@ jobs:
         python3 -m venv "$RUNNER_TEMP/alias-tests"
         "$RUNNER_TEMP/alias-tests/bin/python" -m pip install --only-binary=:all: dnspython==2.8.0
         "$RUNNER_TEMP/alias-tests/bin/python" -B -m unittest discover -s server/aliases -p '*_test.py'
+        "$RUNNER_TEMP/alias-tests/bin/python" -B -m unittest discover -s scripts/dnssec-lab
         python3 -B -m unittest discover -s server/deploy -p '*_test.py'
 
     - name: Run formatter
@@ -130,6 +131,26 @@ jobs:
           bip353-bundle/
         if-no-files-found: error
         retention-days: 3
+
+  dns-lab:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: '.nvmrc'
+      - name: Check signatures, replication and primary outage offline
+        working-directory: scripts/dnssec-lab
+        run: |
+          docker build -t satspath-dns-lab:local .
+          bash lab.sh
+          NODE_BIN="$(command -v node)" bash failover.sh
 
   deploy:
     if: github.repository == 'satspath/daemon-wallet' && github.ref == 'refs/heads/master' && github.event_name != 'pull_request'

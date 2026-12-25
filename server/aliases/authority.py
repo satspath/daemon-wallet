@@ -21,6 +21,54 @@ class Conflict(Exception):
     pass
 
 
+def owner_address(value):
+    if re.fullmatch(r"bc1[a-z0-9]+", value):
+        return True
+    # Owner descriptors can also issue mainnet P2PKH and P2SH-P2WPKH.
+    alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+    if not 26 <= len(value) <= 35 or value[0] not in "13":
+        return False
+    number = 0
+    for char in value:
+        digit = alphabet.find(char)
+        if digit < 0:
+            return False
+        number = number * 58 + digit
+    zeros = len(value) - len(value.lstrip("1"))
+    raw = bytes(zeros) + number.to_bytes((number.bit_length() + 7) // 8, "big")
+    if len(raw) != 25 or raw[0] not in (0, 5):
+        return False
+    return hashlib.sha256(hashlib.sha256(raw[:-4]).digest()).digest()[:4] == raw[-4:]
+
+
+def unified_target(uri, ark, allow_without_ark=False):
+    # Only the authenticated Worker validates the offer semantics. Constrain
+    # its wire representation here before constructing any DNS update.
+    if not isinstance(uri, str) or len(uri) > 1400:
+        raise Conflict()
+    match = re.fullmatch(
+        r"bitcoin:(bc1p[a-z0-9]{58})?(?:\?(?:lno=(lno1[a-z0-9]+)(?:&ark=(ark1[a-z0-9]{110}))?|ark=(ark1[a-z0-9]{110})))?",
+        uri,
+    )
+    if not match:
+        raise Conflict()
+    btc_part, lno_part, ark_after_lno, ark_only = match.groups()
+    if not (btc_part or lno_part):
+        raise Conflict()
+    ark_part = ark_after_lno if ark_after_lno is not None else ark_only
+    if ark_part is not None:
+        if ark_part != ark:
+            raise Conflict()
+    elif not allow_without_ark:
+        raise Conflict()
+    return uri
+
+
+def txt_rdata(value):
+    # One RR, with multiple character strings for large BIP353 instructions.
+    return " ".join(f'"{value[i:i+255]}"' for i in range(0, len(value), 255))
+
+
 def disabled_marker(rail, address):
     digest = hashlib.sha256(address.encode("utf-8")).hexdigest()
     return f"satspath-rail-disabled=v1;rail={rail};sha256={digest}"
@@ -32,26 +80,174 @@ def profile_commitment(profile_hash):
     return PROFILE_PREFIX + profile_hash
 
 
+def nsec_covers(owner, nxt, origin, target):
+    if not owner.is_subdomain(origin) or not nxt.is_subdomain(origin):
+        raise Conflict()
+    if owner < nxt:
+        return owner < target < nxt
+    if nxt == origin:
+        return owner < target
+    return False
+
+
+def common_ancestor(a, b):
+    while not a.is_subdomain(b):
+        b = b.parent()
+    return b
+
+
+def closest_encloser(qname, origin, nsec_owner, nsec_next):
+    candidates = [common_ancestor(qname, nsec_owner)]
+    if nsec_next != origin:
+        candidates.append(common_ancestor(qname, nsec_next))
+    return max(candidates, key=lambda n: len(n.labels))
+
+
+def matches_ark_standard(value, ark, allow_without_ark=False):
+    if value == f"bitcoin:?ark={ark}" or value == disabled_marker("ark", ark):
+        return True
+    try:
+        unified_target(value, ark, allow_without_ark=allow_without_ark)
+        return True
+    except Conflict:
+        return False
+
+
 class Authority:
-    def __init__(self, primary, secondary, keyring, pins, hosts):
+    def __init__(
+        self,
+        primary,
+        secondary,
+        keyring,
+        pins,
+        hosts,
+        split_aliases=(),
+        split_hosts=(),
+        replication_timeout=14.0,
+    ):
+        if (isinstance(replication_timeout, bool)
+                or not isinstance(replication_timeout, (int, float))
+                or not (1.0 <= replication_timeout <= 15.0)):
+            raise ValueError("replication_timeout must be between 1.0 and 15.0 seconds")
+        self.split_aliases = frozenset(split_aliases)
+        self.split_hosts = frozenset(split_hosts)
         self.primary, self.secondary = primary, secondary
         self.keyring, self.pins, self.hosts = keyring, pins, hosts
+        self.replication_timeout = float(replication_timeout)
 
-    def read(self, endpoint, zone, name):
+    def ark_root(self):
+        if "satspath.com" in self.hosts:
+            return self.hosts["satspath.com"]
+        daemon = self.hosts.get("daemon.satspath.com")
+        if daemon and daemon.startswith("daemon."):
+            return daemon[len("daemon."):]
+        raise Conflict()
+
+    def target_location(self, host, name, btc, split):
+        if btc:
+            return (
+                "user._bitcoin-payment.btc." + self.hosts[host],
+                name,
+                f"{name}.user._bitcoin-payment.btc.{host}",
+            )
+        if not split:
+            return (
+                "user._bitcoin-payment." + self.hosts[host],
+                name,
+                f"{name}.user._bitcoin-payment.{host}",
+            )
+        zone = "ark." + self.ark_root()
+        if host == "daemon.satspath.com":
+            return zone, f"{name}.user._bitcoin-payment.daemon", f"{name}.user._bitcoin-payment.daemon.ark.{host[len('daemon.'):]}"
+        return zone, f"{name}.user._bitcoin-payment", f"{name}.user._bitcoin-payment.ark.{host}"
+
+    def read(self, endpoint, zone, owner):
         host, port = endpoint
-        query = dns.message.make_query(f"{name}.{zone}.", "TXT", want_dnssec=True, flags=0)
-        reply = dns.query.tcp(query, host, port=port, timeout=1)
+        query = dns.message.make_query(f"{owner}.{zone}.", "TXT", want_dnssec=True, flags=0)
+        reply = dns.query.tcp(query, host, port=port, timeout=2.5)
         if not reply.flags & dns.flags.AA or reply.rcode() not in (0, 3):
             raise RuntimeError("authority unavailable")
         if not reply.answer:
-            return None  # Atomic UPDATE prerequisites also require an empty name.
-        if len(reply.answer) != 2:
+            if reply.rcode() != dns.rcode.NXDOMAIN:
+                raise Conflict()  # Never claim a name with another record type.
+            # RFC 4035 closest-encloser NSEC denial works for both flat zones and consolidated ark.satspath.com.
+            origin = dns.name.from_text(zone)
+            qname = query.question[0].name
+            if not qname.is_subdomain(origin) or qname == origin:
+                raise Conflict()
+            nsecs = []
+            for rr in reply.authority:
+                if rr.rdtype != dns.rdatatype.NSEC or not rr.name.is_subdomain(origin):
+                    continue
+                sig = reply.find_rrset(reply.authority, rr.name, "IN", "RRSIG", rr.rdtype)
+                dns.dnssec.validate(rr, sig, {origin: self.pins[zone]})
+                end = rr[0].next
+                if not end.is_subdomain(origin):
+                    raise Conflict()
+                nsecs.append((rr.name, end))
+            covering = [
+                (o, n) for o, n in nsecs
+                if nsec_covers(o, n, origin, qname) and not (n != origin and n.is_subdomain(qname))
+            ]
+            if not covering:
+                raise RuntimeError("missing signed denial")
+            proven = False
+            for o, n in covering:
+                ce = closest_encloser(qname, origin, o, n)
+                wildcard = dns.name.from_text("*", ce)
+                if any(nsec_covers(wo, wn, origin, wildcard) for wo, wn in nsecs):
+                    proven = True
+                    break
+            if not proven:
+                raise RuntimeError("missing signed denial")
+            return None
+        if reply.rcode() or len(reply.answer) != 2:
             raise Conflict()
         txt, sig = reply.answer
         if txt.name != query.question[0].name or txt.rdtype != dns.rdatatype.TXT or len(txt) != 1:
             raise Conflict()
         dns.dnssec.validate(txt, sig, {dns.name.from_text(zone): self.pins[zone]})
         return b"".join(txt[0].strings).decode("ascii")
+
+    def check_standard(
+        self,
+        host,
+        name,
+        *,
+        check_only,
+        must_exist,
+        compat,
+        address,
+        previous,
+        enabled=True,
+        previous_enabled=True,
+    ):
+        zone = "user._bitcoin-payment." + self.hosts[host]
+        standard = self.read(self.primary, zone, name)
+        if standard != self.read(self.secondary, zone, name):
+            raise Conflict()
+        if compat:
+            if standard is None:
+                if must_exist or not check_only:
+                    raise Conflict()
+                return
+            target_ok = matches_ark_standard(
+                standard, address, allow_without_ark=(must_exist and not enabled)
+            )
+            prev_ok = check_only and previous is not None and matches_ark_standard(
+                standard, previous, allow_without_ark=(must_exist and not previous_enabled)
+            )
+            if not (target_ok or prev_ok):
+                raise Conflict()
+            return
+        # Only an absent name or unambiguous owner instructions trigger wallet fallback.
+        if standard is None:
+            return
+        if not must_exist:
+            raise Conflict()
+        match = re.fullmatch(r"bitcoin:([A-Za-z0-9]*)(?:[?]lno=(lno1[a-z0-9]+))?", standard)
+        if not match or not (owner_address(match[1]) if match[1] else match[2]):
+            raise Conflict()
 
     def publish(self, data):
         try:
@@ -72,8 +268,25 @@ class Authority:
         previousEnabled=True,
         profileHash=None,
         previousProfileHash=None,
+        split=False,
+        unified=None,
+        previousUnified=None,
+        compat=False,
     ):
-        if host not in self.hosts or rail not in ("ark", "btc") or name == "chello":
+        if (not isinstance(checkOnly, bool) or not isinstance(mustExist, bool)
+                or not isinstance(split, bool) or not isinstance(compat, bool)
+                or name in LEGACY_SPECIAL_NAMES
+                or host not in self.hosts or rail not in ("ark", "btc")):
+            raise Conflict()
+        known_split = rail == "ark" and f"{name}@{host}" in self.split_aliases
+        if known_split and not split:
+            raise Conflict()
+        if split and (rail != "ark" or (not known_split and host not in self.split_hosts)):
+            raise Conflict()
+        if split and not known_split and host not in MANAGED_HOSTS:
+            raise Conflict()
+        if compat and (not split or rail != "ark" or host not in self.split_hosts
+                       or profileHash is not None or previousProfileHash is not None):
             raise Conflict()
         if not isinstance(enabled, bool) or not isinstance(previousEnabled, bool):
             raise Conflict()
@@ -108,8 +321,9 @@ class Authority:
         else:
             previous_profile = None
         prefix = "bitcoin:" if btc else "bitcoin:?ark="
-        zone = "user._bitcoin-payment." + ("btc." if btc else "") + self.hosts[host]
-        fqdn = f"{name}.user._bitcoin-payment." + ("btc." if btc else "") + host
+        zone, owner, fqdn = self.target_location(host, name, btc, split)
+        if zone not in self.pins:
+            raise Conflict()
         target = prefix + address if enabled else (
             target_profile if target_profile is not None else disabled_marker(rail, address)
         )
@@ -118,27 +332,55 @@ class Authority:
                 previous_profile if previous_profile is not None else disabled_marker(rail, previous)
             )
         )
-        current = self.read(self.primary, zone, name)
-        if current is None and mustExist:
+        if unified is not None or previousUnified is not None:
+            if btc or split or host not in MANAGED_HOSTS:
+                raise Conflict()
+            if unified is not None:
+                if not enabled:
+                    raise Conflict()
+                target = unified_target(unified, address, allow_without_ark=mustExist)
+            if previousUnified is not None:
+                if previous is None or not previousEnabled:
+                    raise Conflict()
+                expected_previous = unified_target(previousUnified, previous, allow_without_ark=True)
+        if split:
+            self.check_standard(
+                host, name, check_only=checkOnly, must_exist=mustExist,
+                compat=compat, address=address, previous=previous,
+                enabled=enabled, previous_enabled=previousEnabled,
+            )
+        current = self.read(self.primary, zone, owner)
+        if current is None and (mustExist or (split and (known_split or host not in self.split_hosts))):
             raise Conflict()
         if current is not None and current != target and (expected_previous is None or current != expected_previous):
             raise Conflict()
         if not checkOnly and current != target:
             update = dns.update.Update(zone, keyring=self.keyring)
             if current is None:
-                update.absent(name)
+                update.absent(owner)
             else:
-                update.present(name, "TXT", f'"{current}"')
-            update.replace(name, 300, "TXT", f'"{target}"')
+                update.present(owner, "TXT", txt_rdata(current))
+            update.replace(owner, 300, "TXT", txt_rdata(target))
             result = dns.query.tcp(update, self.primary[0], port=self.primary[1], timeout=2)
             if result.rcode() != dns.rcode.NOERROR:
                 raise Conflict()
         if not checkOnly:
-            deadline = time.monotonic() + 12
-            while any(self.read(endpoint, zone, name) != target for endpoint in (self.primary, self.secondary)):
-                if time.monotonic() >= deadline:
+            deadline = time.monotonic() + self.replication_timeout
+            primary_ok = False
+            secondary_ok = False
+            delay = 0.15
+            while True:
+                if not primary_ok:
+                    primary_ok = self.read(self.primary, zone, owner) == target
+                if primary_ok and not secondary_ok:
+                    secondary_ok = self.read(self.secondary, zone, owner) == target
+                if primary_ok and secondary_ok:
+                    break
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
                     raise RuntimeError("replication pending")
-                time.sleep(.15)
+                time.sleep(min(delay, remaining))
+                delay = min(1.0, delay * 1.6)
         receipt = dict(
             status="ok",
             fqdn=fqdn,
@@ -146,6 +388,16 @@ class Authority:
             created=not checkOnly and current is None,
             address=address,
         )
+        if unified is not None:
+            receipt["unified"] = unified
+        if split:
+            if not checkOnly:
+                self.check_standard(
+                    host, name, check_only=False, must_exist=mustExist,
+                    compat=compat, address=address, previous=previous,
+                    enabled=enabled, previous_enabled=previousEnabled,
+                )
+            receipt["standardChecked"] = True
         if not enabled:
             receipt["enabled"] = False
             receipt["marker"] = target

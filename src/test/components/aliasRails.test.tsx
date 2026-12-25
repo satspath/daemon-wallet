@@ -600,6 +600,8 @@ describe('AliasRails', () => {
     // Non-@blink.sv saved address cannot be selected.
     const view = renderRails({ candidates: [ALIAS_A, ALIAS_B], savedLightningAddress: 'alice@getalby.com' })
     await waitFor(() => expect(screen.getByTestId('alias-rails-current-receiver')).toHaveTextContent('old@blink.sv'))
+    expect(screen.getByTestId('alias-rails-btc-alias')).toBeInTheDocument()
+    expect(screen.getByTestId('alias-rails-btc-value')).toHaveTextContent('alice@btc.daemon.satspath.com')
     expect(screen.queryByTestId('alias-rails-ln-external')).toBeNull()
     expect(screen.getByTestId('alias-rails-blink-only-note')).toBeInTheDocument()
 
@@ -610,11 +612,12 @@ describe('AliasRails', () => {
     expect(screen.queryByTestId('alias-rails-destination-review')).toBeNull()
     expect(screen.getByTestId('alias-rails-lightning-disabled')).toBeInTheDocument()
 
-    // Re-enable Lightning, select native, and switch to alias B (BOLT12) -> locked with no offer shown.
+    // Re-enable Lightning, select native, and switch to alias B (BOLT12) -> locked with no offer shown and @btc. helper hidden.
     fireEvent.click(screen.getByTestId('alias-rail-lightning'))
     fireEvent.click(screen.getByTestId('alias-rails-ln-native'))
     fireEvent.change(screen.getByTestId('alias-rails-select'), { target: { value: ALIAS_B } })
     await waitFor(() => expect(screen.getByTestId('alias-rails-bolt12-locked')).toBeInTheDocument())
+    expect(screen.queryByTestId('alias-rails-btc-alias')).toBeNull()
     expect(screen.queryByTestId('alias-rails-ln-external')).toBeNull()
     expect(screen.queryByTestId('alias-rails-ln-native')).toBeNull()
     expect(screen.queryByTestId('alias-rails-destination-review')).toBeNull()
@@ -622,6 +625,7 @@ describe('AliasRails', () => {
     // Switch back to alias A: selection reset to keep; explicitly restore native and confirm.
     fireEvent.change(screen.getByTestId('alias-rails-select'), { target: { value: ALIAS_A } })
     await waitFor(() => expect(screen.getByTestId('alias-rails-ln-keep')).toBeChecked())
+    expect(screen.getByTestId('alias-rails-btc-alias')).toBeInTheDocument()
     fireEvent.click(screen.getByTestId('alias-rails-ln-native'))
     fireEvent.click(screen.getByTestId('alias-rails-save'))
     await waitFor(() => expect(screen.getByTestId('alias-rails-confirmed')).toHaveTextContent('this wallet'))
@@ -629,6 +633,36 @@ describe('AliasRails', () => {
     const postBody = JSON.parse(String(fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')?.[1]?.body))
     expect(postBody).toMatchObject({ alias: ALIAS_A, revision: 3, lightningAddress: null })
     view.unmount()
+  })
+
+  it('copies the @btc. alias and hides it when on-chain is disabled', async () => {
+    const writeText = vi.fn(async () => undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    let onchain = true
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        json({
+          alias: ALIAS_A,
+          digest: DIGEST,
+          revision: 1,
+          rails: { ark: true, lightning: true, onchain },
+          pending: false,
+        }),
+      ),
+    )
+    const first = renderRails({ candidates: [ALIAS_A] })
+    const copyBtn = await screen.findByTestId('alias-rails-btc-copy')
+    fireEvent.click(copyBtn)
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('alice@btc.daemon.satspath.com'))
+    expect(copyBtn).toHaveTextContent('Copied')
+    first.unmount()
+
+    onchain = false
+    const second = renderRails({ candidates: [ALIAS_A] })
+    await waitFor(() => expect(screen.getByTestId('alias-rail-onchain')).toBeInTheDocument())
+    expect(screen.queryByTestId('alias-rails-btc-alias')).toBeNull()
+    second.unmount()
   })
 
   it('releases busy guard on signing failure and unmount', async () => {

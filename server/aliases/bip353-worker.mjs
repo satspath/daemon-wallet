@@ -118,7 +118,12 @@ export const defineAliasBip353 = ({ slot, loadSdk, chain, publisher, verifyDns }
       this.env = env
     }
 
-    service(alias) {
+    service(alias, maintenance = false) {
+      // Rotating owner records still require Cloudflare ownership metadata.
+      const legacy = !publisher && this.env.DNS_PUBLISHER === 'authoritative'
+      if (legacy && !maintenance) throw new Error('unsupported DNS publisher')
+      if (!publisher && !legacy && this.env.DNS_PUBLISHER !== undefined && this.env.DNS_PUBLISHER !== 'cloudflare')
+        throw new Error('unsupported DNS publisher')
       if (this.current) return this.current
       const { env, storage } = this
       this.current = createBip353Service({
@@ -156,9 +161,12 @@ export const defineAliasBip353 = ({ slot, loadSdk, chain, publisher, verifyDns }
     async fetch(request) {
       const { alias, operation, args } = await request.json()
       try {
+        const maintenance =
+          ['disable', 'status', 'history'].includes(operation) || (operation === 'offer' && args[1] === null)
+        const service = this.service(alias, maintenance)
         // The alarm has no request to read the alias from.
         if (['register', 'offer', 'boarding'].includes(operation)) await this.storage.put('alias', alias)
-        return Response.json(await this.service(alias)[operation](...args))
+        return Response.json(await service[operation](...args))
       } catch (e) {
         return Response.json({ error: e instanceof Bip353Error ? e.code : 'unavailable' }, { status: 422 })
       }
@@ -166,6 +174,16 @@ export const defineAliasBip353 = ({ slot, loadSdk, chain, publisher, verifyDns }
 
     async alarm() {
       const alias = await this.storage.get('alias')
-      if (alias) await this.service(alias).tick()
+      if (!alias) return
+      // Keep existing Cloudflare-owned records reconciled until migration finishes.
+      try {
+        await this.service(alias, true).tick()
+      } catch (error) {
+        // tick may already have scheduled its own backoff in a finally block.
+        await this.storage.transaction(async (tx) => {
+          if ((await tx.getAlarm()) === null) await tx.setAlarm(Date.now() + 60_000)
+        })
+        throw error
+      }
     }
   }

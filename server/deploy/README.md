@@ -29,3 +29,17 @@ Keep the repository variable `WALLET_ALIAS_V2` unset during provisioning. The re
 - Follow the [alias worker instructions](../../docs/satspath.md) first. Apply `wallet-assets.patch` after `hosted-lightning.patch` and copy `wallet-assets.mjs` beside the private Worker's entrypoint. Keep the Worker bindings, signed profile routes and a tested fallback build. The private bridge still requires a separate server release.
 
 To check a deployment from a checkout, run `node server/deploy/verify.mjs "$(git rev-parse HEAD)"`. A manual rollback uses the restricted SSH command above with the current full SHA. Confirm the previous commit at `https://daemon.satspath.com/release.json`.
+
+## Private DNS 5-zone cutover sequence
+
+Execute these steps in order (keep all private exports, pins, and credentials outside source control):
+
+1. **Merge Worker PR #4** → record the merged `main` commit SHA → update `WALLET_WORKER_SOURCE` in the GitHub `wallet-production` environment to `satspath/daemon-wallet-worker@<40_HEX_SHA>`.
+2. **Merge Wallet PR #25** → CI builds the mainnet wallet, applies `v2-worker.patch` to the Worker, and deploys (remains inert on Cloudflare by default while `DNS_PUBLISHER` is unset).
+3. **Validate gateway config on the VPS:** run `DNS_AUTHORITY_CONFIG=/private/authority.json python3 -B dns/gateway.py --check-config --live` to verify file permissions, pins, SOA convergence, and minimum RRSIG validity before starting/exposing the loopback adapter.
+4. **Run staging load, failover, and wallet checks:** run the real-tunnel load & failover test against a staging/disposable zone (`node dns/tunnel-load.mjs ...`) and the read-only 5-wallet discovery check (`node dns/verify-wallets.mjs ...`).
+5. **Export inventory and delegate progressively:** export a fresh baseline with `python3 -B scripts/dnssec-lab/mirror.py /private/mirror.json`, then delegate the 5 zones (`user._bitcoin-payment.satspath.com`, `user._bitcoin-payment.btc.satspath.com`, `user._bitcoin-payment.daemon.satspath.com`, `user._bitcoin-payment.btc.daemon.satspath.com`, `ark.satspath.com`) one zone at a time with NS+DS. After each zone, run both:
+   - `python3 -B scripts/dnssec-lab/verify-cutover.py --pins /private/pins.json --zones <delegated_zone> --inventory /private/mirror.json`
+   - `python3 -B scripts/dnssec-lab/reconcile.py <PRIMARY_IP> <SECONDARY_IP> --pins /private/pins.json --directory /private/directory.json`
+   Both tools accept `monitor.py` DS SHA-256 pin files as well as `dnskeys` pin objects from `authority.json`. Do not proceed to the next zone unless both exit `0`.
+6. **Activate authoritative publishing:** configure `DNS_PUBLISHER=authoritative`, `DNS_UNIFIED=staging`, and the `DNS_AUTHORITY` service binding on the production Worker.
