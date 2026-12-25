@@ -233,6 +233,14 @@ owner credentials available to existing BIP353 alarms during staging. Drain
 those records using the normal owner withdrawal workflow before delegation.
 New owner registrations remain disabled on the private publisher.
 
+A split write and the final check of its standard name are not atomic. If that
+check fails, retain the pending transfer and freeze new changes for that alias.
+Compare the standard and split records on both authorities against the approved
+revision, including owner P2PKH and P2SH records. Restore agreement on the
+standard name before retrying the same revision. Never blindly roll back a
+signed destination, advance the directory manually or overwrite an owner TXT.
+Escalate persistent differences for owner reconciliation before cutover.
+
 ## Signet discovery fixture
 
 `lab28@dns-lab.satspath.com` has one public TXT in the signed Cloudflare

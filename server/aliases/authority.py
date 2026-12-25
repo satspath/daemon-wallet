@@ -21,6 +21,26 @@ class Conflict(Exception):
     pass
 
 
+def owner_address(value):
+    if re.fullmatch(r"bc1[a-z0-9]+", value):
+        return True
+    # Owner descriptors can also issue mainnet P2PKH and P2SH-P2WPKH.
+    alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+    if not 26 <= len(value) <= 35 or value[0] not in "13":
+        return False
+    number = 0
+    for char in value:
+        digit = alphabet.find(char)
+        if digit < 0:
+            return False
+        number = number * 58 + digit
+    zeros = len(value) - len(value.lstrip("1"))
+    raw = bytes(zeros) + number.to_bytes((number.bit_length() + 7) // 8, "big")
+    if len(raw) != 25 or raw[0] not in (0, 5):
+        return False
+    return hashlib.sha256(hashlib.sha256(raw[:-4]).digest()).digest()[:4] == raw[-4:]
+
+
 def unified_target(uri, ark):
     # Only the authenticated Worker validates the offer semantics. Constrain
     # its wire representation here before constructing any DNS update.
@@ -91,9 +111,10 @@ class Authority:
         if standard != self.read(self.secondary, zone, name):
             raise Conflict()
         # Only an absent name or unambiguous owner instructions trigger wallet fallback.
-        if standard is not None and not re.fullmatch(
-            r"bitcoin:(?:bc1[a-z0-9]+(?:[?]lno=lno1[a-z0-9]+)?|[?]lno=lno1[a-z0-9]+)", standard
-        ):
+        if standard is None:
+            return
+        match = re.fullmatch(r"bitcoin:([A-Za-z0-9]*)(?:[?]lno=(lno1[a-z0-9]+))?", standard)
+        if not match or not (owner_address(match[1]) if match[1] else match[2]):
             raise Conflict()
 
     def publish(self, data):

@@ -78,6 +78,28 @@ class AuthorityRailsTest(unittest.TestCase):
         self.assertEqual(self.auth.secondary_db[self.ark_zone, "forum"], change["unified"])
         self.assertEqual(len(self.auth.updates), 2)
 
+    def test_split_accepts_only_matching_mainnet_base58check_owner_records(self):
+        zone = "user._bitcoin-payment.ark.satspath.com"
+        self.auth.split_aliases = {"alice@satspath.com"}
+        args = dict(name="alice", host="satspath.com", rail="ark", address=ARK_A,
+                    previous=None, mustExist=True, checkOnly=True, split=True)
+        key = (self.ark_zone, "alice")
+        for db in (self.auth.primary_db, self.auth.secondary_db):
+            db[zone, "alice"] = f"bitcoin:?ark={ARK_A}"
+        for address in ("1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy",
+                        "1111111111111111111114oLvT2"):
+            for suffix in ("", "?lno=lno1test"):
+                uri = "bitcoin:" + address + suffix
+                self.auth.primary_db[key] = uri
+                self.assertEqual(self._publish(**args)["status"], "conflict")
+                self.auth.secondary_db[key] = uri
+                self.assertTrue(self._publish(**args)["standardChecked"])
+        for invalid in ("", "1BoatSLRHtKNngkdXEeobR76b53LETtpyX", "3J98t1WpEZ73CNmQviecrnyiWrnqRhWNL0",
+                        "mipcBbFg9gMiCh81Kj8tqqdgoZub1ZJRfn", address + "?ark=bad", address + "?amount=1"):
+            self.auth.primary_db[key] = self.auth.secondary_db[key] = "bitcoin:" + invalid
+            self.assertEqual(self._publish(**args)["status"], "conflict")
+        self.assertFalse(self.auth.updates)
+
     def test_split_requires_a_pinned_existing_name_and_correct_branch(self):
         zone = "user._bitcoin-payment.ark.satspath.com"
         payload = dict(name="alice", host="satspath.com", rail="ark", address=ARK_B,
@@ -100,6 +122,21 @@ class AuthorityRailsTest(unittest.TestCase):
         self.assertEqual(self.auth.primary_db[self.ark_zone, "alice"], "bitcoin:" + BTC_A)
         for bad in (dict(checkOnly=0), dict(mustExist=1), dict(split="true")):
             self.assertEqual(self._publish(**dict(payload, **bad))["status"], "conflict")
+        self.assertEqual(len(self.auth.updates), 1)
+
+    def test_split_retry_after_final_owner_check_timeout_is_idempotent(self):
+        zone = "user._bitcoin-payment.ark.satspath.com"
+        self.auth.split_aliases = {"alice@satspath.com"}
+        for db in (self.auth.primary_db, self.auth.secondary_db):
+            db[self.ark_zone, "alice"] = f"bitcoin:{BTC_A}"
+            db[zone, "alice"] = f"bitcoin:?ark={ARK_A}"
+        args = dict(name="alice", host="satspath.com", rail="ark", address=ARK_B,
+                    previous=ARK_A, mustExist=True, checkOnly=False, split=True)
+        with patch.object(self.auth, "check_standard", side_effect=[None, TimeoutError()]):
+            with self.assertRaises(TimeoutError):
+                self._publish(**args)
+        self.assertEqual(self.auth.secondary_db[zone, "alice"], f"bitcoin:?ark={ARK_B}")
+        self.assertTrue(self._publish(**args)["standardChecked"])
         self.assertEqual(len(self.auth.updates), 1)
 
     def test_disable_retry_reactivate_and_marker_format(self):
