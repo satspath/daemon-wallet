@@ -260,6 +260,29 @@ describe('discoverSatspathProfile', () => {
     expect(bip353FreeMock).toHaveBeenCalledTimes(6)
   })
 
+  it('reads Ark from a single signed lab28 TXT only for display and rejects ambiguous values', async () => {
+    const alias = 'alice@satspath.com'
+    const uri =
+      'bitcoin:tb1p2zffkaxp5py4fdutfdsrt6t6tcrc5ks09rkfd428hlhf4n5q8tqqeygjde?lno=lno1qgs0v8hw8d368q9yw7sx8tejk2aujlyll8cp7tzzyh5h8xyppqqqqqq2rffkjemwv46zqmrpvgersgpdyphx7grsv9uk6etww3e3vggz0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vq&ark=tark1qpgf9xm5cxsyj49h3d9kqd0f0f0q0zj6pu5we9k4g7l7axkwsqavq5yjnd6vrgzf2jmckjmqxh5h5hs83fdq728vjm2500lwnt8gqwkq4hyd0h'
+    const ark = uri.split('&ark=')[1]
+    for (const bitcoin_uri of [uri, uri + '&ark=' + ark, uri.replace('tb1', 'bc1'), uri.slice(0, -1) + 'q']) {
+      bip353ResolveMock.mockResolvedValueOnce(
+        makeDnsJson('', {
+          bitcoin_uri,
+          name: {
+            user: 'alice',
+            domain: 'satspath.com',
+            dns_name: 'alice.user._bitcoin-payment.satspath.com',
+            display: alias,
+          },
+        }),
+      )
+      const result = await resolveDisplayAlias(alias, () => true)
+      expect(result).toEqual(bitcoin_uri === uri ? { alias, address: ark, expiresAt: NOW + 300 } : null)
+    }
+    expect(bip353ResolveMock).toHaveBeenCalledTimes(4)
+  })
+
   it('reads the separate Ark record of a hosted alias only when the standard name fails', async () => {
     const alias = 'alice@daemon.satspath.com'
     const record = (domain: string, dnsUser = 'alice') =>

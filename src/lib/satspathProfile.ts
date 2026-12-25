@@ -1,7 +1,7 @@
 import { secp256k1 } from '@noble/curves/secp256k1.js'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { concatBytes } from '@noble/hashes/utils.js'
-import { hex } from '@scure/base'
+import { bech32m, hex } from '@scure/base'
 import type { PrepareRequest, WalletAdapterSdk } from '@satspath/wasm/wallet'
 import { arkRecordAlias, canonicalizeSatspathAlias, SATSPATH_MAX_SATS, type SatspathAdapterLike } from './satspath'
 import { isIOS } from './browser'
@@ -291,12 +291,12 @@ const parseDnssecRecord = (
   return { bitcoinUri, dnsExpiresAt }
 }
 
-// The Ark record, or the profile commitment that replaces it, may live under `ark.`. Read that
-// name only if the standard one fails, and report which name was proven so callers match it exactly.
-/** The owner's BIP-353 instructions: an address, an offer or both. Ark data has neither. */
-const isPaymentRecord = (raw: unknown): boolean => {
+// Owner payment records may coexist with a separate Ark commitment.
+// Display can read an inline Ark address. Payment verification still uses the split lookup.
+const needsSplitLookup = (raw: unknown, display: boolean): boolean => {
   try {
-    return /^bitcoin:(?:[a-z0-9]|\?lno=)/i.test(JSON.parse(raw as string).bitcoin_uri)
+    const uri = JSON.parse(raw as string).bitcoin_uri
+    return typeof uri === 'string' && /^bitcoin:(?:[a-z0-9]|\?lno=)/i.test(uri) && !(display && /[?&]ark=/i.test(uri))
   } catch {
     return false
   }
@@ -306,15 +306,33 @@ const resolveArkRecord = async (
   canonicalAlias: string,
   resolve: (name: string) => Promise<unknown>,
   isCurrent: () => boolean,
+  display = false,
 ): Promise<{ readonly raw: unknown; readonly recordAlias: string }> => {
   const separate = arkRecordAlias(canonicalAlias)
   try {
     const raw = await resolve(canonicalAlias)
-    if (!separate || !isPaymentRecord(raw) || !isCurrent()) return { raw, recordAlias: canonicalAlias }
+    if (!separate || !needsSplitLookup(raw, display) || !isCurrent()) return { raw, recordAlias: canonicalAlias }
   } catch (error) {
     if (!separate || !isCurrent()) throw error
   }
   return { raw: await resolve(separate), recordAlias: separate }
+}
+
+// Only recognize the exact three-method form for reverse display. Do not
+// change the split-record lookup used to verify signed payment profiles.
+const unifiedDisplayArk = (uri: string): string | null => {
+  if (uri.length > 2000) return null
+  const match = /^bitcoin:((?:bc|tb)1[a-z0-9]+)\?lno=lno1[a-z0-9]+&ark=((?:t)?ark1[a-z0-9]{110})$/.exec(uri)
+  if (!match) return null
+  const [, address, ark] = match
+  try {
+    const { prefix, words } = bech32m.decode(ark, 115)
+    const data = bech32m.fromWords(words)
+    if (data.length !== 65 || data[0] !== 0 || prefix !== (address.startsWith('tb1') ? 'tark' : 'ark')) return null
+    return ark
+  } catch {
+    return null
+  }
 }
 
 // Display-only lookup. An exact DNSSEC match does not authorize a send.
@@ -335,13 +353,17 @@ export async function resolveDisplayAlias(alias: string, isCurrent: () => boolea
       alias,
       (name) => (resolver ? resolver.resolve_alias_async(name) : isolatedVerification('alias', name)),
       isCurrent,
+      true,
     )
     if (!isCurrent()) return null
     const [user, domain] = recordAlias.split('@')
     const record = parseDnssecRecord(raw, recordAlias, user, domain, currentUnixSec())
     const prefix = 'bitcoin:?ark='
-    if (!record?.bitcoinUri.startsWith(prefix)) return null
-    return { alias, address: record.bitcoinUri.slice(prefix.length), expiresAt: record.dnsExpiresAt }
+    if (!record) return null
+    const address = record.bitcoinUri.startsWith(prefix)
+      ? record.bitcoinUri.slice(prefix.length)
+      : unifiedDisplayArk(record.bitcoinUri)
+    return address ? { alias, address, expiresAt: record.dnsExpiresAt } : null
   } finally {
     if (resolver) freeQuietly(resolver)
   }

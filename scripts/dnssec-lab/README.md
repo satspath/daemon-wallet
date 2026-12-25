@@ -232,3 +232,27 @@ backend before the client requiring standardChecked. Keep legacy Cloudflare
 owner credentials available to existing BIP353 alarms during staging. Drain
 those records using the normal owner withdrawal workflow before delegation.
 New owner registrations remain disabled on the private publisher.
+
+## Signet discovery fixture
+
+`lab28@dns-lab.satspath.com` has one public TXT in the signed Cloudflare
+parent, without a new delegation. Reproduce its exact ASCII content with
+
+```sh
+node --input-type=module -e "import {uri} from './lab28.mjs'; console.log(uri)"
+delv @1.1.1.1 lab28.user._bitcoin-payment.dns-lab.satspath.com TXT
+delv @8.8.8.8 lab28.user._bitcoin-payment.dns-lab.satspath.com TXT
+```
+
+Join the character strings of the single TXT without spaces. Expect a Signet
+Taproot address, an lno offer restricted to the Signet genesis and a synthetic
+tark address. No receiving node or operator is configured. Never fund these
+destinations. Stop after address discovery. Keep lab27 on HTTPS only to test
+Lightning Address discovery independently. No LNURL endpoint exists for lab28.
+
+The opt-in unified encoder needs three previously authorized destinations.
+It does not derive an offer from LNURL, modify owner records, synchronize the
+legacy branches or change the production writer. The wallet reads the embedded
+Ark address for reverse display only. Existing payment verification stays separate.
+To retire the experiment, remove only the exact lab28 TXT after authorization
+and allow the 300-second TTL to expire. Preserve lab27, NS, DS and real aliases.
