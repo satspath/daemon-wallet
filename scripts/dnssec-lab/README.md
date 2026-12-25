@@ -256,3 +256,14 @@ legacy branches or change the production writer. The wallet reads the embedded
 Ark address for reverse display only. Existing payment verification stays separate.
 To retire the experiment, remove only the exact lab28 TXT after authorization
 and allow the 300-second TTL to expire. Preserve lab27, NS, DS and real aliases.
+
+### Private unified writer
+
+The private authority accepts an optional unified value for the standard Ark
+branch only. The trusted Worker must validate ownership, addresses, rails and
+the reusable mainnet offer before sending it. The authority checks the wire
+shape and exact Ark address, rejects split aliases and uses the complete prior
+URI as an update prerequisite. The 1,400-byte cap leaves room for both versions
+in a 4 KiB authenticated request. Long values are one RR split into 255-byte
+strings. Older clients still use the separate BTC branch. This does not enable
+updates to the frozen OVH snapshot. See the Worker rehearsal for recovery.

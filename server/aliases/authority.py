@@ -21,6 +21,20 @@ class Conflict(Exception):
     pass
 
 
+def unified_target(uri, ark):
+    # Only the authenticated Worker validates the offer semantics. Constrain
+    # its wire representation here before constructing any DNS update.
+    if (not isinstance(uri, str) or len(uri) > 1400 or not re.fullmatch(
+            r"bitcoin:bc1p[a-z0-9]{58}\?lno=lno1[a-z0-9]+&ark=" + re.escape(ark), uri)):
+        raise Conflict()
+    return uri
+
+
+def txt_rdata(value):
+    # One RR, with multiple character strings for large BIP353 instructions.
+    return " ".join(f'"{value[i:i+255]}"' for i in range(0, len(value), 255))
+
+
 def disabled_marker(rail, address):
     digest = hashlib.sha256(address.encode("utf-8")).hexdigest()
     return f"satspath-rail-disabled=v1;rail={rail};sha256={digest}"
@@ -102,6 +116,8 @@ class Authority:
         profileHash=None,
         previousProfileHash=None,
         split=False,
+        unified=None,
+        previousUnified=None,
     ):
         if (not isinstance(checkOnly, bool) or not isinstance(mustExist, bool)
                 or not isinstance(split, bool) or name in LEGACY_SPECIAL_NAMES
@@ -156,6 +172,17 @@ class Authority:
                 previous_profile if previous_profile is not None else disabled_marker(rail, previous)
             )
         )
+        if unified is not None or previousUnified is not None:
+            if btc or split or host not in MANAGED_HOSTS:
+                raise Conflict()
+            if unified is not None:
+                if not enabled:
+                    raise Conflict()
+                target = unified_target(unified, address)
+            if previousUnified is not None:
+                if previous is None or not previousEnabled:
+                    raise Conflict()
+                expected_previous = unified_target(previousUnified, previous)
         if split:
             self.check_standard(host, name)
         current = self.read(self.primary, zone, name)
@@ -168,8 +195,8 @@ class Authority:
             if current is None:
                 update.absent(name)
             else:
-                update.present(name, "TXT", f'"{current}"')
-            update.replace(name, 300, "TXT", f'"{target}"')
+                update.present(name, "TXT", txt_rdata(current))
+            update.replace(name, 300, "TXT", txt_rdata(target))
             result = dns.query.tcp(update, self.primary[0], port=self.primary[1], timeout=2)
             if result.rcode() != dns.rcode.NOERROR:
                 raise Conflict()
@@ -186,6 +213,8 @@ class Authority:
             created=not checkOnly and current is None,
             address=address,
         )
+        if unified is not None:
+            receipt["unified"] = unified
         if split:
             if not checkOnly:
                 self.check_standard(host, name)

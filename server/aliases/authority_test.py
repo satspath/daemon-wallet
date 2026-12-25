@@ -59,6 +59,25 @@ class AuthorityRailsTest(unittest.TestCase):
         with patch("authority.dns.query.tcp", side_effect=lambda update, *a, **kw: self.auth.apply_update(update)):
             return self.auth.publish(kwargs)
 
+    def test_unified_round_trip_and_compare_before_replace(self):
+        uri = f"bitcoin:{BTC_A}?lno=lno1{'a' * 100}&ark={ARK_A}"
+        data = dict(name="forum", host="satspath.com", rail="ark", address=ARK_A,
+                    previous=None, mustExist=False, checkOnly=False, unified=uri)
+        for change in (dict(unified=uri + "&ark=" + ARK_A), dict(unified=uri.replace(ARK_A, ARK_B)),
+                       dict(unified=uri.replace("lno1", "lno1" + "x" * 1400)),
+                       dict(rail="btc", address=BTC_A), dict(split=True), dict(previousUnified=uri)):
+            self.assertEqual(self._publish(**{**data, **change})["status"], "conflict")
+        self.assertFalse(self.auth.updates)
+        self.assertEqual(self._publish(**data)["unified"], uri)
+        self.assertEqual(self.auth.secondary_db[self.ark_zone, "forum"], uri)
+        self.assertFalse(self._publish(**data)["created"])
+        change = dict(data, previous=ARK_A, address=ARK_B, mustExist=True,
+                      unified=uri.replace(ARK_A, ARK_B))
+        self.assertEqual(self._publish(**change)["status"], "conflict")
+        self.assertEqual(self._publish(**change, previousUnified=uri)["status"], "ok")
+        self.assertEqual(self.auth.secondary_db[self.ark_zone, "forum"], change["unified"])
+        self.assertEqual(len(self.auth.updates), 2)
+
     def test_split_requires_a_pinned_existing_name_and_correct_branch(self):
         zone = "user._bitcoin-payment.ark.satspath.com"
         payload = dict(name="alice", host="satspath.com", rail="ark", address=ARK_B,
