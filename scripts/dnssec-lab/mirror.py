@@ -1,6 +1,7 @@
 """Export directory-visible TXT RRsets for private comparison only."""
 import base64
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 import hashlib
 import json
 from pathlib import Path
@@ -42,16 +43,36 @@ LEGACY = ("chello@satspath.com", "chello@daemon.satspath.com",
           "mutinynet-ark@satspath.com", "signet-onchain@satspath.com")
 
 
-def inspect(item):
+def profile_pins(path, entries):
+    path = path.resolve()
+    if path.is_relative_to(Path(__file__).resolve().parents[2]):
+        raise ValueError("trusted inventory must be outside checkout")
+    with path.open("rb") as source:
+        pins = json.loads(subprocess.check_output(
+            ["node", str(Path(__file__).with_name("profile-pins.mjs"))], stdin=source))
+    for alias, pin in pins.items():
+        if alias not in entries or pin["arkDigest"] != entries[alias]:
+            raise ValueError("profile inventory does not match directory")
+    return pins
+
+
+def inspect(item, pins=None):
     alias, digest = item
     label, host = alias.split("@")
     rows = {}
+    expected = (pins or {}).get(alias)
     for rail in ("", "btc.", "ark."):
         zone = f"user._bitcoin-payment.{rail}{host}"
         first, second = [lookup(provider, f"{label}.{zone}")
                          for provider in ("dns.google", "cloudflare-dns.com")]
         if first != second:
             raise ValueError("resolvers disagree")
+        if rail == "ark." and expected is not None:
+            if (not first or digest is None or expected["arkDigest"] != digest
+                    or bytes.fromhex("".join(first)) != b"bitcoin:?sp-profile-hash=" + expected["hash"].encode("ascii")):
+                raise ValueError("split profile mismatch")
+            rows[zone] = first
+            continue
         if first is None:
             continue
         value = bytes.fromhex("".join(first))
@@ -75,12 +96,15 @@ def inspect(item):
 
 
 def main():
+    if len(sys.argv) not in (2, 3):
+        raise SystemExit("usage: mirror.py OUTPUT [TRUSTED_SPLIT_PROFILES]")
     initial = directory()
+    pins = profile_pins(Path(sys.argv[2]), initial) if len(sys.argv) == 3 else {}
     zones = {z: {} for z in ZONES}
     entries = dict.fromkeys(LEGACY)
     entries.update(initial)
     with ThreadPoolExecutor(3) as pool:
-        for name, rows in pool.map(inspect, entries.items()):
+        for name, rows in pool.map(partial(inspect, pins=pins), entries.items()):
             for zone, chunks in rows.items():
                 zones[zone][name] = chunks
     if initial != directory():

@@ -94,6 +94,23 @@ class ShadowTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "missing standard"):
                 mirror.inspect(("chello@satspath.com", None))
 
+    def test_split_profile_requires_separate_verified_commitment_and_ark_digest(self):
+        alias, digest, profile = "demo@satspath.com", "a" * 64, "b" * 64
+        pins = {alias: {"arkDigest": digest, "hash": profile}}
+        chunks = [b"bitcoin:?sp-profile-hash=".hex(), profile.encode().hex()]
+        def inspect(expected, answer=chunks):
+            with patch.object(mirror, "lookup", side_effect=[None] * 4 + [answer] * 2):
+                return mirror.inspect((alias, digest), pins=expected)
+        self.assertEqual(inspect(pins)[1]["user._bitcoin-payment.ark.satspath.com"], chunks)
+        for wrong in ({}, {alias: {"arkDigest": digest, "hash": digest}},
+                      {alias: {"arkDigest": profile, "hash": profile}}):
+            with self.assertRaises(ValueError):
+                inspect(wrong)
+        with self.assertRaises(ValueError):
+            inspect(pins, None)
+        with self.assertRaises(ValueError):
+            inspect(pins, [b"bitcoin:other".hex()])
+
     def test_split_only_requires_a_matching_direct_destination(self):
         entry = ("demo@satspath.com", hashlib.sha256(b"destination").hexdigest())
         for value in (b"bitcoin:?ark=destination", b"bitcoin:other"):

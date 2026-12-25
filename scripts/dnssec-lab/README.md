@@ -57,6 +57,17 @@ direct Ark destinations with the directory digest. Other payloads are opaque
 bytes. AD does not replace wallet validation. Unlisted names are not discovered.
 Keep all exports, logs and keys outside source control.
 
+For split Ark names carrying a hosted Lightning commitment, pass a second
+input path after the output path. Use Node 24 with the wallet dependencies.
+The private input is a JSON array from an independently trusted inventory.
+Each entry needs alias, arkDigest (directory digest), identity (pinned compressed
+public key), revision (approved sequence) and signed (the public profile and
+signature envelope). Never include signing keys. Never derive the identity or
+revision from the DNS answer or from the untrusted envelope alone. The SDK
+verifies the signature and canonical hash. Both DNS providers must match the
+hash for that alias, and the separate Ark digest must match the directory.
+Missing or stale pins for a split commitment abort the entire export.
+
 Build the lab image as above on the VPS. Copy shadow.sh, shadow.py and
 mirror.json into a root-only directory. The two bind-mounted files must be
 readable by UID 65534 inside the container, e.g. mode 0644 inside a root-owned
