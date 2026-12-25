@@ -1024,7 +1024,7 @@ packages:
     resolution: {integrity: sha512-zt6OdqaDoOnJ1ZYsCYGt9YmWzDXl4vQdKTyJev62gFhRGKdx7mcT54V9KIjg+d2wi9EXsPvAPKe7i7WjfVWB8g==}
 
   '@satspath/wasm@file:vendor/satspath-wasm.tgz':
-    resolution: {integrity: sha512-la2M24uG3GoH07zw+XzcV7DdZogSJalgefnz8lf5y4W8aK21lRra5ygNt+fy+mlIz9MR+vSKFEnHGf4ZMGRnTQ==, tarball: file:vendor/satspath-wasm.tgz}
+    resolution: {integrity: sha512-c8KKuX9AdABr9KR3SWmuNbH8XDiGyvpcttz7RDSnut/ZqU1v0vyy+N2N3UxQyir5lReRe+VZu7H1/v4T6xoqTQ==, tarball: file:vendor/satspath-wasm.tgz}
     version: 0.1.0
 
   '@scure/base@1.1.1':

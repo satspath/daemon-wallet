@@ -24,6 +24,7 @@ import {
   type SatspathRail,
   type SatspathVerification,
 } from '../lib/satspath'
+import { translateRecipientError, verifyRecipient } from '../lib/recipientTrust'
 import { selectSatspathRoute } from '../lib/satspathAuto'
 import { useTranslation } from '../providers/language'
 
@@ -380,15 +381,26 @@ export default function SatspathSheet({
     }
 
     if (!isCurrent()) return
-    setLoading(false)
     if (!result.ok) {
+      setLoading(false)
       setError(translateSatspathError(result.code, t))
       return
     }
-
+    let verification: SatspathVerification
+    try {
+      verification = await verifyRecipient(result.verification, 'review', isCurrent)
+    } catch (error) {
+      if (isCurrent()) {
+        setError(translateRecipientError(error, t))
+        setLoading(false)
+      }
+      return
+    }
+    if (!isCurrent()) return
+    setLoading(false)
     const checked = validateRoute(
       {
-        verification: result.verification,
+        verification,
         pendingLnSend: result.pendingLnSend,
         comparedRails: result.comparedRails,
       },
@@ -624,6 +636,14 @@ export default function SatspathSheet({
                 <dt className='sp-dossier__key'>{t('satspath.sourceLabel')}</dt>
                 <dd className='sp-dossier__val'>{proofSourceLabel(selected.verification.proofSource)}</dd>
               </div>
+              {selected.verification.recipient ? (
+                <div className='sp-dossier__row sp-dossier__row--stack'>
+                  <dt className='sp-dossier__key'>
+                    {t(selected.verification.recipient.firstUse ? 'satspath.newIdentity' : 'satspath.knownIdentity')}
+                  </dt>
+                  <dd className='sp-dossier__val'>{selected.verification.recipient.identity}</dd>
+                </div>
+              ) : null}
               {selected.verification.proofSource === 'dnssec' ? (
                 <div className='sp-dossier__row sp-dossier__row--stack'>
                   <dt className='sp-dossier__key'>{t('satspath.dnsNameLabel')}</dt>

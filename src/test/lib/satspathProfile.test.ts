@@ -95,7 +95,7 @@ vi.mock('@satspath/wasm/signed-profile', () => ({
 
 import * as satspathSdk from '@satspath/wasm/signed-profile'
 import { SATSPATH_MAX_SATS } from '../../lib/satspath'
-import { discoverSatspathProfile, resolveDisplayAlias } from '../../lib/satspathProfile'
+import { discoverSatspathProfile, resolveDisplayAlias, verifiedPaymentRecord } from '../../lib/satspathProfile'
 import lightning from '../fixtures/sdk-signed-lightning.json'
 
 const NOW = 1_750_000_000
@@ -237,6 +237,23 @@ describe('discoverSatspathProfile', () => {
     expect(bip353FreeMock).toHaveBeenCalledTimes(1)
     expect(chainFreeMock).toHaveBeenCalledTimes(1)
     expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
+  it('requires a fresh exact DNSSEC answer for each payment destination without fallback', async () => {
+    const uri = { bitcoin_uri: 'bitcoin:address' }
+    bip353ResolveMock.mockResolvedValueOnce(makeDnsJson('', uri))
+    expect(await verifiedPaymentRecord(ALIAS)).toEqual({ bitcoinUri: uri.bitcoin_uri, dnsExpiresAt: NOW + 300 })
+    for (const change of [
+      { dnssec_validated: false },
+      { ttl_seconds: 0 },
+      { warnings: ['unexpected'] },
+      { name: { user: 'other' } },
+      { resolved_at: NOW - 400 },
+    ]) {
+      bip353ResolveMock.mockResolvedValueOnce(makeDnsJson('', { ...uri, ...change }))
+      expect(await verifiedPaymentRecord(ALIAS)).toBeNull()
+    }
+    expect(bip353FreeMock).toHaveBeenCalledTimes(6)
   })
 
   it('verifies a display name directly from DNSSEC without requesting an operator quote', async () => {

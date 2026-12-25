@@ -24,6 +24,16 @@ On the production Bitcoin wallet, when standalone passkey aliases are unavailabl
 
 These are eligibility checks only; not every route is guaranteed to be available for every alias. Route availability depends on the proofs and records published for the alias, DNSSEC/CORS/DNS-over-HTTPS reachability, account permissions, compatible solvers, HTTPS ASP limits, and spendable wallet balance. The wallet has no Lightning solver discovery on testnet. The wallet maps Bitcoin mainnet (`bitcoin`) to the [browser SDK](https://github.com/satspath/satspath-sdk/blob/main/docs/SDK_QUICKSTART.md) network `mainnet` and requires results labeled `bitcoin`. The SDK's separate non-payable mainnet inspection API never authorizes a payment. Direct payments outside SatsPath retain the wallet's usual network support.
 
+## Required recipient checks
+
+The wallet checks the selected SatsPath route before showing the review and repeats the checks at signing, including for **Max** and scanned requests. A fresh NIP-05 lookup, signed kind 30078 event, current signed payment profile and independent DNSSEC evidence are all required. The domain sees the alias and Nostr relays see the subscription. Missing proofs, ambiguous methods, a changed event during review or an expired quote stop the payment. Each check has a 20-second deadline.
+
+For direct instructions, every Bitcoin and Arkade destination on the signed card must match its exact DNSSEC payment record. The selected destination must also match the wallet quote. Hosted names use the dedicated Bitcoin and Arkade records, preserving the owner's separate BIP-353 offer. Signed profiles must match the original DNSSEC commitment. For hosted Lightning the two profiles have distinct revisions and nonces, so the wallet compares the public identity and exact Lightning address while retaining the signed challenge, invoice and receiver checks. No payment can be authorized by Nostr alone.
+
+Typing a hosted address, scanning its Lightning Address QR or opening a SatsPath URI leads to the verified review. A mixed Bitcoin URI containing a hosted LNURL is blocked. Use the alias directly. Other wallets, direct addresses, standalone invoices and unrelated Lightning addresses are outside this alias check.
+
+Compare the first public key with the recipient over a separate trusted channel. On signing the wallet stores the public identity, latest sequence and event ID locally under a hash of network and canonical alias. This happens before funding, so a failed payment can still leave a pin. A changed identity, older sequence, conflicting event, corrupt record or unavailable storage or Web Locks blocks the transfer. Verify identity changes with the recipient. There is no automatic key replacement. The browser stores these pins per origin across wallets. Clearing site data or moving to a different browser loses that history. A first-use pin cannot detect a simultaneous compromise of both sources on the first lookup. The hosted service manages the Nostr profile key.
+
 ## Automatic route selection and verification
 
 **Pay with SatsPath** uses the SatsPath SDK together with real wallet quotes (`PaymentRouter` and native wallet checks) to select the lowest-fee verified route eligible for the active network, account permissions, and spendable balance.
@@ -34,7 +44,7 @@ These are eligibility checks only; not every route is guaranteed to be available
 - **No raw profile trust:** An unanchored profile is never trusted on its own. Signed profile discovery requires DNSSEC to independently commit to the profile via `sp-profile-hash` (SHA-256 of the canonical profile or canonical signed envelope per SatsPath core), fetched from the well-known SatsPath profile endpoint over HTTPS and bounded by DNSSEC TTL and profile expiry. The mainnet pilot publishes an independent, direct Arkade TXT when a claim succeeds.
 - **Comparing Bitcoin and Lightning** requires a DNSSEC commitment to a signed profile for Lightning. On-chain accepts a verified BIP-353 DNSSEC record (dual DNS-over-HTTPS agreement) or a committed profile returning a single valid address URI for the exact amount. Standard Lightning profiles use the verified receiver key and current ownership proof. The managed pilot also supports the signed invoice flow described below. Both paths require consent to request an invoice and check network, payment hash, expiry, exact millisatoshi amount and the native `RouteQuote`.
 - **Direct Arkade:** Under the current SDK, direct Arkade requires its own BIP-353 DNSSEC instruction alone (it cannot be combined with `sp-profile-hash` in the same DNS TXT record). It must match the wallet's active HTTPS ASP origin (`/v1/info`, network, and amount limits), signer key, and own Ark address (`ark1` on Bitcoin mainnet, `tark1` on supported test networks) at selection, import, Continue, and signing.
-- **Proof validity and software scope:** Checks are limited to dual DoH DNSSEC proof validity (within TTL and expiry), committed profile/signature checks, and wallet-side quote binding and explicit signing using the pinned SDK/WASM adapter with no spending credentials. The SDK's non-payable inspection API never authorizes a payment, and neither the Pay with SatsPath form nor its review sheet shows hexadecimal public keys (local own-key storage remains separate under **SatsPath identity**).
+- **Proof validity** includes the earliest DNSSEC, payment profile, Nostr event and quote expiry. The SDK inspection result alone cannot authorize a payment. The sheet and signing screen show the public identity.
 
 The SDK receives no spending credentials. Standard handoffs use `createWalletAdapter(sdk).prepare(...)` from the pinned package. The wallet discards in-flight results and active quotes whenever inputs change, the sheet closes, the wallet identity changes, or the network, operator, permissions, or spendable balance change.
 
@@ -120,7 +130,7 @@ The service publishes a [kind 0 metadata event](https://github.com/nostr-protoco
 
 In **SatsPath → Public keys → Verify via Nostr**, select one of the wallet’s DNSSEC-verified aliases or enter an alias and optionally its trusted 64-character hex Nostr author key. A pinned author skips the domain lookup. Otherwise `resolveNostrAlias` from `@satspath/wasm/wallet` obtains the key from the domain’s [NIP-05](https://github.com/nostr-protocol/nips/blob/master/05.md) mapping. This exposes the queried name to the domain. The wallet queries its configured relays for kind `30078` with `d=satspath-profile:<alias>`. Relays can see that filter.
 
-The SDK checks the newest matching signed event, detects conflicts, verifies the SatsPath envelope with WASM and checks the alias, author, expiry and revocation. This lookup is read-only and returns `paymentAuthorized: false`. The wallet never adds a trusted author automatically. Nostr discovery cannot replace the DNSSEC commitment, receiver key and invoice checks required by automatic Lightning routing.
+The SDK checks the newest matching signed event, detects conflicts, verifies the SatsPath envelope with WASM and checks the alias, author, expiry and revocation. This lookup is read-only and returns `paymentAuthorized: false`. The optional lookup does not store a payment pin. The separate send flow records the identity on explicit confirmation. Nostr discovery cannot replace the DNSSEC commitment, receiver key and invoice checks required by automatic Lightning routing.
 
 ## Review, expiry, and confirmation
 
@@ -130,7 +140,7 @@ The SDK checks the newest matching signed event, detects conflicts, verifies the
 4. Select **Continue**, review the final details, and explicitly press **Tap to Sign** to authorize payment. There is **no auto-send** and **no automatic higher-fee fallback** if the selected route expires, fails, or changes. Neither Lightning nor Arkade deducts fees from the verified recipient amount, and SatsPath on-chain sends never deduct fees from the bound amount on send-max.
 5. An expired quote/proof, changed network/operator/wallet, invalid quote, mixed target, or insufficient spendable balance blocks payment.
 
-To change a verified off-chain amount, remove verification and compare routes again. Editing or replacing the recipient drops the binding. Verification metadata stays in the send flow; normal wallet activity records still apply.
+To change a verified off-chain amount, remove verification and compare routes again. Editing or replacing the recipient drops the binding. Only the recipient pin and normal wallet activity records persist.
 
 ## Dependencies and deployment
 
@@ -156,7 +166,7 @@ Keep both `'wasm-unsafe-eval'` and `'unsafe-eval'` out of the document CSP. Serv
 
 Run `pnpm vitest run src/test/lib/satspathAuto.test.ts` to check route selection with a 2,500-sat regtest invoice from a disposable LND node. The tests simulate discovery and quotes, compare Lightning and on-chain fees with Arkade disabled, and check that Arkade wins a zero-fee tie when available.
 
-Run `pnpm vitest run src/test/lib/{hostedInvoice,hostedLightning,satspathProfile,satspathAuto}.test.ts` for the hosted mainnet flow. These tests generate disposable signing keys and synthetic BOLT11 invoices locally. They cover proof validation, invoice substitution, consent, network restrictions and fee selection.
+Run `pnpm vitest run src/test/lib/{hostedInvoice,hostedLightning,satspathProfile,satspathAuto,recipientTrust}.test.ts` for the hosted mainnet flow. These tests generate disposable signing keys and synthetic BOLT11 invoices locally. They cover proof validation, invoice substitution, consent, network restrictions and fee selection.
 
 Run the following commands from the repository root to reproduce the CI smoke check.
 

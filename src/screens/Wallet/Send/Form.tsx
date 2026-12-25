@@ -1,3 +1,4 @@
+import { hostedRecipient } from '../../../lib/hostedRecipient'
 import { parseSatspathQr, satspathQrPrefix, type SatspathQr } from '../../../lib/satspathQr'
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, ChevronUp, ShieldCheck } from 'lucide-react'
@@ -521,8 +522,9 @@ export default function SendForm() {
         finishParse()
         return
       }
-      if (recipient.trim().toLowerCase().startsWith(satspathQrPrefix)) {
-        const qr = parseSatspathQr(recipient)
+      const hosted = hostedRecipient(recipient)
+      if (hosted !== undefined || recipient.trim().toLowerCase().startsWith(satspathQrPrefix)) {
+        const qr = hosted ? { alias: hosted } : parseSatspathQr(recipient)
         if (!qr || !isNormalBtcSend) {
           setRecipientError(t('send.invalidRecipient'))
           setReadyToParse(false)
@@ -545,6 +547,11 @@ export default function SendForm() {
       }
       if (isBip21(lowerCaseData)) {
         const { address, arkAddress, invoice, lnUrl, satoshis, assetId, assetAmount } = decodeBip21(recipient.trim())
+        if (hostedRecipient(lnUrl) !== undefined) {
+          setRecipientError(t('satspath.mixedRecipient'))
+          finishParse()
+          return
+        }
         if (!address && !arkAddress && !invoice && !lnUrl) {
           if (isStale()) return
           setRecipientError(t('send.unableToParseBip21'))
@@ -717,7 +724,12 @@ export default function SendForm() {
   // verify the current recipient with branta (the SDK only looks up destinations it can encrypt)
   useEffect(() => {
     const typed = recipient.trim()
-    if (satspath || typed.toLowerCase().startsWith(satspathQrPrefix) || (!rawScanData && !typed)) {
+    if (
+      satspath ||
+      hostedRecipient(typed) !== undefined ||
+      typed.toLowerCase().startsWith(satspathQrPrefix) ||
+      (!rawScanData && !typed)
+    ) {
       setBrantaPayment(null)
       setBrantaVerifyUrl(undefined)
       setBrantaLoading(false)
@@ -789,7 +801,8 @@ export default function SendForm() {
   // check lnurl conditions
   useEffect(() => {
     // Keyed on the target, not the keystroke: re-entering the same LNURL keeps its conditions.
-    if (!sendInfo.lnUrl || sendInfo.arkAddress) return setLnUrlResponse(undefined)
+    if (!sendInfo.lnUrl || hostedRecipient(sendInfo.lnUrl) !== undefined || sendInfo.arkAddress)
+      return setLnUrlResponse(undefined)
     if (sendInfo.invoice && lnUrlResponse) return
     setLnUrlResponse(undefined)
     // A BIP21 carrying an address or invoice beside the LNURL still pays that when the LNURL fails.
@@ -1395,6 +1408,14 @@ export default function SendForm() {
     setQuoteError('')
     setProcessing(true)
     const satoshis = sendInfo.satoshis ?? 0
+    if (
+      hostedRecipient(sendInfo.lnUrl) !== undefined ||
+      (!sendInfo.satspath && hostedRecipient(sendInfo.recipient) !== undefined)
+    ) {
+      setProcessing(false)
+      setError(t('satspath.mixedRecipient'))
+      return
+    }
     if (sendInfo.satspath) {
       const bindingFailure = verifyCurrentTarget(sendInfo.satspath, sendInfo)
       if (bindingFailure) {

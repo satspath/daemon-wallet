@@ -14,6 +14,7 @@ Before creating or restoring a wallet, choose English, Español or Português in
 
 Choose **Send → Pay with SatsPath**, enter an alias and amount, and let the wallet compare eligible verified routes with real wallet quotes. No manual payment-method or public-key entry is needed in **Send**.
 
+- **DNSSEC and Nostr are both required.** Compare the public identity with the recipient on first use. Signing saves the identity for this network and alias in this browser. A different key, unavailable proof, stale profile or destination mismatch blocks payment. Hosted Lightning addresses open the same review.
 - **Lowest-fee selection** checks **On-chain Bitcoin**, **Lightning**, and **Arkade** concurrently via the SatsPath SDK and picks the lowest verified fee.
 - **DNSSEC profile commitment** discovers identity and Lightning receiver keys from a signed well-known profile only when a DNSSEC `sp-profile-hash` record commits to it.
 - **Lightning invoice consent** requires explicit consent before requesting a BOLT11 invoice, and carries that exact quote through confirmation.
@@ -46,13 +47,13 @@ Arkade Wallet is a self-custodial Bitcoin wallet delivered as a lightweight Prog
 
 The `@satspath/wasm` dependency is vendored as a local tarball (`vendor/satspath-wasm.tgz`) with provenance metadata (`vendor/satspath-wasm.provenance.json`) recording the `github.com/satspath/satspath-sdk` commit, package version, SHA-256 checksum, and SRI integrity hash.
 
-The pinned revision includes two changes on top of SDK commit `c17b82e` for browser DNSSEC and Nostr discovery. The [incremental Git bundle](./vendor/satspath-sdk.bundle) contains those two commits. To recover the exact source in a separate checkout, run these commands from the wallet repository.
+The [incremental Git bundle](./vendor/satspath-sdk.bundle) includes the changes since SDK commit `c17b82e`, including browser DNSSEC, Nostr event expiry checks and cancellation of rejected NIP-05 responses. To recover the exact source in a separate checkout, run these commands from the wallet repository.
 
 ```bash
 git clone https://github.com/satspath/satspath-sdk.git ../satspath-sdk-rebuild
 git -C ../satspath-sdk-rebuild bundle verify "$PWD/vendor/satspath-sdk.bundle"
 git -C ../satspath-sdk-rebuild fetch "$PWD/vendor/satspath-sdk.bundle" HEAD
-git -C ../satspath-sdk-rebuild checkout --detach 72928879aa39d2de1612cf72ccbc1d45c4f1e10f
+git -C ../satspath-sdk-rebuild checkout --detach bb050e2304f2d935cd01a0930e051ef2e50cfa12
 ```
 
 Use a clean SDK checkout for the following steps.

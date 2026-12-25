@@ -22,6 +22,8 @@ import {
 import { initSatsPathWasm, isolatedVerification } from './satspathWasm'
 
 export interface SatspathProfileDiscovery {
+  readonly hostedAddress?: string
+  readonly profileDigest?: string
   readonly identityPin: string
   readonly receiverPin?: string
   readonly expiresAt: number
@@ -338,7 +340,7 @@ const unifiedDisplayArk = (uri: string): string | null => {
   if (!match) return null
   const [, address, ark] = match
   try {
-    const { prefix, words } = bech32m.decode(ark, 115)
+    const { prefix, words } = bech32m.decode(ark as `${string}1${string}`, 115)
     const data = bech32m.fromWords(words)
     if (data.length !== 65 || data[0] !== 0) return null
     if (address && prefix !== (address.startsWith('tb1') ? 'tark' : 'ark')) return null
@@ -347,6 +349,36 @@ const unifiedDisplayArk = (uri: string): string | null => {
     return null
   }
 }
+
+// Payment checks must resolve the exact name without display or legacy fallback.
+export async function verifiedPaymentRecord(alias: string) {
+  const sdk = await paymentSdk()
+  const resolver = sdk ? new sdk.Bip353Resolver() : null
+  try {
+    const raw = await (resolver ? resolver.resolve_alias_async(alias) : isolatedVerification('alias', alias))
+    const [user, domain] = alias.split('@')
+    return parseDnssecRecord(raw, alias, user, domain, currentUnixSec())
+  } finally {
+    if (resolver) freeQuietly(resolver)
+  }
+}
+
+export async function verifiedProfileDigest(content: string) {
+  const sdk = await paymentSdk()
+  const bytes = sdk
+    ? sdk.canonical_profile_json(JSON.stringify(JSON.parse(content).profile))
+    : await isolatedVerification('verifiedProfileBytes', content)
+  if (!isUint8Array(bytes) || !bytes.length) throw new Error('Invalid profile')
+  return hex.encode(sha256(bytes))
+}
+
+const paymentSdk = () =>
+  shouldUseIsolatedFallbackDirectly()
+    ? null
+    : loadProfileSdk().catch((error) => {
+        if (error instanceof WebAssembly.CompileError) return null
+        throw error
+      })
 
 // Display-only lookup. An exact DNSSEC match does not authorize a send.
 export async function resolveDisplayAlias(alias: string, isCurrent: () => boolean) {
@@ -617,6 +649,8 @@ const createBoundHostedLightningRequester = (
 }
 
 const buildDiscoveryResult = (
+  profileDigest: string,
+  hostedAddress: string | undefined,
   identityPin: string,
   expiresAt: number,
   loadAdapter?: () => Promise<SatspathAdapterLike>,
@@ -625,6 +659,8 @@ const buildDiscoveryResult = (
 ): SatspathProfileDiscovery => {
   const result: SatspathProfileDiscovery =
     receiverPin !== undefined ? { identityPin, receiverPin, expiresAt } : { identityPin, expiresAt }
+  if (hostedAddress) Object.defineProperty(result, 'hostedAddress', { value: hostedAddress })
+  Object.defineProperty(result, 'profileDigest', { value: profileDigest })
   // Keep closures non-enumerable so JSON.stringify, structuredClone, and object spread never emit them as data.
   if (loadAdapter) {
     Object.defineProperty(result, 'loadAdapter', {
@@ -810,7 +846,18 @@ export async function discoverSatspathProfile(
             expiresAt,
           })
         : undefined
-    return buildDiscoveryResult(validated.identityPin, expiresAt, loadAdapter, receiverPin, requestHostedInvoice)
+    const hostedAddress = requestHostedInvoice
+      ? (validated.profile.methods as { lightning_address: string }[])[0].lightning_address
+      : undefined
+    return buildDiscoveryResult(
+      canonicalProfileDigest,
+      hostedAddress,
+      validated.identityPin,
+      expiresAt,
+      loadAdapter,
+      receiverPin,
+      requestHostedInvoice,
+    )
   } catch {
     return undefined
   }
