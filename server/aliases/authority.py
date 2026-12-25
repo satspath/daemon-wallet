@@ -114,11 +114,26 @@ def matches_ark_standard(value, ark, allow_without_ark=False):
 
 
 class Authority:
-    def __init__(self, primary, secondary, keyring, pins, hosts, split_aliases=(), split_hosts=()):
+    def __init__(
+        self,
+        primary,
+        secondary,
+        keyring,
+        pins,
+        hosts,
+        split_aliases=(),
+        split_hosts=(),
+        replication_timeout=14.0,
+    ):
+        if (isinstance(replication_timeout, bool)
+                or not isinstance(replication_timeout, (int, float))
+                or not (1.0 <= replication_timeout <= 15.0)):
+            raise ValueError("replication_timeout must be between 1.0 and 15.0 seconds")
         self.split_aliases = frozenset(split_aliases)
         self.split_hosts = frozenset(split_hosts)
         self.primary, self.secondary = primary, secondary
         self.keyring, self.pins, self.hosts = keyring, pins, hosts
+        self.replication_timeout = float(replication_timeout)
 
     def ark_root(self):
         if "satspath.com" in self.hosts:
@@ -149,7 +164,7 @@ class Authority:
     def read(self, endpoint, zone, owner):
         host, port = endpoint
         query = dns.message.make_query(f"{owner}.{zone}.", "TXT", want_dnssec=True, flags=0)
-        reply = dns.query.tcp(query, host, port=port, timeout=1)
+        reply = dns.query.tcp(query, host, port=port, timeout=2.5)
         if not reply.flags & dns.flags.AA or reply.rcode() not in (0, 3):
             raise RuntimeError("authority unavailable")
         if not reply.answer:
@@ -350,11 +365,22 @@ class Authority:
             if result.rcode() != dns.rcode.NOERROR:
                 raise Conflict()
         if not checkOnly:
-            deadline = time.monotonic() + 12
-            while any(self.read(endpoint, zone, owner) != target for endpoint in (self.primary, self.secondary)):
-                if time.monotonic() >= deadline:
+            deadline = time.monotonic() + self.replication_timeout
+            primary_ok = False
+            secondary_ok = False
+            delay = 0.15
+            while True:
+                if not primary_ok:
+                    primary_ok = self.read(self.primary, zone, owner) == target
+                if primary_ok and not secondary_ok:
+                    secondary_ok = self.read(self.secondary, zone, owner) == target
+                if primary_ok and secondary_ok:
+                    break
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
                     raise RuntimeError("replication pending")
-                time.sleep(.15)
+                time.sleep(min(delay, remaining))
+                delay = min(1.0, delay * 1.6)
         receipt = dict(
             status="ok",
             fqdn=fqdn,

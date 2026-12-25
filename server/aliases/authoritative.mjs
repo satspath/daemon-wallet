@@ -246,19 +246,24 @@ export async function replaceHosted(env, old, next, split = false) {
     )
   }
   // Preflight all records before the first write.
-  for (const op of ops) await runOp(op, true)
+  await Promise.all(ops.map((op) => runOp(op, true)))
   // Enable newly activated rails before disabling others so a partial failure never leaves zero methods.
   // For unified layouts, always write compat immediately after standard so a BTC failure cannot split them.
-  let ordered
   if (unifiedLayout) {
     const [standardOp, compatOp, btcOp] = ops
     const enablingBtc = railEnabled(next, true) && !railEnabled(old, true)
-    ordered = enablingBtc ? [btcOp, standardOp, compatOp] : [standardOp, compatOp, btcOp]
+    if (enablingBtc) {
+      await runOp(btcOp, false)
+      await runOp(standardOp, false)
+      await runOp(compatOp, false)
+    } else {
+      await runOp(standardOp, false)
+      await Promise.all([runOp(compatOp, false), runOp(btcOp, false)])
+    }
   } else {
-    ordered = [
-      ...ops.filter((op) => railEnabled(next, op.btc) && !railEnabled(old, op.btc)),
-      ...ops.filter((op) => !(railEnabled(next, op.btc) && !railEnabled(old, op.btc))),
-    ]
+    const enabling = ops.filter((op) => railEnabled(next, op.btc) && !railEnabled(old, op.btc))
+    const remaining = ops.filter((op) => !(railEnabled(next, op.btc) && !railEnabled(old, op.btc)))
+    if (enabling.length) await Promise.all(enabling.map((op) => runOp(op, false)))
+    if (remaining.length) await Promise.all(remaining.map((op) => runOp(op, false)))
   }
-  for (const op of ordered) await runOp(op, false)
 }

@@ -612,6 +612,110 @@ class AuthorityRailsTest(unittest.TestCase):
         # Live wildcard at closest encloser is not covered
         self.assertFalse(nsec_covers(alice_root, dns.name.from_text("*", ce), origin, dns.name.from_text("*", ce)))
 
+    def test_replication_timeout_validation(self):
+        hosts = {"satspath.com": "satspath.com"}
+        self.assertEqual(Authority(("127.0.0.1", 53), ("127.0.0.2", 53), None, {}, hosts).replication_timeout, 14.0)
+        for valid in (1, 1.0, 7.5, 15, 15.0):
+            auth = Authority(("127.0.0.1", 53), ("127.0.0.2", 53), None, {}, hosts, replication_timeout=valid)
+            self.assertEqual(auth.replication_timeout, float(valid))
+            self.assertIsInstance(auth.replication_timeout, float)
+        for invalid in (True, False, 0, 0.99, -1.0, 15.01, 30, float("nan"), float("inf"), float("-inf"), "14", None, 10**400):
+            with self.assertRaises(ValueError, msg=repr(invalid)):
+                Authority(("127.0.0.1", 53), ("127.0.0.2", 53), None, {}, hosts, replication_timeout=invalid)
+
+    def test_read_uses_wan_tcp_timeout(self):
+        reply = FakeReply(rcode=dns.rcode.REFUSED)
+        reply.flags = 0
+        with patch("authority.dns.query.tcp", return_value=reply) as mock_tcp:
+            with self.assertRaisesRegex(RuntimeError, "authority unavailable"):
+                Authority.read(self.auth, ("192.0.2.1", 53), self.ark_zone, "alice")
+        self.assertEqual(mock_tcp.call_args.kwargs["timeout"], 2.5)
+
+    def test_replication_loop_polls_only_secondary_after_primary_verified(self):
+        target = f"bitcoin:?ark={ARK_B}"
+        calls = []
+        primary_reads = 0
+        secondary_reads = 0
+
+        def fake_read(endpoint, zone, name):
+            nonlocal primary_reads, secondary_reads
+            calls.append(endpoint)
+            if endpoint == self.auth.primary:
+                primary_reads += 1
+                # Call 1 is pre-write read; call 2 is first post-write check.
+                return f"bitcoin:?ark={ARK_A}" if primary_reads == 1 else target
+            secondary_reads += 1
+            return f"bitcoin:?ark={ARK_A}" if secondary_reads < 3 else target
+
+        sleeps = []
+        clock = [100.0]
+
+        def fake_monotonic():
+            return clock[0]
+
+        def fake_sleep(duration):
+            sleeps.append(duration)
+            clock[0] += duration
+
+        with patch.object(self.auth, "read", side_effect=fake_read), \
+             patch("authority.dns.query.tcp", return_value=FakeReply()), \
+             patch("authority.time.monotonic", side_effect=fake_monotonic), \
+             patch("authority.time.sleep", side_effect=fake_sleep):
+            res = self.auth.publish(dict(
+                name="alice", host="satspath.com", rail="ark", address=ARK_B,
+                previous=ARK_A, mustExist=True, checkOnly=False,
+            ))
+        self.assertEqual(res["status"], "ok")
+        self.assertEqual(calls, [
+            self.auth.primary,    # pre-write read
+            self.auth.primary,    # post-write primary verified
+            self.auth.secondary,  # stale 1
+            self.auth.secondary,  # stale 2
+            self.auth.secondary,  # verified
+        ])
+        self.assertEqual(len(sleeps), 2)
+        self.assertAlmostEqual(sleeps[0], 0.15)
+        self.assertAlmostEqual(sleeps[1], 0.24)
+
+    def test_replication_backoff_cap_clamping_and_timeout(self):
+        self.auth.replication_timeout = 4.0
+        target = f"bitcoin:?ark={ARK_B}"
+        sleeps = []
+        clock = [10.0]
+
+        def fake_read(endpoint, zone, name):
+            if endpoint == self.auth.primary:
+                return f"bitcoin:?ark={ARK_A}" if fake_read.calls == 0 else target
+            return f"bitcoin:?ark={ARK_A}"
+
+        fake_read.calls = 0
+
+        def tracking_read(endpoint, zone, name):
+            val = fake_read(endpoint, zone, name)
+            fake_read.calls += 1
+            return val
+
+        def fake_monotonic():
+            return clock[0]
+
+        def fake_sleep(duration):
+            sleeps.append(duration)
+            clock[0] += duration
+
+        with patch.object(self.auth, "read", side_effect=tracking_read), \
+             patch("authority.dns.query.tcp", return_value=FakeReply()), \
+             patch("authority.time.monotonic", side_effect=fake_monotonic), \
+             patch("authority.time.sleep", side_effect=fake_sleep):
+            with self.assertRaisesRegex(RuntimeError, "^replication pending$"):
+                self.auth.publish(dict(
+                    name="alice", host="satspath.com", rail="ark", address=ARK_B,
+                    previous=ARK_A, mustExist=True, checkOnly=False,
+                ))
+        expected = [0.15, 0.24, 0.384, 0.6144, 0.98304, 1.0, 4.0 - (0.15 + 0.24 + 0.384 + 0.6144 + 0.98304 + 1.0)]
+        self.assertEqual(len(sleeps), len(expected))
+        for actual, exp in zip(sleeps, expected):
+            self.assertAlmostEqual(actual, exp, places=6)
+
 
 if __name__ == "__main__":
     unittest.main()

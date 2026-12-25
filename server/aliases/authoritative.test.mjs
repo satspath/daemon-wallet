@@ -281,7 +281,9 @@ test('private rotation and withdrawal bind the entire previous unified URI and t
     assert.equal(writes.length, 3)
     const standardWriteIdx = writes.findIndex((r) => r.rail === 'ark' && !r.split)
     const compatWriteIdx = writes.findIndex((r) => r.compat === true)
-    assert.equal(compatWriteIdx, standardWriteIdx + 1)
+    assert.equal(standardWriteIdx, 0)
+    // compat and btc run concurrently after standard; when disabling Ark, compat awaits disabledMarker first.
+    assert.ok(compatWriteIdx > standardWriteIdx)
     for (const r of calls) {
       const isStandard = r.rail === 'ark' && !r.split
       assert.equal(r.previousUnified, isStandard ? previous : undefined)
@@ -406,4 +408,199 @@ test('splitDns rotations keep both records on consolidated ark.satspath.com and 
   )
   await assert.rejects(replaceDns(env, old, { ...next, splitDns: undefined }, {}), /conflict/)
   await assert.rejects(replaceDns({}, old, next, {}), /unavailable/)
+})
+
+function deferred() {
+  let resolve, reject
+  const promise = new Promise((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
+async function waitFor(condition) {
+  for (let i = 0; i < 200 && !condition(); i++) {
+    await new Promise((r) => setTimeout(r, 1))
+  }
+  assert.ok(condition())
+}
+
+test('replaceHosted runs preflight in parallel and overlaps compat and btc after standard on unified layouts', async () => {
+  const old = {
+    name: 'alice',
+    domain: 'satspath.com',
+    unifiedDns: true,
+    lnurl: 'fixture',
+    bolt12: 'lno1example',
+    arkAddress: 'ark1' + 'a'.repeat(110),
+    onchainAddress: 'bc1p' + 'c'.repeat(58),
+  }
+  const next = { ...old, arkAddress: 'ark1' + 'b'.repeat(110), rails: { ark: true, lightning: true, onchain: true } }
+  const preflightGates = new Map()
+  const preflightStarted = []
+  const writeGates = new Map()
+  const writeStarted = []
+  const label = (r) => (r.rail === 'btc' ? 'btc' : r.compat ? 'compat' : 'standard')
+  const makeReceipt = async (r) => ({
+    status: 'ok',
+    exists: true,
+    fqdn: railFqdn(r.name, r.host, r.rail === 'btc', r.split === true),
+    address: r.address,
+    unified: r.unified,
+    ...(r.split ? { standardChecked: true } : {}),
+    ...(r.enabled === false ? { enabled: false, marker: await disabledMarker(r.rail, r.address) } : {}),
+  })
+
+  const env = {
+    DNS_PUBLISHER: 'authoritative',
+    DNS_AUTHORITY: {
+      async publish(r) {
+        const key = label(r)
+        if (r.checkOnly) {
+          preflightStarted.push(key)
+          await preflightGates.get(key).promise
+          return makeReceipt(r)
+        }
+        writeStarted.push(key)
+        await writeGates.get(key).promise
+        return makeReceipt(r)
+      },
+    },
+  }
+  for (const key of ['standard', 'compat', 'btc']) {
+    preflightGates.set(key, deferred())
+    writeGates.set(key, deferred())
+  }
+
+  const run = replaceDns(env, old, next, {})
+  // All three preflight checks must be in flight before any resolves.
+  await Promise.resolve()
+  assert.deepEqual(preflightStarted, ['standard', 'compat', 'btc'])
+  assert.deepEqual(writeStarted, [])
+  for (const gate of preflightGates.values()) gate.resolve()
+
+  // Wait until standard write begins; compat and btc must not start yet.
+  await new Promise((r) => setImmediate(r))
+  assert.deepEqual(writeStarted, ['standard'])
+  writeGates.get('standard').resolve()
+
+  // Once standard finishes, compat and btc must both start concurrently.
+  await new Promise((r) => setImmediate(r))
+  assert.deepEqual(writeStarted, ['standard', 'compat', 'btc'])
+  writeGates.get('compat').resolve()
+  writeGates.get('btc').resolve()
+  await run
+
+  // Re-enabling BTC keeps strict sequential btc -> standard -> compat order.
+  const seqStarted = []
+  const seqGates = new Map(['btc', 'standard', 'compat'].map((k) => [k, deferred()]))
+  const seqEnv = {
+    DNS_PUBLISHER: 'authoritative',
+    DNS_AUTHORITY: {
+      async publish(r) {
+        const key = label(r)
+        if (!r.checkOnly) {
+          seqStarted.push(key)
+          await seqGates.get(key).promise
+        }
+        return makeReceipt(r)
+      },
+    },
+  }
+  const seqRun = replaceDns(
+    seqEnv,
+    { ...old, rails: { ark: true, lightning: true, onchain: false } },
+    { ...old, rails: { ark: true, lightning: true, onchain: true } },
+    {},
+  )
+  await waitFor(() => seqStarted.length >= 1)
+  assert.deepEqual(seqStarted, ['btc'])
+  seqGates.get('btc').resolve()
+  await waitFor(() => seqStarted.length >= 2)
+  assert.deepEqual(seqStarted, ['btc', 'standard'])
+  seqGates.get('standard').resolve()
+  await waitFor(() => seqStarted.length >= 3)
+  assert.deepEqual(seqStarted, ['btc', 'standard', 'compat'])
+  seqGates.get('compat').resolve()
+  await seqRun
+})
+
+test('replaceHosted runs splitDns rotation writes concurrently and keeps enabling before disabling', async () => {
+  const old = {
+    name: 'alice',
+    domain: 'daemon.satspath.com',
+    splitDns: true,
+    arkAddress: 'ark1' + 'a'.repeat(110),
+    onchainAddress: 'bc1p' + 'c'.repeat(58),
+  }
+  const makeReceipt = async (r) => ({
+    status: 'ok',
+    exists: true,
+    fqdn: railFqdn(r.name, r.host, r.rail === 'btc', r.split === true),
+    address: r.address,
+    ...(r.split ? { standardChecked: true } : {}),
+    ...(r.enabled === false ? { enabled: false, marker: await disabledMarker(r.rail, r.address) } : {}),
+  })
+
+  // Normal rotation: preflight runs in parallel, then ark + btc writes run in parallel.
+  const preflightStarted = []
+  const preflightGates = new Map(['ark', 'btc'].map((k) => [k, deferred()]))
+  const writeStarted = []
+  const writeGates = new Map(['ark', 'btc'].map((k) => [k, deferred()]))
+  const env = {
+    DNS_PUBLISHER: 'authoritative',
+    DNS_AUTHORITY: {
+      async publish(r) {
+        if (r.checkOnly) {
+          preflightStarted.push(r.rail)
+          await preflightGates.get(r.rail).promise
+          return makeReceipt(r)
+        }
+        writeStarted.push(r.rail)
+        await writeGates.get(r.rail).promise
+        return makeReceipt(r)
+      },
+    },
+  }
+  const rotRun = replaceDns(env, old, { ...old, arkAddress: 'ark1' + 'b'.repeat(110) }, {})
+  await Promise.resolve()
+  assert.deepEqual(preflightStarted, ['ark', 'btc'])
+  assert.deepEqual(writeStarted, [])
+  preflightGates.get('ark').resolve()
+  preflightGates.get('btc').resolve()
+  await new Promise((r) => setImmediate(r))
+  assert.deepEqual(writeStarted, ['ark', 'btc'])
+  writeGates.get('ark').resolve()
+  writeGates.get('btc').resolve()
+  await rotRun
+
+  // Enabling btc while disabling ark: btc finishes before ark write starts.
+  const toggleStarted = []
+  const toggleGates = new Map(['ark', 'btc'].map((k) => [k, deferred()]))
+  const toggleEnv = {
+    DNS_PUBLISHER: 'authoritative',
+    DNS_AUTHORITY: {
+      async publish(r) {
+        if (!r.checkOnly) {
+          toggleStarted.push(r.rail)
+          await toggleGates.get(r.rail).promise
+        }
+        return makeReceipt(r)
+      },
+    },
+  }
+  const toggleRun = replaceDns(
+    toggleEnv,
+    { ...old, rails: { ark: true, lightning: true, onchain: false } },
+    { ...old, rails: { ark: false, lightning: true, onchain: true } },
+    {},
+  )
+  await waitFor(() => toggleStarted.length >= 1)
+  assert.deepEqual(toggleStarted, ['btc'])
+  toggleGates.get('btc').resolve()
+  await waitFor(() => toggleStarted.length >= 2)
+  assert.deepEqual(toggleStarted, ['btc', 'ark'])
+  toggleGates.get('ark').resolve()
+  await toggleRun
 })

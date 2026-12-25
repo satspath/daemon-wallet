@@ -478,9 +478,16 @@ test('authoritative replaceHosted enables before disabling, supports partial fai
 
   // Ark-only -> BTC-only fails mid-way on Ark disable AFTER BTC is already enabled
   await assert.rejects(replaceHosted(env, arkOnly, btcOnly), /transient/)
-  assert.deepEqual(calls, [
-    { rail: 'ark', checkOnly: true, enabled: false },
-    { rail: 'btc', checkOnly: true, enabled: true },
+  assert.equal(calls.length, 4)
+  // Preflight checks run in parallel; ark awaits disabledMarker before invoking publish.
+  assert.deepEqual(
+    calls.slice(0, 2).sort((a, b) => a.rail.localeCompare(b.rail)),
+    [
+      { rail: 'ark', checkOnly: true, enabled: false },
+      { rail: 'btc', checkOnly: true, enabled: true },
+    ],
+  )
+  assert.deepEqual(calls.slice(2), [
     { rail: 'btc', checkOnly: false, enabled: true },
     { rail: 'ark', checkOnly: false, enabled: false },
   ])

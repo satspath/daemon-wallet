@@ -895,6 +895,42 @@ it.each([
   expect(prepare).toHaveBeenCalledWith(expect.objectContaining({ alias }))
 })
 
+it.each(['satspath.com', 'daemon.satspath.com'])(
+  'resolves direct @btc.%s aliases without double-prefixing @btc.btc.',
+  async (host) => {
+    const alias = 'alice@btc.' + host
+    const dnsName = 'alice.user._bitcoin-payment.btc.' + host
+    const prepare = vi.fn(async () =>
+      dnssecHandoff({
+        alias,
+        proof: { source: 'dnssec', dns_name: dnsName, expires_at: NOW + 300 },
+      }),
+    )
+    const load = async () => ({ prepare })
+    const input = {
+      alias,
+      amountSatsText: '21000',
+      walletNetwork: 'bitcoin' as const,
+      operatorUrl: OPERATOR_URL,
+      onchainAllowed: true,
+      nowSec: NOW,
+    }
+    expect(await resolveSatspathOnchain(input, load)).toMatchObject({
+      ok: true,
+      verification: { alias, proofSubject: dnsName, address: MAINNET_ADDR },
+    })
+    expect(prepare).toHaveBeenCalledWith(expect.objectContaining({ alias }))
+    expect(prepare).not.toHaveBeenCalledWith(expect.objectContaining({ alias: 'alice@btc.btc.' + host }))
+    prepare.mockResolvedValueOnce(
+      dnssecHandoff({
+        alias,
+        proof: { source: 'dnssec', dns_name: 'alice.user._bitcoin-payment.btc.btc.' + host, expires_at: NOW + 300 },
+      }),
+    )
+    expect((await resolveSatspathOnchain(input, load)).ok).toBe(false)
+  },
+)
+
 describe('separate Ark DNS record', () => {
   const input = (alias: string) => ({
     rail: 'ark' as const,
