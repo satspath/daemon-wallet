@@ -208,3 +208,27 @@ on-chain and Ark addresses. They check the existing LNURL route independently.
 The preview is test-only. Never derive a BOLT12 offer from LNURL or reuse a
 fixture for payments. Keep split records until real wallet behavior, rotation,
 recovery and the public DNSSEC chain have been verified.
+
+### Interrupted enrollment and migration safeguards
+
+On the first boot the collector restricts queries to the local server and
+disables transfers and notifications until the signed snapshot passes both
+address checks. Health checks never enroll keys. Pin publication uses a
+temporary file and an exclusive hard link. A recovered volume with missing,
+malformed or changed pins must remain offline.
+
+If either staging launcher stops between generating keys and completing its
+first enrollment, stop its restart loop and preserve the incomplete volume.
+Compare its identity with backups and any published DS or externally trusted
+pins. Only for a confirmed never-enrolled, never-delegated rehearsal, run the
+launcher against a new empty volume (change both mounts to the same fresh
+volume name). Recheck the snapshot and signatures before release. Otherwise
+restore the entire verified state from backup. Never regenerate keys or
+remove the initialized marker to recover an enrolled authority.
+
+For split Ark changes the writer checks the standard name on both authorities
+before accepting a change and again after replication. Deploy the guarded
+backend before the client requiring standardChecked. Keep legacy Cloudflare
+owner credentials available to existing BIP353 alarms during staging. Drain
+those records using the normal owner withdrawal workflow before delegation.
+New owner registrations remain disabled on the private publisher.

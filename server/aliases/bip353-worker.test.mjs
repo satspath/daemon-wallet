@@ -327,3 +327,37 @@ test('the owner-record publisher cannot fall back to Cloudflare in authority mod
   const instance = new Alias({ storage: storage() }, { DNS_PUBLISHER: 'authoritative' })
   assert.throws(() => instance.service(ALIAS), /unsupported DNS publisher/)
 })
+
+test('authority mode withdraws only tagged legacy records and refuses new registrations', async (t) => {
+  const store = storage()
+  const Alias = defineAliasBip353({})
+  const instance = new Alias(
+    { storage: store },
+    {
+      DNS_PUBLISHER: 'authoritative',
+      BIP353: 'withdraw',
+      BIP353_KEY: btoa('k'.repeat(32)),
+      DNS_ZONE_ID: 'example',
+      DNS_TOKEN: 'fixture',
+    },
+  )
+  await store.put('alias', ALIAS)
+  const requests = []
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    requests.push([init.method, new URL(url).pathname.split('/').pop()])
+    const result = ['owned', 'foreign'].map((id) => ({
+      id,
+      name: recordName(ALIAS),
+      type: 'TXT',
+      content: 'bitcoin:bc1test',
+      comment: id === 'owned' ? 'satspath-bip353' : '',
+    }))
+    return Response.json({ success: true, result })
+  })
+  await instance.alarm()
+  assert.deepEqual(requests, [
+    ['GET', 'dns_records'],
+    ['DELETE', 'owned'],
+  ])
+  assert.throws(() => instance.service(ALIAS), /unsupported DNS publisher/)
+})

@@ -71,6 +71,17 @@ class Authority:
         dns.dnssec.validate(txt, sig, {dns.name.from_text(zone): self.pins[zone]})
         return b"".join(txt[0].strings).decode("ascii")
 
+    def check_standard(self, host, name):
+        zone = "user._bitcoin-payment." + self.hosts[host]
+        standard = self.read(self.primary, zone, name)
+        if standard != self.read(self.secondary, zone, name):
+            raise Conflict()
+        # Only an absent name or unambiguous owner instructions trigger wallet fallback.
+        if standard is not None and not re.fullmatch(
+            r"bitcoin:(?:bc1[a-z0-9]+(?:[?]lno=lno1[a-z0-9]+)?|[?]lno=lno1[a-z0-9]+)", standard
+        ):
+            raise Conflict()
+
     def publish(self, data):
         try:
             return self._publish(**data)
@@ -145,6 +156,8 @@ class Authority:
                 previous_profile if previous_profile is not None else disabled_marker(rail, previous)
             )
         )
+        if split:
+            self.check_standard(host, name)
         current = self.read(self.primary, zone, name)
         if current is None and (mustExist or split):
             raise Conflict()
@@ -173,6 +186,10 @@ class Authority:
             created=not checkOnly and current is None,
             address=address,
         )
+        if split:
+            if not checkOnly:
+                self.check_standard(host, name)
+            receipt["standardChecked"] = True
         if not enabled:
             receipt["enabled"] = False
             receipt["marker"] = target

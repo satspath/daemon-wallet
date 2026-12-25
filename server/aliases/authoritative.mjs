@@ -107,6 +107,7 @@ export async function publishHosted(
         : result?.profileHash === undefined)
   if (
     result?.status !== 'ok' ||
+    (split && result.standardChecked !== true) ||
     result.fqdn !== fqdn ||
     typeof result.exists !== 'boolean' ||
     (result.exists && !validReceipt) ||

@@ -8,6 +8,7 @@ import signal
 import subprocess
 import sys
 import time
+import tempfile
 
 import dns.dnssec
 import dns.flags
@@ -111,13 +112,18 @@ def query(port, name, kind, transport, address="127.0.0.1"):
 
 def pin(path, observed, enroll):
     if enroll and not path.exists():
-        temp = path.with_suffix(".next")
-        with temp.open("x") as stream:
-            json.dump(observed, stream)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.link(temp, path)
-        temp.unlink()
+        with tempfile.TemporaryDirectory(dir=path.parent) as scratch:
+            temp = Path(scratch) / "pins"
+            with temp.open("x") as stream:
+                json.dump(observed, stream)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.link(temp, path)
+            fd = os.open(path.parent, os.O_DIRECTORY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
     if json.loads(path.read_text()) != observed:
         raise RuntimeError("DNSKEY changed")
 

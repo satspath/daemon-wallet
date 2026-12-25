@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -54,12 +55,21 @@ def inspect(item):
         if first is None:
             continue
         value = bytes.fromhex("".join(first))
-        if digest is not None and value.startswith(b"bitcoin:?ark=") and hashlib.sha256(value.split(b"=", 1)[1]).hexdigest() != digest:
-            raise ValueError("directory mismatch")
+        if digest is not None:
+            marker = re.fullmatch(rb"satspath-rail-disabled=v1;rail=ark;sha256=([0-9a-f]{64})", value)
+            if value.startswith(b"bitcoin:?ark="):
+                actual = hashlib.sha256(value.split(b"=", 1)[1]).hexdigest()
+            elif marker:
+                actual = marker[1].decode("ascii")
+            elif rail == "ark.":
+                raise ValueError("unverified split destination")
+            else:
+                actual = None
+            if actual is not None and actual != digest:
+                raise ValueError("directory mismatch")
         rows[zone] = first
     if f"user._bitcoin-payment.{host}" not in rows:
-        split = rows.get(f"user._bitcoin-payment.ark.{host}", [])
-        if digest is None or not bytes.fromhex("".join(split)).startswith(b"bitcoin:?ark="):
+        if digest is None or f"user._bitcoin-payment.ark.{host}" not in rows:
             raise ValueError("missing standard record and verified split destination")
     return label, rows
 

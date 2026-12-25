@@ -24,6 +24,11 @@ class ShadowTest(unittest.TestCase):
             data = {"example.test": {"one": ["00"]}}
             with patch.object(collector, "SOURCE", src), patch.object(collector, "ROOT", state), \
                     patch.dict(collector.os.environ, env, clear=True), patch("collector.subprocess.run"):
+                self.assertTrue(collector.setup(data, restricted=True))
+                self.assertNotIn(collector.COLLECTOR, (state / "named.conf").read_text())
+                with self.assertRaisesRegex(RuntimeError, "missing DNSKEY"):
+                    collector.setup(data)
+                shadow.pin(state / "pins.json", {"example.test": ["pin"]}, True)
                 collector.setup(data)
                 conf = state / "named.conf"
                 old = conf.read_text()
@@ -38,6 +43,27 @@ class ShadowTest(unittest.TestCase):
                 collector.os.environ["PRIMARY_IPV6"] = "::"
                 with self.assertRaises(ValueError):
                     collector.setup(data)
+
+    def test_disabled_ark_digest(self):
+        digest = hashlib.sha256(b"destination").hexdigest()
+        marker = "satspath-rail-disabled=v1;rail=ark;sha256=" + digest
+        for value in (marker, marker + "x", marker.replace("ark", "btc"), marker[:-1] + "X", marker[:-1] + "0"):
+            with patch.object(mirror, "lookup", side_effect=[None] * 4 + [[value.encode().hex()]] * 2):
+                if value == marker:
+                    self.assertEqual(len(mirror.inspect(("demo@satspath.com", digest))[1]), 1)
+                else:
+                    with self.assertRaises(ValueError):
+                        mirror.inspect(("demo@satspath.com", digest))
+
+    def test_pin_interruption(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "pins.json"
+            with patch("shadow.json.dump", side_effect=OSError()):
+                with self.assertRaises(OSError):
+                    shadow.pin(path, {}, True)
+            self.assertFalse(path.exists())
+            shadow.pin(path, {"ok": 1}, True)
+            shadow.pin(path, {"ok": 1}, False)
 
     def test_chunks_round_trip_without_zone_directives(self):
         chunks = [b'x"\n$INCLUDE file\\;'.hex(), bytes(range(255)).hex()]

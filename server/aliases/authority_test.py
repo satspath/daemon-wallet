@@ -68,9 +68,17 @@ class AuthorityRailsTest(unittest.TestCase):
         self.assertEqual(self._publish(**dict(payload, split=False))["status"], "conflict")
         self.assertEqual(self._publish(**dict(payload, mustExist=False, previous=None))["status"], "conflict")
         self.auth.primary_db[zone, "alice"] = f"bitcoin:?ark={ARK_A}"
-        self.assertEqual(self._publish(**payload)["status"], "ok")
+        for check in (True, False):
+            self.assertEqual(self._publish(**dict(payload, checkOnly=check))["status"], "conflict")
+        del self.auth.primary_db[self.ark_zone, "alice"]
+        self.assertEqual(self._publish(**payload)["status"], "conflict")
+        del self.auth.secondary_db[self.ark_zone, "alice"]
+        self.assertTrue(self._publish(**dict(payload, checkOnly=True))["standardChecked"])
+        for db in (self.auth.primary_db, self.auth.secondary_db):
+            db[self.ark_zone, "alice"] = "bitcoin:" + BTC_A
+        self.assertTrue(self._publish(**payload)["standardChecked"])
         self.assertEqual(self.auth.primary_db[zone, "alice"], f"bitcoin:?ark={ARK_B}")
-        self.assertEqual(self.auth.primary_db[self.ark_zone, "alice"], f"bitcoin:?ark={ARK_A}")
+        self.assertEqual(self.auth.primary_db[self.ark_zone, "alice"], "bitcoin:" + BTC_A)
         for bad in (dict(checkOnly=0), dict(mustExist=1), dict(split="true")):
             self.assertEqual(self._publish(**dict(payload, **bad))["status"], "conflict")
         self.assertEqual(len(self.auth.updates), 1)
