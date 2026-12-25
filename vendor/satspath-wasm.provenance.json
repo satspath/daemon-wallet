@@ -1,10 +1,10 @@
 {
   "repository": "github.com/satspath/satspath-sdk",
-  "commit": "72928879aa39d2de1612cf72ccbc1d45c4f1e10f",
+  "commit": "bb050e2304f2d935cd01a0930e051ef2e50cfa12",
   "packageName": "@satspath/wasm",
   "packageVersion": "0.1.0",
   "tarball": "vendor/satspath-wasm.tgz",
-  "sha256": "8f97f4a2b17a21c312a74cc69a68ea2e4d6e7b053cd1cfabad5059ddd49fc87b",
-  "integrity": "sha512-la2M24uG3GoH07zw+XzcV7DdZogSJalgefnz8lf5y4W8aK21lRra5ygNt+fy+mlIz9MR+vSKFEnHGf4ZMGRnTQ==",
+  "sha256": "d5d43ee822fd2040425ebaea31bfa858c845bea7328de9cd0b8067e18786e5d0",
+  "integrity": "sha512-c8KKuX9AdABr9KR3SWmuNbH8XDiGyvpcttz7RDSnut/ZqU1v0vyy+N2N3UxQyir5lReRe+VZu7H1/v4T6xoqTQ==",
   "buildCommand": "node crates/satspath-wasm/scripts/build-package.mjs pkg/release"
 }

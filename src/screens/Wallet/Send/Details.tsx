@@ -1,3 +1,5 @@
+import { hostedRecipient } from '../../../lib/hostedRecipient'
+import { translateRecipientError, verifyRecipient } from '../../../lib/recipientTrust'
 import { paidAlias } from '../../../lib/satspathHistory'
 import { useContext, useEffect, useRef, useState } from 'react'
 import { ShieldCheck } from 'lucide-react'
@@ -668,6 +670,17 @@ export default function SendDetails() {
         continue
       }
       assertSatspathLive(quote.amount, quote.total, quoteNowSec)
+      if (capturedSatspath) {
+        await confirmRecipient(capturedSatspath)
+        assertSatspathLive(quote.amount, quote.total)
+        const deadline = satspathQuoteDeadline(quote)
+        if (
+          (deadline !== undefined && deadline <= Math.floor(Date.now() / 1000)) ||
+          !quoteIsForThisSend(quote, shown, address) ||
+          (approvedTotal !== undefined && (quote.fee !== capturedSatspath.autoFeeSats || quote.total !== approvedTotal))
+        )
+          throw new SafeSatspathError(t('satspath.invalidQuote'))
+      }
       if (capturedSatspath && approvedTotal !== undefined && !consumeSatspathApproval(capturedSatspath)) {
         throw new SafeSatspathError(translateSatspathError('invalid_binding', t))
       }
@@ -699,6 +712,17 @@ export default function SendDetails() {
     setSending(false)
   }
 
+  const confirmRecipient = async (binding: SatspathVerification) => {
+    const current = () =>
+      mounted.current && !checkApproval() && liveContextRef.current.availableBalance >= (details?.total ?? Infinity)
+    try {
+      await verifyRecipient(binding, 'confirm', current)
+    } catch (error) {
+      throw new SafeSatspathError(translateRecipientError(error, t))
+    }
+    if (!current()) throw new SafeSatspathError(translateSatspathError(checkApproval() ?? 'invalid_binding', t))
+  }
+
   const handleContinue = async () => {
     if (sending || inFlightRef.current || !details || !svcWallet || pricing || operatorError || satspathError) return
     if (!isAssetSend && (!details.total || !details.satoshis)) return
@@ -707,6 +731,10 @@ export default function SendDetails() {
       return
     }
 
+    if (hostedRecipient(lnUrl) !== undefined || (!satspath && hostedRecipient(sendInfo.recipient) !== undefined)) {
+      setError(t('satspath.mixedRecipient'))
+      return
+    }
     if (satspath) {
       const freshFailure = checkApproval()
       if (freshFailure) {
@@ -727,6 +755,14 @@ export default function SendDetails() {
     inFlightRef.current = true
     setSending(true)
 
+    if (satspath?.rail === 'lightning') {
+      try {
+        await confirmRecipient(satspath)
+      } catch (error) {
+        if (mounted.current) handleError(error)
+        return
+      }
+    }
     if (isAssetSend && arkAddress) {
       if (!sendInfo.assets || sendInfo.assets.length === 0) return handleError('Missing assets list')
       payAssets(arkAddress, sendInfo.assets).catch(handleError)
@@ -757,6 +793,12 @@ export default function SendDetails() {
           inFlightRef.current = false
           setSending(false)
           return setError(t('send.insufficientFunds'))
+        }
+        try {
+          await confirmRecipient(satspath)
+        } catch (error) {
+          if (mounted.current) handleError(error)
+          return
         }
         if (satspath.autoFeeSats !== undefined && !consumeSatspathApproval(satspath)) {
           inFlightRef.current = false
@@ -853,6 +895,14 @@ export default function SendDetails() {
                           : t('satspath.sourceDnssec')}
                       </dd>
                     </div>
+                    {satspath.recipient ? (
+                      <div className='sp-dossier__row sp-dossier__row--stack'>
+                        <dt className='sp-dossier__key'>
+                          {t(satspath.recipient.firstUse ? 'satspath.newIdentity' : 'satspath.knownIdentity')}
+                        </dt>
+                        <dd className='sp-dossier__val'>{satspath.recipient.identity}</dd>
+                      </div>
+                    ) : null}
                     {satspath.autoFeeSats === undefined || satspath.proofSource === 'dnssec' ? (
                       <div className='sp-dossier__row sp-dossier__row--stack'>
                         <dt className='sp-dossier__key'>

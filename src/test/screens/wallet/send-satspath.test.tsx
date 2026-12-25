@@ -50,6 +50,14 @@ const {
   consoleLogMock: vi.fn(),
 }))
 
+// These fixtures exercise routing and signing with a stubbed proof provider.
+// The live comparison, storage and replay rules are covered in recipientTrust.test.ts.
+const verifyRecipientMock = vi.hoisted(() => vi.fn(async (binding: SatspathVerification) => binding))
+vi.mock('../../../lib/recipientTrust', async (original) => ({
+  ...(await original<typeof import('../../../lib/recipientTrust')>()),
+  verifyRecipient: verifyRecipientMock,
+}))
+
 vi.mock('../../../lib/satspathWasm', () => ({
   initSatsPathWasm: initWasmMock,
 }))
@@ -626,6 +634,27 @@ describe('SendForm SatsPath integration', () => {
     consoleLogMock.mockClear()
   })
 
+  it.each(['alex@satspath.com', 'lightning:Alex@Satspath.com', '₿alex@satspath.com'])(
+    'routes a hosted recipient through verified review instead of LNURL (%s)',
+    async (recipient) => {
+      const { getSendInfo } = renderStatefulSendForm({ initialSendInfo: { ...emptySendInfo, recipient } })
+      await waitFor(() => expect(screen.getByTestId('satspath-alias')).toHaveValue('alex@satspath.com'))
+      expect(getSendInfo().lnUrl).toBeUndefined()
+      expect(brantaVerifyMock).not.toHaveBeenCalled()
+    },
+  )
+
+  it('does not offer the selected route when the two proofs disagree', async () => {
+    mockPrepareByRail({ onchain: () => regtestHandoff() })
+    verifyRecipientMock.mockRejectedValueOnce(new Error())
+    renderStatefulSendForm({
+      outputFee: 500,
+      initialSendInfo: { ...emptySendInfo, recipient: 'satspath:alex@example.com?sats=21000' },
+    })
+    expect(await screen.findByText(/Payment blocked/)).toBeInTheDocument()
+    expect(screen.queryByTestId('satspath-verified-review')).toBeNull()
+  })
+
   it.each([true, false])('opens the comparison sheet from an alias QR (in-form scanner: %s)', async (scan) => {
     const { getSendInfo, options } = renderStatefulSendForm({
       initialSendInfo: scan
@@ -1094,6 +1123,20 @@ describe('SendDetails SatsPath confirmation guards', () => {
     collaborativeExitMock.mockClear()
     consoleErrorMock.mockClear()
     consoleLogMock.mockClear()
+  })
+
+  it('blocks the final spend if the live comparison fails after the quote', async () => {
+    verifyRecipientMock.mockRejectedValueOnce(new Error())
+    renderSendDetails({
+      address: REGTEST_ADDR,
+      recipient: REGTEST_ADDR,
+      satoshis: 21_000,
+      satspath: validVerification({ autoFeeSats: 500 }),
+    })
+    await screen.findByTestId('satspath-details-evidence')
+    fireEvent.click(screen.getByRole('button', { name: 'Tap to Sign' }))
+    expect(await screen.findByText(/Payment blocked/)).toBeInTheDocument()
+    expect(collaborativeExitMock).not.toHaveBeenCalled()
   })
 
   it('shows destination evidence and executes a mocked exact-amount on-chain sign', async () => {
@@ -1938,6 +1981,24 @@ describe('SatsPath auto-route off-chain and lowest-fee flow', () => {
       screenView.unmount()
     }
     expect(send).not.toHaveBeenCalled()
+  })
+
+  it.each(['ark', 'lightning'])('does not fund %s if verification fails at signing', async (rail) => {
+    const send = vi.fn()
+    verifyRecipientMock.mockRejectedValueOnce(new Error())
+    if (rail === 'ark') {
+      renderSendDetails(mainnetArkPayment(), {
+        ...mainnetArkOperator,
+        wallet: { getAddress: async () => mainnetOwnAddress, send },
+      })
+    } else {
+      renderSendDetails(lightningPayment({ ...lnQuote(), send }), lnOperator)
+    }
+    await screen.findByTestId('satspath-details-evidence')
+    click('Tap to Sign')
+    expect(await screen.findByText(/Payment blocked/)).toBeInTheDocument()
+    expect(send).not.toHaveBeenCalled()
+    expect(collaborativeExitMock).not.toHaveBeenCalled()
   })
 
   it('refuses a Lightning quote whose meta.expiresAt expires just before signing', async () => {

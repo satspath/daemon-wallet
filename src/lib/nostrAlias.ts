@@ -14,12 +14,18 @@ export async function verifyNostrAlias(alias: string, signal: AbortSignal, pin?:
       throw error
     },
   )
-  return resolveNostrAlias({
+  const expirations = new Map<string, number>()
+  const result = await resolveNostrAlias({
     alias,
     identityPin: pin || undefined,
     signal,
     fetchImpl: fetch,
-    verifyEvent,
+    verifyEvent: (event) => {
+      if (!verifyEvent(event)) return false
+      const expiry = event.tags.find(([name]) => name === 'expiration')
+      if (expiry) expirations.set(event.id, Number(expiry[1]))
+      return true
+    },
     verifySignedProfile: isolated
       ? async (content) => (await isolatedVerification('profile', content)) === true
       : sdk.verify_signed_profile,
@@ -28,4 +34,5 @@ export async function verifyNostrAlias(alias: string, signal: AbortSignal, pin?:
         ? Promise.resolve([])
         : sharedNostrPool().querySync([...nostrRelayUrls], filter, { maxWait: 5000 }),
   })
+  return Object.freeze({ ...result, eventExpiresAt: expirations.get(result.eventId) })
 }

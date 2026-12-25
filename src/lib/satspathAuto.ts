@@ -52,6 +52,7 @@ export type SatspathAutoResult =
   | { ok: false; code: SatspathErrorCode }
 
 interface ValidatedProfile {
+  readonly profileDigest?: string
   readonly identityPin: string
   readonly receiverPin?: string
   readonly expiresAt: number
@@ -123,6 +124,7 @@ const validateProfile = (raw: unknown, now: number): ValidatedProfile | undefine
   if (requestHostedInvoice !== undefined && typeof requestHostedInvoice !== 'function') return undefined
   return {
     identityPin: identityPin.trim().toLowerCase(),
+    ...(typeof raw.profileDigest === 'string' ? { profileDigest: raw.profileDigest } : {}),
     ...(typeof receiverPin === 'string' ? { receiverPin: receiverPin.trim().toLowerCase() } : {}),
     expiresAt,
     ...(typeof loadAdapter === 'function' ? { loadAdapter: loadAdapter as () => Promise<SatspathAdapterLike> } : {}),
@@ -401,7 +403,10 @@ const resolveOnchain = async (
   const expiresAt = clipExpiry(signed.verification.expiresAt, profile.expiresAt, nowSec())
   return expiresAt === null
     ? { ok: false, code: 'expired_proof' }
-    : { ok: true, verification: Object.freeze({ ...signed.verification, expiresAt }) }
+    : {
+        ok: true,
+        verification: Object.freeze({ ...signed.verification, expiresAt, profileDigest: profile.profileDigest }),
+      }
 }
 
 const resolveLightning = async (
@@ -448,7 +453,10 @@ const resolveLightning = async (
     if (expiresAt === null || expiresAt - afterNow < MIN_INVOICE_TTL_SEC) {
       return { ok: false, code: 'expired_proof' }
     }
-    return { ok: true, verification: Object.freeze({ ...bounded.value.verification, expiresAt }) }
+    return {
+      ok: true,
+      verification: Object.freeze({ ...bounded.value.verification, expiresAt, profileDigest: profile.profileDigest }),
+    }
   }
 
   const resolved = await resolveBounded(
@@ -468,7 +476,10 @@ const resolveLightning = async (
   const expiresAt = clipExpiry(resolved.verification.expiresAt, profile.expiresAt, nowSec())
   return expiresAt === null
     ? { ok: false, code: 'expired_proof' }
-    : { ok: true, verification: Object.freeze({ ...resolved.verification, expiresAt }) }
+    : {
+        ok: true,
+        verification: Object.freeze({ ...resolved.verification, expiresAt, profileDigest: profile.profileDigest }),
+      }
 }
 
 const selectSatspathRouteOnce = async (
