@@ -225,6 +225,9 @@ export const translations = {
       railsErrorRequestFailed: 'Could not update rails. Try again later.',
       railsErrorUnauthorized: 'Could not verify ownership signature for this alias.',
       railsErrorUnavailable: 'Rail management is unavailable right now.',
+      onchainBip353Hint:
+        'Without a BOLT 12 offer, use this @btc. alias in Bitcoin-only BIP-353 wallets like Sparrow so Lightning fallback keeps working in Phoenix.',
+      onchainBip353Label: 'On-chain BIP-353 alias (Sparrow)',
       railsErrorWalletMismatch: 'Active wallet or network changed. Check your wallet and try again.',
       railsLightningBolt12Locked: 'A BOLT 12 offer is registered on this alias and cannot be changed here.',
       railsLightningCurrentExternal: 'Currently receiving at {address}',
@@ -1785,6 +1788,9 @@ export const translations = {
       railsErrorRequestFailed: 'No se pudieron actualizar los rieles. Intentá más tarde.',
       railsErrorUnauthorized: 'No se pudo verificar la firma de propiedad de este alias.',
       railsErrorUnavailable: 'La gestión de rieles no está disponible ahora.',
+      onchainBip353Hint:
+        'Sin una oferta BOLT 12, usa este alias @btc. en wallets BIP-353 solo on-chain como Sparrow para mantener el respaldo Lightning en Phoenix.',
+      onchainBip353Label: 'Alias BIP-353 on-chain (Sparrow)',
       railsErrorWalletMismatch: 'La wallet activa o la red cambió. Revisá tu wallet y volvé a intentarlo.',
       railsLightningBolt12Locked: 'Este alias tiene una oferta BOLT 12 registrada y no se puede cambiar acá.',
       railsLightningCurrentExternal: 'Ahora cobrás en {address}',
@@ -3364,6 +3370,9 @@ export const translations = {
       railsErrorRequestFailed: 'Não foi possível atualizar os trilhos. Tente novamente mais tarde.',
       railsErrorUnauthorized: 'Não foi possível verificar a assinatura de propriedade deste alias.',
       railsErrorUnavailable: 'O gerenciamento de trilhos está indisponível agora.',
+      onchainBip353Hint:
+        'Sem uma oferta BOLT 12, use este apelido @btc. em carteiras BIP-353 somente on-chain como Sparrow para manter o fallback Lightning no Phoenix.',
+      onchainBip353Label: 'Apelido BIP-353 on-chain (Sparrow)',
       railsErrorWalletMismatch: 'A carteira ativa ou a rede mudou. Verifique sua carteira e tente novamente.',
       railsLightningBolt12Locked: 'Este alias tem uma oferta BOLT 12 registrada e não pode ser alterada aqui.',
       railsLightningCurrentExternal: 'Você recebe em {address}',

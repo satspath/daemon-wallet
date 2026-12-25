@@ -20,9 +20,13 @@ import dns.rdatatype
 ROOT = Path("/state")
 SOURCE = Path("/input/mirror.json")
 PORTS = {"primary": 1053, "secondary": 2053}
-ZONES = {f"user._bitcoin-payment.{rail}{host}"
-         for host in ("satspath.com", "daemon.satspath.com")
-         for rail in ("", "btc.", "ark.")}
+ARK_ZONE = "ark.satspath.com"
+ZONES = {
+    *(f"user._bitcoin-payment.{rail}{host}" for host in ("satspath.com", "daemon.satspath.com") for rail in ("", "btc.")),
+    ARK_ZONE,
+}
+LABEL_RE = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+ARK_OWNER_RE = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.user\._bitcoin-payment(?:\.daemon)?")
 os.umask(0o077)
 
 
@@ -40,8 +44,9 @@ def snapshot():
     for zone, rows in data.items():
         if not isinstance(rows, dict):
             raise ValueError("missing records")
+        pattern = ARK_OWNER_RE if zone == ARK_ZONE else LABEL_RE
         for name, chunks in rows.items():
-            if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", name):
+            if not pattern.fullmatch(name):
                 raise ValueError("invalid label")
             txt(chunks)
     return data

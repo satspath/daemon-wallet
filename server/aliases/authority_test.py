@@ -4,7 +4,8 @@ from unittest.mock import patch
 
 import dns.rcode
 
-from authority import Authority, disabled_marker
+from authority import Authority, closest_encloser, disabled_marker, nsec_covers
+import dns.name
 
 ARK_A = "ark1" + "a" * 110
 ARK_B = "ark1" + "b" * 110
@@ -21,8 +22,16 @@ class FakeReply:
 
 
 class FakeAuthority(Authority):
-    def __init__(self, initial):
-        super().__init__(("127.0.0.1", 53), ("127.0.0.2", 53), None, {}, {"satspath.com": "satspath.com"})
+    def __init__(self, initial, split_hosts=()):
+        hosts = {"satspath.com": "satspath.com", "daemon.satspath.com": "daemon.satspath.com"}
+        pins = {
+            "user._bitcoin-payment.satspath.com": None,
+            "user._bitcoin-payment.btc.satspath.com": None,
+            "user._bitcoin-payment.daemon.satspath.com": None,
+            "user._bitcoin-payment.btc.daemon.satspath.com": None,
+            "ark.satspath.com": None,
+        }
+        super().__init__(("127.0.0.1", 53), ("127.0.0.2", 53), None, pins, hosts, split_hosts=split_hosts)
         self.primary_db = dict(initial)
         self.secondary_db = dict(initial)
         self.updates = []
@@ -48,6 +57,8 @@ class AuthorityRailsTest(unittest.TestCase):
     def setUp(self):
         self.ark_zone = "user._bitcoin-payment.satspath.com"
         self.btc_zone = "user._bitcoin-payment.btc.satspath.com"
+        self.split_zone = "ark.satspath.com"
+        self.split_owner = "alice.user._bitcoin-payment"
         self.auth = FakeAuthority(
             {
                 (self.ark_zone, "alice"): f"bitcoin:?ark={ARK_A}",
@@ -79,13 +90,12 @@ class AuthorityRailsTest(unittest.TestCase):
         self.assertEqual(len(self.auth.updates), 2)
 
     def test_split_accepts_only_matching_mainnet_base58check_owner_records(self):
-        zone = "user._bitcoin-payment.ark.satspath.com"
         self.auth.split_aliases = {"alice@satspath.com"}
         args = dict(name="alice", host="satspath.com", rail="ark", address=ARK_A,
                     previous=None, mustExist=True, checkOnly=True, split=True)
         key = (self.ark_zone, "alice")
         for db in (self.auth.primary_db, self.auth.secondary_db):
-            db[zone, "alice"] = f"bitcoin:?ark={ARK_A}"
+            db[self.split_zone, self.split_owner] = f"bitcoin:?ark={ARK_A}"
         for address in ("1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy",
                         "1111111111111111111114oLvT2"):
             for suffix in ("", "?lno=lno1test"):
@@ -101,14 +111,13 @@ class AuthorityRailsTest(unittest.TestCase):
         self.assertFalse(self.auth.updates)
 
     def test_split_requires_a_pinned_existing_name_and_correct_branch(self):
-        zone = "user._bitcoin-payment.ark.satspath.com"
         payload = dict(name="alice", host="satspath.com", rail="ark", address=ARK_B,
                        previous=ARK_A, mustExist=True, checkOnly=False, split=True)
         self.assertEqual(self._publish(**payload)["status"], "conflict")
         self.auth.split_aliases = {"alice@satspath.com"}
         self.assertEqual(self._publish(**dict(payload, split=False))["status"], "conflict")
         self.assertEqual(self._publish(**dict(payload, mustExist=False, previous=None))["status"], "conflict")
-        self.auth.primary_db[zone, "alice"] = f"bitcoin:?ark={ARK_A}"
+        self.auth.primary_db[self.split_zone, self.split_owner] = f"bitcoin:?ark={ARK_A}"
         for check in (True, False):
             self.assertEqual(self._publish(**dict(payload, checkOnly=check))["status"], "conflict")
         del self.auth.primary_db[self.ark_zone, "alice"]
@@ -118,24 +127,23 @@ class AuthorityRailsTest(unittest.TestCase):
         for db in (self.auth.primary_db, self.auth.secondary_db):
             db[self.ark_zone, "alice"] = "bitcoin:" + BTC_A
         self.assertTrue(self._publish(**payload)["standardChecked"])
-        self.assertEqual(self.auth.primary_db[zone, "alice"], f"bitcoin:?ark={ARK_B}")
+        self.assertEqual(self.auth.primary_db[self.split_zone, self.split_owner], f"bitcoin:?ark={ARK_B}")
         self.assertEqual(self.auth.primary_db[self.ark_zone, "alice"], "bitcoin:" + BTC_A)
         for bad in (dict(checkOnly=0), dict(mustExist=1), dict(split="true")):
             self.assertEqual(self._publish(**dict(payload, **bad))["status"], "conflict")
         self.assertEqual(len(self.auth.updates), 1)
 
     def test_split_retry_after_final_owner_check_timeout_is_idempotent(self):
-        zone = "user._bitcoin-payment.ark.satspath.com"
         self.auth.split_aliases = {"alice@satspath.com"}
         for db in (self.auth.primary_db, self.auth.secondary_db):
             db[self.ark_zone, "alice"] = f"bitcoin:{BTC_A}"
-            db[zone, "alice"] = f"bitcoin:?ark={ARK_A}"
+            db[self.split_zone, self.split_owner] = f"bitcoin:?ark={ARK_A}"
         args = dict(name="alice", host="satspath.com", rail="ark", address=ARK_B,
                     previous=ARK_A, mustExist=True, checkOnly=False, split=True)
         with patch.object(self.auth, "check_standard", side_effect=[None, TimeoutError()]):
             with self.assertRaises(TimeoutError):
                 self._publish(**args)
-        self.assertEqual(self.auth.secondary_db[zone, "alice"], f"bitcoin:?ark={ARK_B}")
+        self.assertEqual(self.auth.secondary_db[self.split_zone, self.split_owner], f"bitcoin:?ark={ARK_B}")
         self.assertTrue(self._publish(**args)["standardChecked"])
         self.assertEqual(len(self.auth.updates), 1)
 
@@ -392,6 +400,145 @@ class AuthorityRailsTest(unittest.TestCase):
         )
         self.assertEqual(res["status"], "conflict")
         self.assertEqual(self.auth.primary_db[(self.ark_zone, "alice")], "unrelated=record")
+
+    def test_split_hosts_new_creation_and_profile_hash_across_both_domains(self):
+        auth = FakeAuthority({}, split_hosts=("satspath.com", "daemon.satspath.com"))
+        h1 = "3" * 64
+        with patch("authority.dns.query.tcp", side_effect=lambda update, *a, **kw: auth.apply_update(update)):
+            for host, owner, fqdn in (
+                ("satspath.com", "newuser.user._bitcoin-payment", "newuser.user._bitcoin-payment.ark.satspath.com"),
+                (
+                    "daemon.satspath.com",
+                    "newuser.user._bitcoin-payment.daemon",
+                    "newuser.user._bitcoin-payment.daemon.ark.satspath.com",
+                ),
+            ):
+                # New split creation rejects any non-empty standard name
+                std_zone = f"user._bitcoin-payment.{host}"
+                auth.primary_db[(std_zone, "newuser")] = auth.secondary_db[(std_zone, "newuser")] = f"bitcoin:{BTC_A}"
+                res = auth.publish(dict(
+                    name="newuser", host=host, rail="ark", address=ARK_A,
+                    checkOnly=True, mustExist=False, previous=None, split=True,
+                ))
+                self.assertEqual(res["status"], "conflict")
+                del auth.primary_db[(std_zone, "newuser")]
+                del auth.secondary_db[(std_zone, "newuser")]
+
+                res = auth.publish(dict(
+                    name="newuser", host=host, rail="ark", address=ARK_A,
+                    checkOnly=False, mustExist=False, previous=None, split=True,
+                ))
+                self.assertEqual(res["status"], "ok")
+                self.assertEqual(res["fqdn"], fqdn)
+                self.assertTrue(res["created"])
+                self.assertTrue(res["standardChecked"])
+                self.assertEqual(auth.secondary_db[("ark.satspath.com", owner)], f"bitcoin:?ark={ARK_A}")
+
+                # Split hosted-Lightning profile commitment updates consolidated ark.satspath.com
+                res = auth.publish(dict(
+                    name="newuser", host=host, rail="ark", address=ARK_A,
+                    checkOnly=False, mustExist=True, previous=ARK_A, enabled=False, previousEnabled=True,
+                    profileHash=h1, split=True,
+                ))
+                self.assertEqual(res["status"], "ok")
+                self.assertEqual(res["marker"], f"bitcoin:?sp-profile-hash={h1}")
+                self.assertEqual(auth.secondary_db[("ark.satspath.com", owner)], f"bitcoin:?sp-profile-hash={h1}")
+
+    def test_unified_compat_creation_rotation_disable_and_conflict(self):
+        auth = FakeAuthority({}, split_hosts=("satspath.com", "daemon.satspath.com"))
+        uri_a = f"bitcoin:{BTC_A}?lno=lno1{'a' * 100}&ark={ARK_A}"
+        uri_b = f"bitcoin:{BTC_B}?lno=lno1{'a' * 100}&ark={ARK_B}"
+        std_zone = "user._bitcoin-payment.daemon.satspath.com"
+        owner = "bolt.user._bitcoin-payment.daemon"
+        with patch("authority.dns.query.tcp", side_effect=lambda update, *a, **kw: auth.apply_update(update)):
+            # Preflight compat allows empty standard name, but writing before standard is rejected
+            self.assertEqual(auth.publish(dict(
+                name="bolt", host="daemon.satspath.com", rail="ark", address=ARK_A,
+                checkOnly=True, mustExist=False, previous=None, split=True, compat=True,
+            ))["status"], "ok")
+            self.assertEqual(auth.publish(dict(
+                name="bolt", host="daemon.satspath.com", rail="ark", address=ARK_A,
+                checkOnly=False, mustExist=False, previous=None, split=True, compat=True,
+            ))["status"], "conflict")
+            auth.primary_db[(std_zone, "bolt")] = auth.secondary_db[(std_zone, "bolt")] = f"bitcoin:{BTC_A}"
+            self.assertEqual(auth.publish(dict(
+                name="bolt", host="daemon.satspath.com", rail="ark", address=ARK_A,
+                checkOnly=True, mustExist=False, previous=None, split=True, compat=True,
+            ))["status"], "conflict")
+            del auth.primary_db[(std_zone, "bolt")]
+            del auth.secondary_db[(std_zone, "bolt")]
+
+            # Write standard unified first, confirm retry/recovery preflight passes, then write compat copy
+            self.assertEqual(auth.publish(dict(
+                name="bolt", host="daemon.satspath.com", rail="ark", address=ARK_A,
+                checkOnly=False, mustExist=False, previous=None, unified=uri_a,
+            ))["status"], "ok")
+            self.assertEqual(auth.publish(dict(
+                name="bolt", host="daemon.satspath.com", rail="ark", address=ARK_A,
+                checkOnly=True, mustExist=False, previous=None, split=True, compat=True,
+            ))["status"], "ok")
+            res = auth.publish(dict(
+                name="bolt", host="daemon.satspath.com", rail="ark", address=ARK_A,
+                checkOnly=False, mustExist=False, previous=None, split=True, compat=True,
+            ))
+            self.assertEqual(res["status"], "ok")
+            self.assertEqual(res["fqdn"], "bolt.user._bitcoin-payment.daemon.ark.satspath.com")
+            self.assertTrue(res["standardChecked"])
+            self.assertEqual(auth.secondary_db[("ark.satspath.com", owner)], f"bitcoin:?ark={ARK_A}")
+
+            # Rotation updates standard then compat; compat rejects profileHash and mismatched standard
+            self.assertEqual(auth.publish(dict(
+                name="bolt", host="daemon.satspath.com", rail="ark", address=ARK_B,
+                checkOnly=False, mustExist=True, previous=ARK_A, unified=uri_b, previousUnified=uri_a,
+            ))["status"], "ok")
+            self.assertEqual(auth.publish(dict(
+                name="bolt", host="daemon.satspath.com", rail="ark", address=ARK_B,
+                checkOnly=False, mustExist=True, previous=ARK_A, split=True, compat=True,
+            ))["status"], "ok")
+            self.assertEqual(auth.publish(dict(
+                name="bolt", host="daemon.satspath.com", rail="ark", address=ARK_B,
+                checkOnly=True, mustExist=True, previous=ARK_B, enabled=False, previousEnabled=True,
+                profileHash="4" * 64, split=True, compat=True,
+            ))["status"], "conflict")
+
+            # Disable standard then compat
+            self.assertEqual(auth.publish(dict(
+                name="bolt", host="daemon.satspath.com", rail="ark", address=ARK_B,
+                checkOnly=False, mustExist=True, previous=ARK_B, enabled=False, previousEnabled=True,
+                previousUnified=uri_b,
+            ))["status"], "ok")
+            self.assertEqual(auth.publish(dict(
+                name="bolt", host="daemon.satspath.com", rail="ark", address=ARK_B,
+                checkOnly=False, mustExist=True, previous=ARK_B, enabled=False, previousEnabled=True,
+                split=True, compat=True,
+            ))["status"], "ok")
+            self.assertEqual(auth.secondary_db[("ark.satspath.com", owner)], disabled_marker("ark", ARK_B))
+
+            # Foreign standard record blocks compat update
+            auth.primary_db[(std_zone, "bolt")] = auth.secondary_db[(std_zone, "bolt")] = f"bitcoin:{BTC_A}"
+            self.assertEqual(auth.publish(dict(
+                name="bolt", host="daemon.satspath.com", rail="ark", address=ARK_B,
+                checkOnly=True, mustExist=True, previous=ARK_B, enabled=False, previousEnabled=False,
+                split=True, compat=True,
+            ))["status"], "conflict")
+
+    def test_nsec_closest_encloser_helpers(self):
+        origin = dns.name.from_text("ark.satspath.test.")
+        alice_root = dns.name.from_text("alice.user._bitcoin-payment.ark.satspath.test.")
+        bob_daemon = dns.name.from_text("bob.user._bitcoin-payment.daemon.ark.satspath.test.")
+        alice_daemon = dns.name.from_text("alice.user._bitcoin-payment.daemon.ark.satspath.test.")
+        # Empty zone wrap-around
+        self.assertTrue(nsec_covers(origin, origin, origin, alice_daemon))
+        # Sibling gap covers target and closest-encloser wildcard
+        self.assertTrue(nsec_covers(alice_root, bob_daemon, origin, alice_daemon))
+        ce = closest_encloser(alice_daemon, origin, alice_root, bob_daemon)
+        self.assertEqual(ce, dns.name.from_text("user._bitcoin-payment.daemon.ark.satspath.test."))
+        self.assertTrue(nsec_covers(alice_root, bob_daemon, origin, dns.name.from_text("*", ce)))
+        # ENT detection: next name is a subdomain of daemon.ark.satspath.test.
+        ent = dns.name.from_text("daemon.ark.satspath.test.")
+        self.assertTrue(bob_daemon.is_subdomain(ent))
+        # Live wildcard at closest encloser is not covered
+        self.assertFalse(nsec_covers(alice_root, dns.name.from_text("*", ce), origin, dns.name.from_text("*", ce)))
 
 
 if __name__ == "__main__":

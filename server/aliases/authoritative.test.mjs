@@ -5,10 +5,26 @@ import {
   hostedProfileHash,
   isHostedLightningEligible,
   publishHosted,
+  railFqdn,
   useAuthority,
 } from './authoritative.mjs'
 import { isBlinkAddress } from './blink.mjs'
 import { replaceDns } from './replace.mjs'
+
+test('railFqdn consolidates both domains under ark.satspath.com', () => {
+  assert.equal(railFqdn('alice', 'satspath.com', false, false), 'alice.user._bitcoin-payment.satspath.com')
+  assert.equal(railFqdn('alice', 'satspath.com', true, false), 'alice.user._bitcoin-payment.btc.satspath.com')
+  assert.equal(railFqdn('alice', 'satspath.com', false, true), 'alice.user._bitcoin-payment.ark.satspath.com')
+  assert.equal(railFqdn('alice', 'daemon.satspath.com', false, false), 'alice.user._bitcoin-payment.daemon.satspath.com')
+  assert.equal(
+    railFqdn('alice', 'daemon.satspath.com', true, false),
+    'alice.user._bitcoin-payment.btc.daemon.satspath.com',
+  )
+  assert.equal(
+    railFqdn('alice', 'daemon.satspath.com', false, true),
+    'alice.user._bitcoin-payment.daemon.ark.satspath.com',
+  )
+})
 
 test('a misconfigured private publisher cannot fall back to public DNS', async () => {
   assert.equal(useAuthority({}), false)
@@ -91,6 +107,9 @@ test('publishHosted validates profileHash payload and enforces symmetric marker 
     ['signet-onchain', host, address, false, false, true, address, false, true, h1, null],
     [name, host, address, false, false, true, address, false, true, 'A'.repeat(64), null],
     [name, host, address, false, false, true, address, true, false, null, 'bad'],
+    // compat rejects profileHash and non-split targets
+    [name, host, address, false, false, true, address, false, true, h1, null, true, undefined, undefined, true],
+    [name, host, address, false, false, true, address, true, true, null, null, false, undefined, undefined, true],
   ]
   for (const args of invalidCalls) {
     await assert.rejects(publishHosted(spyEnv, ...args), /conflict/)
@@ -101,6 +120,33 @@ test('publishHosted validates profileHash payload and enforces symmetric marker 
   const receipt = await publishHosted(spyEnv, name, host, address, false, false, true, address, false, false, h1, h2)
   assert.deepEqual(receipt, { name: fqdn, created: false, exists: true })
   assert.equal(called, 1)
+
+  // Split (non-compat) profile commitment is allowed on consolidated ark.satspath.com
+  const splitFqdn = railFqdn(name, 'daemon.satspath.com', false, true)
+  const splitEnv = {
+    DNS_AUTHORITY: {
+      publish: async (r) => {
+        assert.equal(r.split, true)
+        assert.equal(r.compat, undefined)
+        assert.equal(r.profileHash, h1)
+        return {
+          status: 'ok',
+          exists: true,
+          standardChecked: true,
+          fqdn: splitFqdn,
+          address,
+          enabled: false,
+          marker: commit1,
+        }
+      },
+    },
+  }
+  assert.deepEqual(
+    await publishHosted(
+      splitEnv, name, 'daemon.satspath.com', address, false, false, true, address, false, true, h1, null, true,
+    ),
+    { name: splitFqdn, created: false, exists: true },
+  )
 
   // Rejects mismatched or unexpected receipts
   for (const bad of [
@@ -197,27 +243,91 @@ test('hosted Lightning eligibility permits native and canonical @blink.sv only',
   }
 })
 
-test('private rotation and withdrawal bind the entire previous unified URI', async () => {
+test('private rotation and withdrawal bind the entire previous unified URI and transition ark. copy', async () => {
   const old = {
-    name: 'test', domain: 'satspath.com', unifiedDns: true, lnurl: 'fixture',
-    bolt12: 'lno1example', arkAddress: 'ark1' + 'a'.repeat(110), onchainAddress: 'bc1p' + 'c'.repeat(58),
+    name: 'test',
+    domain: 'satspath.com',
+    unifiedDns: true,
+    lnurl: 'fixture',
+    bolt12: 'lno1example',
+    arkAddress: 'ark1' + 'a'.repeat(110),
+    onchainAddress: 'bc1p' + 'c'.repeat(58),
   }
   const previous = `bitcoin:${old.onchainAddress}?lno=${old.bolt12}&ark=${old.arkAddress}`
   for (const enabled of [true, false]) {
     const next = { ...old, arkAddress: 'ark1' + 'b'.repeat(110), rails: { ark: enabled, lightning: true, onchain: true } }
     const calls = []
-    const env = { DNS_PUBLISHER: 'authoritative', DNS_AUTHORITY: { async publish(r) {
-      calls.push(r)
-      const fqdn = 'test.user._bitcoin-payment.' + (r.rail === 'btc' ? 'btc.' : '') + old.domain
-      return { status: 'ok', exists: true, fqdn, address: r.address, unified: r.unified,
-        ...(r.enabled === false ? { enabled: false, marker: await disabledMarker(r.rail, r.address) } : {}) }
-    } } }
+    const env = {
+      DNS_PUBLISHER: 'authoritative',
+      DNS_AUTHORITY: {
+        async publish(r) {
+          calls.push(r)
+          const fqdn = railFqdn(r.name, r.host, r.rail === 'btc', r.split === true)
+          return {
+            status: 'ok',
+            exists: true,
+            fqdn,
+            address: r.address,
+            unified: r.unified,
+            ...(r.split ? { standardChecked: true } : {}),
+            ...(r.enabled === false ? { enabled: false, marker: await disabledMarker(r.rail, r.address) } : {}),
+          }
+        },
+      },
+    }
     await replaceDns(env, old, next, {})
-    assert.equal(calls.length, 4)
+    assert.equal(calls.length, 6)
+    const writes = calls.filter((r) => !r.checkOnly)
+    assert.equal(writes.length, 3)
+    const standardWriteIdx = writes.findIndex((r) => r.rail === 'ark' && !r.split)
+    const compatWriteIdx = writes.findIndex((r) => r.compat === true)
+    assert.ok(standardWriteIdx >= 0 && compatWriteIdx > standardWriteIdx)
     for (const r of calls) {
-      assert.equal(r.previousUnified, r.rail === 'ark' ? previous : undefined)
-      assert.equal(r.unified, r.rail === 'ark' && enabled ? previous.replace(old.arkAddress, next.arkAddress) : undefined)
+      const isStandard = r.rail === 'ark' && !r.split
+      assert.equal(r.previousUnified, isStandard ? previous : undefined)
+      assert.equal(r.unified, isStandard && enabled ? previous.replace(old.arkAddress, next.arkAddress) : undefined)
+      assert.equal(r.split, r.compat === true ? true : undefined)
     }
     await assert.rejects(replaceDns({}, old, next, {}), /unavailable/)
   }
+})
+
+test('splitDns rotations keep both records on consolidated ark.satspath.com and reject layout changes', async () => {
+  const old = {
+    name: 'alice',
+    domain: 'daemon.satspath.com',
+    splitDns: true,
+    arkAddress: 'ark1' + 'a'.repeat(110),
+    onchainAddress: 'bc1p' + 'c'.repeat(58),
+  }
+  const next = { ...old, arkAddress: 'ark1' + 'b'.repeat(110) }
+  const calls = []
+  const env = {
+    DNS_PUBLISHER: 'authoritative',
+    DNS_AUTHORITY: {
+      async publish(r) {
+        calls.push(r)
+        return {
+          status: 'ok',
+          exists: true,
+          fqdn: railFqdn(r.name, r.host, r.rail === 'btc', r.split === true),
+          address: r.address,
+          ...(r.split ? { standardChecked: true } : {}),
+        }
+      },
+    },
+  }
+  await replaceDns(env, old, next, {})
+  assert.equal(calls.length, 4)
+  assert.deepEqual(
+    calls.map((r) => [r.checkOnly, r.rail, Boolean(r.split), r.compat]),
+    [
+      [true, 'ark', true, undefined],
+      [true, 'btc', false, undefined],
+      [false, 'ark', true, undefined],
+      [false, 'btc', false, undefined],
+    ],
+  )
+  await assert.rejects(replaceDns(env, old, { ...next, splitDns: undefined }, {}), /conflict/)
+  await assert.rejects(replaceDns({}, old, next, {}), /unavailable/)
 })

@@ -43,6 +43,7 @@ import {
   type LocalPublicKeys,
 } from '../lib/aliasClaim'
 import { copyToClipboard } from '../lib/clipboard'
+import { btcRecordAlias } from '../lib/satspath'
 import { getDisplayAddresses } from '../lib/operator'
 import { readWalletFromStorage } from '../lib/storage'
 import { useTranslation } from '../providers/language'
@@ -158,7 +159,7 @@ export default function AliasPanel() {
   const [keysReadError, setKeysReadError] = useState(false)
   const [walletResetDetected, setWalletResetDetected] = useState(false)
   const [keysFeedback, setKeysFeedback] = useState('')
-  const [copiedField, setCopiedField] = useState<LocalPublicKeyField | null>(null)
+  const [copiedField, setCopiedField] = useState<LocalPublicKeyField | 'btcAlias' | null>(null)
 
   const canPersistKeys = hasScope && !keysReadError && !walletResetDetected
 
@@ -718,7 +719,7 @@ export default function AliasPanel() {
     setKeysFeedback(t('alias.keysClearedFeedback'))
   }
 
-  const handleCopySavedKey = async (field: LocalPublicKeyField, value: string) => {
+  const handleCopySavedKey = async (field: LocalPublicKeyField | 'btcAlias', value: string) => {
     const copied = await copyToClipboard(value)
     if (!copied) {
       toast(t('common.failedToCopy'))
@@ -1001,6 +1002,46 @@ export default function AliasPanel() {
                     <p className='text-xs leading-relaxed text-muted-foreground'>
                       {t(isTesterAuthHost ? 'alias.published' : 'alias.claimRegisteredNote')}
                     </p>
+                    {isTesterAuthHost && !reviewed?.bolt12
+                      ? (() => {
+                          const btcAlias = btcRecordAlias(registeredAlias)
+                          if (!btcAlias) return null
+                          return (
+                            <div
+                              data-testid='alias-claim-btc-alias'
+                              className='mt-1.5 flex flex-col gap-1 border-t border-border pt-2'
+                            >
+                              <div className='flex items-center justify-between gap-2'>
+                                <span className='text-[11px] font-semibold text-foreground'>
+                                  {t('alias.onchainBip353Label')}
+                                </span>
+                                <button
+                                  type='button'
+                                  data-testid='alias-claim-btc-copy'
+                                  onClick={() => void handleCopySavedKey('btcAlias', btcAlias)}
+                                  className='inline-flex min-h-9 shrink-0 items-center gap-1 rounded-[8px] border border-border bg-card px-2 font-mono text-[10px] text-foreground uppercase hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)]'
+                                >
+                                  {copiedField === 'btcAlias' ? (
+                                    <Check size={12} strokeWidth={1.75} aria-hidden />
+                                  ) : (
+                                    <Copy size={12} strokeWidth={1.75} aria-hidden />
+                                  )}
+                                  <span>{copiedField === 'btcAlias' ? t('common.copied') : t('common.copy')}</span>
+                                </button>
+                              </div>
+                              <code
+                                data-testid='alias-claim-btc-value'
+                                className='font-mono text-xs break-all text-foreground select-all'
+                              >
+                                {btcAlias}
+                              </code>
+                              <p className='text-[11px] leading-snug text-muted-foreground'>
+                                {t('alias.onchainBip353Hint')}
+                              </p>
+                            </div>
+                          )
+                        })()
+                      : null}
                   </div>
                   <Button
                     label={t('alias.claimAnotherAction')}

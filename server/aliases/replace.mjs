@@ -1,4 +1,11 @@
-import { useAuthority, replaceHosted, disabledMarker, hostedProfileHash, profileCommitment } from './authoritative.mjs'
+import {
+  useAuthority,
+  replaceHosted,
+  disabledMarker,
+  hostedProfileHash,
+  profileCommitment,
+  railFqdn,
+} from './authoritative.mjs'
 
 const railEnabled = (row, btc) => (row?.rails ? Boolean(row.rails[btc ? 'onchain' : 'ark']) : true)
 
@@ -29,13 +36,13 @@ export function splitArkDns(env, row) {
 // Cloudflare DNS batch commits every TXT edit together. Propagation may still lag.
 // Calling it with the same row as old and next only moves the Ark record to the configured layout.
 export async function replaceDns(env, old, next, { listRecords, request, isExact }, send = fetch) {
-  const split = splitArkDns(env, next)
+  const split = splitArkDns(env, next) || next.splitDns === true
   if (useAuthority(env)) {
     // Only explicitly inventoried names may already use a separate Ark zone.
     if (env.ARK_DNS_SPLIT === 'on') throw Error('unavailable')
     return replaceHosted(env, old, next, split)
   }
-  if (old.unifiedDns || next.unifiedDns) throw Error('unavailable')
+  if (old.unifiedDns || next.unifiedDns || old.splitDns || next.splitDns) throw Error('unavailable')
   if (old.name !== next.name || old.domain !== next.domain) throw Error('conflict')
   const url = 'https://api.cloudflare.com/client/v4/zones/' + env.DNS_ZONE_ID + '/dns_records'
   const deletes = []
@@ -43,13 +50,12 @@ export async function replaceDns(env, old, next, { listRecords, request, isExact
   const posts = []
   for (const btc of [false, true]) {
     const [oldValue, nextValue] = await Promise.all([railTxtValue(old, btc), railTxtValue(next, btc)])
-    const nameFor = (prefix) => old.name + '.user._bitcoin-payment.' + prefix + old.domain
     const list = (name) => listRecords(url, name, env.DNS_TOKEN, send)
-    const name = nameFor(btc ? 'btc.' : split ? 'ark.' : '')
+    const name = railFqdn(old.name, old.domain, btc, split)
     let rows = await list(name)
     let from = name
     if (!btc) {
-      const other = nameFor(split ? '' : 'ark.')
+      const other = railFqdn(old.name, old.domain, false, !split)
       // With the split layout the standard name may hold the owner's BIP-353 record. It is not Ark data.
       const others = (await list(other)).filter(
         (row) =>

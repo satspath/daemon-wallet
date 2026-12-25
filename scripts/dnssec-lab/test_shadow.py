@@ -50,7 +50,7 @@ class ShadowTest(unittest.TestCase):
         for value in (marker, marker + "x", marker.replace("ark", "btc"), marker[:-1] + "X", marker[:-1] + "0"):
             with patch.object(mirror, "lookup", side_effect=[None] * 4 + [[value.encode().hex()]] * 2):
                 if value == marker:
-                    self.assertEqual(len(mirror.inspect(("demo@satspath.com", digest))[1]), 1)
+                    self.assertEqual(len(mirror.inspect(("demo@satspath.com", digest))), 1)
                 else:
                     with self.assertRaises(ValueError):
                         mirror.inspect(("demo@satspath.com", digest))
@@ -76,20 +76,34 @@ class ShadowTest(unittest.TestCase):
     def test_rejects_zone_and_label_injection(self):
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "mirror.json"
-            zones = {zone: {"demo": ["00"]} for zone in mirror.ZONES}
+            zones = {
+                zone: (
+                    {
+                        "alice.user._bitcoin-payment": ["00"],
+                        "bob.user._bitcoin-payment.daemon": ["00"],
+                    }
+                    if zone == mirror.ARK_ZONE
+                    else {"demo": ["00"]}
+                )
+                for zone in mirror.ZONES
+            }
             with patch.object(shadow, "SOURCE", source):
                 source.write_text(json.dumps(zones))
                 self.assertEqual(shadow.snapshot(), zones)
-                for bad in (dict(zones, invalid={}), dict(zones, **{mirror.ZONES[0]: {"@": ["00"]}})):
+                for bad in (
+                    dict(zones, invalid={}),
+                    dict(zones, **{mirror.ZONES[0]: {"@": ["00"]}}),
+                    dict(zones, **{mirror.ARK_ZONE: {"demo": ["00"]}}),
+                    dict(zones, **{mirror.ARK_ZONE: {"alice.user._bitcoin-payment.other": ["00"]}}),
+                ):
                     source.write_text(json.dumps(bad))
                     with self.assertRaises(ValueError):
                         shadow.snapshot()
 
     def test_legacy_inventory_requires_two_matching_providers(self):
         with patch.object(mirror, "lookup", side_effect=[["01"], ["01"], None, None, None, None]):
-            name, records = mirror.inspect(("chello@satspath.com", None))
-            self.assertEqual(name, "chello")
-            self.assertEqual(records, {"user._bitcoin-payment.satspath.com": ["01"]})
+            records = mirror.inspect(("chello@satspath.com", None))
+            self.assertEqual(records, {("user._bitcoin-payment.satspath.com", "chello"): ["01"]})
         with patch.object(mirror, "lookup", return_value=None):
             with self.assertRaisesRegex(ValueError, "missing standard"):
                 mirror.inspect(("chello@satspath.com", None))
@@ -101,7 +115,7 @@ class ShadowTest(unittest.TestCase):
         def inspect(expected, answer=chunks):
             with patch.object(mirror, "lookup", side_effect=[None] * 4 + [answer] * 2):
                 return mirror.inspect((alias, digest), pins=expected)
-        self.assertEqual(inspect(pins)[1]["user._bitcoin-payment.ark.satspath.com"], chunks)
+        self.assertEqual(inspect(pins)[(mirror.ARK_ZONE, "demo.user._bitcoin-payment")], chunks)
         for wrong in ({}, {alias: {"arkDigest": digest, "hash": digest}},
                       {alias: {"arkDigest": profile, "hash": profile}}):
             with self.assertRaises(ValueError):
@@ -117,10 +131,42 @@ class ShadowTest(unittest.TestCase):
             answers = [None] * 4 + [[value.hex()]] * 2
             with patch.object(mirror, "lookup", side_effect=answers):
                 if value.endswith(b"destination"):
-                    self.assertEqual(len(mirror.inspect(entry)[1]), 1)
+                    self.assertEqual(len(mirror.inspect(entry)), 1)
                 else:
                     with self.assertRaises(ValueError):
                         mirror.inspect(entry)
+
+    def test_daemon_split_and_unified_digest_validation(self):
+        ark = "ark1" + "a" * 110
+        btc = "bc1p" + "c" * 58
+        digest = hashlib.sha256(ark.encode()).hexdigest()
+        unified = f"bitcoin:{btc}?lno=lno1testoffer&ark={ark}".encode()
+        seen = []
+
+        def fake_lookup(_, fqdn):
+            seen.append(fqdn)
+            if ".btc." in fqdn:
+                return [f"bitcoin:{btc}".encode().hex()]
+            if "daemon.ark.satspath.com" in fqdn:
+                return [f"bitcoin:?ark={ark}".encode().hex()]
+            return [unified.hex()]
+
+        with patch.object(mirror, "lookup", side_effect=fake_lookup):
+            records = mirror.inspect(("alice@daemon.satspath.com", digest))
+        self.assertIn("alice.user._bitcoin-payment.daemon.ark.satspath.com", seen)
+        self.assertEqual(
+            records[(mirror.ARK_ZONE, "alice.user._bitcoin-payment.daemon")],
+            [f"bitcoin:?ark={ark}".encode().hex()],
+        )
+        self.assertEqual(
+            records[("user._bitcoin-payment.daemon.satspath.com", "alice")],
+            [unified.hex()],
+        )
+
+        wrong_digest = "0" * 64
+        with patch.object(mirror, "lookup", side_effect=fake_lookup):
+            with self.assertRaisesRegex(ValueError, "directory mismatch"):
+                mirror.inspect(("alice@daemon.satspath.com", wrong_digest))
 
     def test_empty_zone_preserved_and_pins_never_reenroll(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -130,7 +176,7 @@ class ShadowTest(unittest.TestCase):
             (root / "initialized").write_text(hashlib.sha256(src.read_bytes()).hexdigest())
             with patch.object(shadow, "ROOT", root), patch.object(shadow, "SOURCE", src):
                 data = shadow.snapshot()
-                self.assertEqual(len(data), 6)
+                self.assertEqual(len(data), 5)
                 with self.assertRaisesRegex(RuntimeError, "missing DNSKEY"):
                     shadow.initialize(data)
                 pins = root / "pins.json"
@@ -155,6 +201,22 @@ class ShadowTest(unittest.TestCase):
         with patch.object(mirror, "lookup", lookup):
             with self.assertRaisesRegex(ValueError, "directory mismatch"):
                 mirror.inspect(entry)
+
+    def test_alerts_reference_monitor_metrics(self):
+        import monitor
+        alerts = Path(__file__).with_name("alerts.yml").read_text()
+        with patch.object(monitor, "signed", side_effect=RuntimeError("offline")):
+            emitted = list(monitor.collect({"ark.satspath.com": ["pin"]}, ("127.0.0.1", 53), ("127.0.0.2", 53)))
+        metric_names = {line.split("{")[0].split()[0] for line in emitted}
+        for name in (
+            "satspath_dns_probe_timestamp_seconds",
+            "satspath_dns_verified",
+            "satspath_dns_replicated",
+            "satspath_dns_signature_seconds",
+        ):
+            self.assertIn(name, alerts)
+            if name != "satspath_dns_signature_seconds":
+                self.assertIn(name, metric_names)
 
 
 if __name__ == "__main__":

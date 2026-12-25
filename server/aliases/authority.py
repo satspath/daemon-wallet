@@ -66,25 +66,87 @@ def profile_commitment(profile_hash):
     return PROFILE_PREFIX + profile_hash
 
 
+def nsec_covers(owner, nxt, origin, target):
+    if not owner.is_subdomain(origin) or not nxt.is_subdomain(origin):
+        raise Conflict()
+    if owner < nxt:
+        return owner < target < nxt
+    if nxt == origin:
+        return owner < target
+    return False
+
+
+def common_ancestor(a, b):
+    while not a.is_subdomain(b):
+        b = b.parent()
+    return b
+
+
+def closest_encloser(qname, origin, nsec_owner, nsec_next):
+    candidates = [common_ancestor(qname, nsec_owner)]
+    if nsec_next != origin:
+        candidates.append(common_ancestor(qname, nsec_next))
+    return max(candidates, key=lambda n: len(n.labels))
+
+
+def matches_ark_standard(value, ark):
+    if value == f"bitcoin:?ark={ark}" or value == disabled_marker("ark", ark):
+        return True
+    try:
+        unified_target(value, ark)
+        return True
+    except Conflict:
+        return False
+
+
 class Authority:
-    def __init__(self, primary, secondary, keyring, pins, hosts, split_aliases=()):
+    def __init__(self, primary, secondary, keyring, pins, hosts, split_aliases=(), split_hosts=()):
         self.split_aliases = frozenset(split_aliases)
+        self.split_hosts = frozenset(split_hosts)
         self.primary, self.secondary = primary, secondary
         self.keyring, self.pins, self.hosts = keyring, pins, hosts
 
-    def read(self, endpoint, zone, name):
+    def ark_root(self):
+        if "satspath.com" in self.hosts:
+            return self.hosts["satspath.com"]
+        daemon = self.hosts.get("daemon.satspath.com")
+        if daemon and daemon.startswith("daemon."):
+            return daemon[len("daemon."):]
+        raise Conflict()
+
+    def target_location(self, host, name, btc, split):
+        if btc:
+            return (
+                "user._bitcoin-payment.btc." + self.hosts[host],
+                name,
+                f"{name}.user._bitcoin-payment.btc.{host}",
+            )
+        if not split:
+            return (
+                "user._bitcoin-payment." + self.hosts[host],
+                name,
+                f"{name}.user._bitcoin-payment.{host}",
+            )
+        zone = "ark." + self.ark_root()
+        if host == "daemon.satspath.com":
+            return zone, f"{name}.user._bitcoin-payment.daemon", f"{name}.user._bitcoin-payment.daemon.ark.{host[len('daemon.'):]}"
+        return zone, f"{name}.user._bitcoin-payment", f"{name}.user._bitcoin-payment.ark.{host}"
+
+    def read(self, endpoint, zone, owner):
         host, port = endpoint
-        query = dns.message.make_query(f"{name}.{zone}.", "TXT", want_dnssec=True, flags=0)
+        query = dns.message.make_query(f"{owner}.{zone}.", "TXT", want_dnssec=True, flags=0)
         reply = dns.query.tcp(query, host, port=port, timeout=1)
         if not reply.flags & dns.flags.AA or reply.rcode() not in (0, 3):
             raise RuntimeError("authority unavailable")
         if not reply.answer:
             if reply.rcode() != dns.rcode.NXDOMAIN:
                 raise Conflict()  # Never claim a name with another record type.
-            # Direct children of a flat NSEC zone. Require denial for both the label
-            # and a wildcard. UPDATE also requires that the name is still absent.
+            # RFC 4035 closest-encloser NSEC denial works for both flat zones and consolidated ark.satspath.com.
             origin = dns.name.from_text(zone)
-            absent = {query.question[0].name, dns.name.from_text("*", origin)}
+            qname = query.question[0].name
+            if not qname.is_subdomain(origin) or qname == origin:
+                raise Conflict()
+            nsecs = []
             for rr in reply.authority:
                 if rr.rdtype != dns.rdatatype.NSEC or not rr.name.is_subdomain(origin):
                     continue
@@ -93,8 +155,21 @@ class Authority:
                 end = rr[0].next
                 if not end.is_subdomain(origin):
                     raise Conflict()
-                absent = {n for n in absent if not (rr.name < n and (n < end or end == origin))}
-            if absent:
+                nsecs.append((rr.name, end))
+            covering = [
+                (o, n) for o, n in nsecs
+                if nsec_covers(o, n, origin, qname) and not (n != origin and n.is_subdomain(qname))
+            ]
+            if not covering:
+                raise RuntimeError("missing signed denial")
+            proven = False
+            for o, n in covering:
+                ce = closest_encloser(qname, origin, o, n)
+                wildcard = dns.name.from_text("*", ce)
+                if any(nsec_covers(wo, wn, origin, wildcard) for wo, wn in nsecs):
+                    proven = True
+                    break
+            if not proven:
                 raise RuntimeError("missing signed denial")
             return None
         if reply.rcode() or len(reply.answer) != 2:
@@ -105,14 +180,25 @@ class Authority:
         dns.dnssec.validate(txt, sig, {dns.name.from_text(zone): self.pins[zone]})
         return b"".join(txt[0].strings).decode("ascii")
 
-    def check_standard(self, host, name):
+    def check_standard(self, host, name, *, check_only, must_exist, compat, address, previous):
         zone = "user._bitcoin-payment." + self.hosts[host]
         standard = self.read(self.primary, zone, name)
         if standard != self.read(self.secondary, zone, name):
             raise Conflict()
+        if compat:
+            if standard is None:
+                if must_exist or not check_only:
+                    raise Conflict()
+                return
+            allowed_arks = (address,) if previous is None else (address, previous)
+            if not any(matches_ark_standard(standard, ark) for ark in allowed_arks):
+                raise Conflict()
+            return
         # Only an absent name or unambiguous owner instructions trigger wallet fallback.
         if standard is None:
             return
+        if not must_exist:
+            raise Conflict()
         match = re.fullmatch(r"bitcoin:([A-Za-z0-9]*)(?:[?]lno=(lno1[a-z0-9]+))?", standard)
         if not match or not (owner_address(match[1]) if match[1] else match[2]):
             raise Conflict()
@@ -139,15 +225,22 @@ class Authority:
         split=False,
         unified=None,
         previousUnified=None,
+        compat=False,
     ):
         if (not isinstance(checkOnly, bool) or not isinstance(mustExist, bool)
-                or not isinstance(split, bool) or name in LEGACY_SPECIAL_NAMES
+                or not isinstance(split, bool) or not isinstance(compat, bool)
+                or name in LEGACY_SPECIAL_NAMES
                 or host not in self.hosts or rail not in ("ark", "btc")):
             raise Conflict()
-        # Only inventoried aliases may already use a separate Ark zone.
-        if split != (rail == "ark" and f"{name}@{host}" in self.split_aliases):
+        known_split = rail == "ark" and f"{name}@{host}" in self.split_aliases
+        if known_split and not split:
             raise Conflict()
-        if split and (profileHash is not None or previousProfileHash is not None):
+        if split and (rail != "ark" or (not known_split and host not in self.split_hosts)):
+            raise Conflict()
+        if split and not known_split and host not in MANAGED_HOSTS:
+            raise Conflict()
+        if compat and (not split or rail != "ark" or host not in self.split_hosts
+                       or profileHash is not None or previousProfileHash is not None):
             raise Conflict()
         if not isinstance(enabled, bool) or not isinstance(previousEnabled, bool):
             raise Conflict()
@@ -182,9 +275,9 @@ class Authority:
         else:
             previous_profile = None
         prefix = "bitcoin:" if btc else "bitcoin:?ark="
-        branch = "btc." if btc else ("ark." if split else "")
-        zone = "user._bitcoin-payment." + branch + self.hosts[host]
-        fqdn = f"{name}.user._bitcoin-payment." + branch + host
+        zone, owner, fqdn = self.target_location(host, name, btc, split)
+        if zone not in self.pins:
+            raise Conflict()
         target = prefix + address if enabled else (
             target_profile if target_profile is not None else disabled_marker(rail, address)
         )
@@ -205,25 +298,28 @@ class Authority:
                     raise Conflict()
                 expected_previous = unified_target(previousUnified, previous)
         if split:
-            self.check_standard(host, name)
-        current = self.read(self.primary, zone, name)
-        if current is None and (mustExist or split):
+            self.check_standard(
+                host, name, check_only=checkOnly, must_exist=mustExist,
+                compat=compat, address=address, previous=previous,
+            )
+        current = self.read(self.primary, zone, owner)
+        if current is None and (mustExist or (split and (known_split or host not in self.split_hosts))):
             raise Conflict()
         if current is not None and current != target and (expected_previous is None or current != expected_previous):
             raise Conflict()
         if not checkOnly and current != target:
             update = dns.update.Update(zone, keyring=self.keyring)
             if current is None:
-                update.absent(name)
+                update.absent(owner)
             else:
-                update.present(name, "TXT", txt_rdata(current))
-            update.replace(name, 300, "TXT", txt_rdata(target))
+                update.present(owner, "TXT", txt_rdata(current))
+            update.replace(owner, 300, "TXT", txt_rdata(target))
             result = dns.query.tcp(update, self.primary[0], port=self.primary[1], timeout=2)
             if result.rcode() != dns.rcode.NOERROR:
                 raise Conflict()
         if not checkOnly:
             deadline = time.monotonic() + 12
-            while any(self.read(endpoint, zone, name) != target for endpoint in (self.primary, self.secondary)):
+            while any(self.read(endpoint, zone, owner) != target for endpoint in (self.primary, self.secondary)):
                 if time.monotonic() >= deadline:
                     raise RuntimeError("replication pending")
                 time.sleep(.15)
@@ -238,7 +334,10 @@ class Authority:
             receipt["unified"] = unified
         if split:
             if not checkOnly:
-                self.check_standard(host, name)
+                self.check_standard(
+                    host, name, check_only=False, must_exist=mustExist,
+                    compat=compat, address=address, previous=previous,
+                )
             receipt["standardChecked"] = True
         if not enabled:
             receipt["enabled"] = False

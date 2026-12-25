@@ -15,8 +15,9 @@ from authority import Authority
 
 os.umask(0o077)
 hosts = {"satspath.com": "satspath.test", "daemon.satspath.com": "daemon.satspath.test"}
+ark_zone = "ark.satspath.test"
 zones = ["user._bitcoin-payment." + rail + host for host in hosts.values() for rail in ("", "btc.")]
-zones.append("user._bitcoin-payment.ark.satspath.test")
+zones.append(ark_zone)
 primary = ("127.0.0.1", 1053)
 secondary = ("127.0.0.1", 2053)
 keys = {name: base64.b64encode(secrets.token_bytes(32)).decode() for name in ("publish", "replicate")}
@@ -25,6 +26,10 @@ keys = {name: base64.b64encode(secrets.token_bytes(32)).decode() for name in ("p
 def payload(zone, i):
     return ("bitcoin:bc1p" + f"{i:058d}" if ".btc." in zone
             else "bitcoin:?ark=ark1" + f"{i:0110d}")
+
+
+def demo_owner(zone):
+    return "demo.user._bitcoin-payment." if zone == ark_zone else "demo."
 
 
 def configure(role, endpoint, count=0):
@@ -47,10 +52,14 @@ $TTL 300
 @ IN SOA ns.lab.test. hostmaster.lab.test. ( 1 60 30 86400 300 )
 @ IN NS ns.lab.test.
 """)
-            if ".ark." in zone:
+            if zone == ark_zone:
                 with (root / zone).open("a") as seed:
-                    seed.write('demo IN TXT "bitcoin:?ark=ark1' + "1" * 110 + '"\n')
-            elif count:
+                    seed.write('demo.user._bitcoin-payment IN TXT "bitcoin:?ark=ark1' + "1" * 110 + '"\n')
+                    seed.write('demo.user._bitcoin-payment.daemon IN TXT "bitcoin:?ark=ark1' + "1" * 110 + '"\n')
+                    for suffix in ("", ".daemon"):
+                        for i in range(count):
+                            seed.write(f'forum{i}.user._bitcoin-payment{suffix} IN TXT "{payload(zone, i)}"\n')
+            elif ".btc." in zone and count:
                 with (root / zone).open("a") as seed:
                     for i in range(count):
                         seed.write(f'forum{i} IN TXT "{payload(zone, i)}"\n')
@@ -106,7 +115,7 @@ def keyset():
 
 
 def answer(endpoint, zone, kind, tcp=True):
-    records, sig = ask(endpoint, ("demo." if kind == "TXT" else "") + zone, kind, tcp)
+    records, sig = ask(endpoint, (demo_owner(zone) if kind == "TXT" else "") + zone, kind, tcp)
     dns.dnssec.validate(records, sig, {dns.name.from_text(zone): pins[zone]})
     return records[0]
 
@@ -138,7 +147,10 @@ def check_monitor(online):
 
 
 def exercise():
-    service = Authority(primary, secondary, dns.tsigkeyring.from_text({"publish":keys["publish"]}),pins,hosts)
+    service = Authority(
+        primary, secondary, dns.tsigkeyring.from_text({"publish": keys["publish"]}),
+        pins, hosts, split_hosts=("satspath.com", "daemon.satspath.com"),
+    )
     with subprocess.Popen(["/node", "/tmp/publish.mjs"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           text=True) as client:
         try:
@@ -183,11 +195,16 @@ if __name__ == "__main__":
         print("primary stopped, ten signed reads passed over UDP/TCP",flush=True)
         checked = 0
         for zone in zones:
-            if ".ark." in zone:
+            if zone == ark_zone:
+                owners = [f"forum{i}.user._bitcoin-payment{suffix}" for suffix in ("", ".daemon") for i in range(count)]
+            elif ".btc." in zone:
+                owners = [f"forum{i}" for i in range(count)]
+            else:
                 continue
-            for i in range(count):
-                rr, sig = ask(secondary, f"forum{i}.{zone}", "TXT", tcp=False)
-                if (rr.name != dns.name.from_text(f"forum{i}.{zone}") or len(rr) != 1
+            for owner in owners:
+                i = int(owner.split(".")[0][len("forum"):])
+                rr, sig = ask(secondary, f"{owner}.{zone}", "TXT", tcp=False)
+                if (rr.name != dns.name.from_text(f"{owner}.{zone}") or len(rr) != 1
                         or rr[0].strings != (payload(zone, i).encode(),)):
                     raise RuntimeError("incorrect secondary record")
                 dns.dnssec.validate(rr, sig, {dns.name.from_text(zone): pins[zone]})

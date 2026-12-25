@@ -137,17 +137,42 @@ satspath-dns-collector. Preserve the volume for key recovery.
 
 ## Five-zone rehearsal and rollback
 
-An alias normally consumes two application TXT records. The branches are siblings,
-so delegating the standard branch does not move BTC or split Ark. A split Ark
-alias can have an additional owner-managed TXT at the standard name. Count
-DNSSEC metadata separately when checking limits with a provider.
+To fit a five-zone secondary slot budget without leaving `ark.daemon` on
+Cloudflare Free, both hosted domains share five signed child zones:
 
-The five-zone lab assumes the Daemon split Ark branch stays empty and remains
-with its parent. Keep all six keys in the snapshot, including empty dictionaries.
-Confirm by a fresh full parent export and the writer configuration. Block a
-sixth branch until independently replicated. A five-slot account needs its
-disposable test slot released after the test delegation and all cached data
-expire, before enrolling the fifth live zone. Never publish lab DS records.
+1. `user._bitcoin-payment.satspath.com`
+2. `user._bitcoin-payment.btc.satspath.com`
+3. `user._bitcoin-payment.daemon.satspath.com`
+4. `user._bitcoin-payment.btc.daemon.satspath.com`
+5. `ark.satspath.com` (consolidates `<name>.user._bitcoin-payment.ark.satspath.com`
+   for Founders and `<name>.user._bitcoin-payment.daemon.ark.satspath.com` for Daemon)
+
+The branches are siblings (except inside `ark.satspath.com`, where RFC 4035
+closest-encloser NSEC proofs cover both owners and wildcards). Count DNSSEC
+metadata separately when checking limits with a provider. A five-slot account
+needs its disposable test slot released after the test delegation and all
+cached data expire, before enrolling the fifth live zone. Never publish lab DS
+records.
+
+### Automatic selection between split and unified TXT
+
+Under `DNS_PUBLISHER=authoritative` with `DNS_UNIFIED=staging`:
+
+- **Default user (no BOLT 12 offer, including Arkade Money LNURL or external
+  Lightning addresses such as Blink):** pins `splitDns: true`, leaves the
+  standard name empty (NXDOMAIN so Phoenix falls back to LNURL), and writes
+  2 TXT records (`ark.satspath.com` and `btc.<domain>`). Configuring an
+  external Lightning address does not enable BOLT 12.
+- **BOLT 12 user (validated reusable mainnet `lno1` offer):** pins
+  `unifiedDns: true` and writes 3 TXT records during transition: standard
+  unified (`bitcoin:<btc>?lno=<bolt12>&ark=<ark>`), `btc.<domain>`, and a
+  transition `ark.` copy inside `ark.satspath.com` so existing wallets can
+  resolve Ark without modifying `@satspath/wasm` verification policy.
+- **Sparrow without BOLT 12:** because Phoenix rejects any standard `bitcoin:`
+  TXT without an `lno=` offer, Bitcoin-only BIP-353 wallets like Sparrow must
+  use the explicit `<name>@btc.<domain>` alias when no BOLT 12 offer is set.
+  Daemon Wallet displays and copies that `@btc.` alias after claim and in the
+  alias rails view whenever on-chain is enabled without BOLT 12.
 
 1. Rehearse with a separate disposable zone and keys after explicit approval.
    Verify TSIG-only transfers, denied unauthorized AXFR, unsigned and altered
@@ -182,13 +207,15 @@ independent secondary with the reviewed pin format from shadow.py. Write stdout
 to a temporary file and rename into the Prometheus node exporter textfile
 directory on success. Run every minute. Alert on missing or stale probe timestamp
 (over 180 seconds), any `satspath_dns_verified == 0`, `satspath_dns_replicated == 0`
-for five minutes, or `satspath_dns_signature_seconds < 259200`. The expiry
+for five minutes, or `satspath_dns_signature_seconds < 259200` (warning) /
+`< 86400` (critical). Declarative Prometheus alert rules matching these exact
+metric names and thresholds are provided in `alerts.yml`. The expiry
 measurement samples DNSKEY and SOA only. Continue full inventory comparison and
 independent TXT and negative probes. These scripts do not install any jobs.
 
 ### Undelegated le_dns rehearsal
 
-Keep the temporary zone outside all six existing alias trees. Publish only the
+Keep the temporary zone outside all five live alias zones. Publish only the
 provider's ownership TXT on the parent. No parent NS or DS is needed for direct
 authoritative queries. The provider accepts a zone with an intermediate
 `_bitcoin-payment` label. Its published NS/NOTIFY destinations differed from
@@ -279,10 +306,13 @@ and allow the 300-second TTL to expire. Preserve lab27, NS, DS and real aliases.
 ### Private unified writer
 
 The private authority accepts an optional unified value for the standard Ark
-branch only. The trusted Worker must validate ownership, addresses, rails and
-the reusable mainnet offer before sending it. The authority checks the wire
-shape and exact Ark address, rejects split aliases and uses the complete prior
-URI as an update prerequisite. The 1,400-byte cap leaves room for both versions
-in a 4 KiB authenticated request. Long values are one RR split into 255-byte
-strings. Older clients still use the separate BTC branch. This does not enable
-updates to the frozen OVH snapshot. See the Worker rehearsal for recovery.
+branch only, and a transition `compat: true` Ark record inside `ark.satspath.com`.
+The trusted Worker must validate ownership, addresses, rails and the reusable
+mainnet offer before sending it. The authority checks the wire shape and exact
+Ark address, rejects non-compat split overrides and uses the complete prior URI
+as an update prerequisite. On rotation, the standard record is always updated
+before its transition `ark.` copy. The 1,400-byte cap leaves room for both
+versions in a 4 KiB authenticated request. Long values are one RR split into
+255-byte strings. Older clients still use the separate BTC and Ark branches.
+This does not enable updates to the frozen OVH snapshot. See the Worker
+rehearsal for recovery.

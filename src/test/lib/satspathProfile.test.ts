@@ -302,9 +302,9 @@ describe('discoverSatspathProfile', () => {
     expect(bip353ResolveMock.mock.calls).toEqual([[alias]])
 
     bip353ResolveMock.mockRejectedValueOnce(new Error('missing'))
-    bip353ResolveMock.mockResolvedValueOnce(record('ark.daemon.satspath.com'))
+    bip353ResolveMock.mockResolvedValueOnce(record('daemon.ark.satspath.com'))
     expect(await resolveDisplayAlias(alias, () => true)).toEqual(found)
-    expect(bip353ResolveMock).toHaveBeenLastCalledWith('alice@ark.daemon.satspath.com')
+    expect(bip353ResolveMock).toHaveBeenLastCalledWith('alice@daemon.ark.satspath.com')
 
     // The standard name can hold the owner's own payment instructions (BIP-353) instead.
     for (const bitcoin_uri of [
@@ -313,11 +313,11 @@ describe('discoverSatspathProfile', () => {
       'bitcoin:bc1qexample?lno=lno1example',
     ]) {
       const owned = JSON.stringify({ ...JSON.parse(record('daemon.satspath.com')), bitcoin_uri })
-      bip353ResolveMock.mockResolvedValueOnce(owned).mockResolvedValueOnce(record('ark.daemon.satspath.com'))
+      bip353ResolveMock.mockResolvedValueOnce(owned).mockResolvedValueOnce(record('daemon.ark.satspath.com'))
       expect(await resolveDisplayAlias(alias, () => true)).toEqual(found)
     }
 
-    for (const wrong of [record('daemon.satspath.com'), record('ark.daemon.satspath.com', 'bob')]) {
+    for (const wrong of [record('daemon.satspath.com'), record('daemon.ark.satspath.com', 'bob')]) {
       bip353ResolveMock.mockRejectedValueOnce(new Error('missing')).mockResolvedValueOnce(wrong)
       expect(await resolveDisplayAlias(alias, () => true)).toBeNull()
     }
@@ -1093,7 +1093,7 @@ describe('discoverSatspathProfile', () => {
       const profile = makeHostedProfile(alias)
       bip353ResolveMock.mockRejectedValueOnce(new Error('missing'))
       bip353ResolveMock.mockResolvedValueOnce(
-        makeHostedDns('alice@ark.daemon.satspath.com', sha256Hex(canonicalJson(profile))),
+        makeHostedDns('alice@daemon.ark.satspath.com', sha256Hex(canonicalJson(profile))),
       )
       chainResolveMock.mockResolvedValueOnce(JSON.stringify({ profile, signature: lowerSig }))
       const discovered = await discoverSatspathProfile(alias, AMOUNT_SATS)

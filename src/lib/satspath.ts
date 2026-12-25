@@ -196,11 +196,22 @@ const isManagedHostedAlias = (canonicalAlias: string): boolean =>
   HOSTED_ALIAS_RE.test(canonicalAlias) && !LEGACY_HOSTED_ALIASES.has(canonicalAlias)
 
 /**
- * DNS name of the Ark record when it is published apart from the BIP-353 name, which
- * Phoenix rejects unless it carries a BOLT12 offer. Hosted aliases only.
+ * DNS name of the on-chain BIP-353 record when published apart from the primary alias
+ * (used by Bitcoin-only wallets such as Sparrow when no BOLT 12 offer is configured).
  */
-export const arkRecordAlias = (canonicalAlias: string): string | undefined =>
-  isManagedHostedAlias(canonicalAlias) ? canonicalAlias.replace('@', '@ark.') : undefined
+export const btcRecordAlias = (canonicalAlias: string): string | undefined =>
+  isManagedHostedAlias(canonicalAlias) ? canonicalAlias.replace('@', '@btc.') : undefined
+
+/**
+ * DNS name of the Ark record when it is published apart from the BIP-353 name, which
+ * Phoenix rejects unless it carries a BOLT12 offer. Both hosted domains share the single
+ * consolidated `ark.satspath.com` zone (`@ark.satspath.com` and `@daemon.ark.satspath.com`).
+ */
+export const arkRecordAlias = (canonicalAlias: string): string | undefined => {
+  if (!isManagedHostedAlias(canonicalAlias)) return undefined
+  const [user, domain] = canonicalAlias.split('@')
+  return domain === 'daemon.satspath.com' ? `${user}@daemon.ark.satspath.com` : `${user}@ark.${domain}`
+}
 
 /** Parses a strictly positive whole-satoshi integer string without floating-point rounding. */
 export const parseWholeSats = (raw: string): number | null => {
@@ -722,7 +733,7 @@ export const loadSatspathAdapter = async (): Promise<SatspathAdapterLike> => {
           prepare: async (request: PrepareRequest) => {
             if (
               request.network !== 'mainnet' ||
-              !/^[a-z0-9-]{1,63}@((ark|btc)\.)?(daemon\.)?satspath\.com$/.test(request.alias) ||
+              !/^[a-z0-9-]{1,63}@(?:(?:(?:ark|btc)\.)?(?:daemon\.)?|daemon\.ark\.)satspath\.com$/.test(request.alias) ||
               !(
                 (request.rail === 'ark' &&
                   request.aspOrigin === 'https://arkade.computer' &&
@@ -766,8 +777,10 @@ export const resolveSatspath = async (
   // The pilot keeps each DNSSEC payment record single-purpose. Ask for the
   // Bitcoin record by its exact name and validate that name before showing the logical alias.
   // Preserve pre-existing names managed outside the two hosted directories.
-  const pilotBitcoin = rail === 'onchain' && !pin.value && network === 'mainnet' && isManagedHostedAlias(canonicalAlias)
-  const recordAlias = pilotBitcoin ? canonicalAlias.replace('@', '@btc.') : canonicalAlias
+  const pilotBtcAlias =
+    rail === 'onchain' && !pin.value && network === 'mainnet' ? btcRecordAlias(canonicalAlias) : undefined
+  const pilotBitcoin = pilotBtcAlias !== undefined
+  const recordAlias = pilotBtcAlias ?? canonicalAlias
   let request: PrepareRequest
   if (rail === 'ark') {
     const aspOrigin = satspathOperatorOrigin(input.operatorUrl)

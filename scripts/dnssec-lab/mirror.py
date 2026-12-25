@@ -15,8 +15,17 @@ import dns.rdatatype
 
 from snapshot import directory, HOSTS
 
-ZONES = tuple(f"user._bitcoin-payment.{rail}{host}"
-              for host in HOSTS for rail in ("", "btc.", "ark."))
+ARK_ZONE = "ark.satspath.com"
+ZONES = (
+    *(f"user._bitcoin-payment.{rail}{host}" for host in HOSTS for rail in ("", "btc.")),
+    ARK_ZONE,
+)
+
+
+def split_target(host, label):
+    if host == "daemon.satspath.com":
+        return f"{label}.user._bitcoin-payment.daemon.ark.satspath.com", f"{label}.user._bitcoin-payment.daemon"
+    return f"{label}.user._bitcoin-payment.ark.{host}", f"{label}.user._bitcoin-payment"
 
 
 def lookup(provider, fqdn):
@@ -62,8 +71,14 @@ def inspect(item, pins=None):
     rows = {}
     expected = (pins or {}).get(alias)
     for rail in ("", "btc.", "ark."):
-        zone = f"user._bitcoin-payment.{rail}{host}"
-        first, second = [lookup(provider, f"{label}.{zone}")
+        if rail == "ark.":
+            fqdn, owner = split_target(host, label)
+            zone = ARK_ZONE
+        else:
+            zone = f"user._bitcoin-payment.{rail}{host}"
+            owner = label
+            fqdn = f"{label}.{zone}"
+        first, second = [lookup(provider, fqdn)
                          for provider in ("dns.google", "cloudflare-dns.com")]
         if first != second:
             raise ValueError("resolvers disagree")
@@ -71,15 +86,18 @@ def inspect(item, pins=None):
             if (not first or digest is None or expected["arkDigest"] != digest
                     or bytes.fromhex("".join(first)) != b"bitcoin:?sp-profile-hash=" + expected["hash"].encode("ascii")):
                 raise ValueError("split profile mismatch")
-            rows[zone] = first
+            rows[(zone, owner)] = first
             continue
         if first is None:
             continue
         value = bytes.fromhex("".join(first))
         if digest is not None:
             marker = re.fullmatch(rb"satspath-rail-disabled=v1;rail=ark;sha256=([0-9a-f]{64})", value)
+            unified = re.fullmatch(rb"bitcoin:bc1p[a-z0-9]{58}\?lno=lno1[a-z0-9]+&ark=(ark1[a-z0-9]{110})", value)
             if value.startswith(b"bitcoin:?ark="):
                 actual = hashlib.sha256(value.split(b"=", 1)[1]).hexdigest()
+            elif unified and rail == "":
+                actual = hashlib.sha256(unified[1]).hexdigest()
             elif marker:
                 actual = marker[1].decode("ascii")
             elif rail == "ark.":
@@ -88,11 +106,12 @@ def inspect(item, pins=None):
                 actual = None
             if actual is not None and actual != digest:
                 raise ValueError("directory mismatch")
-        rows[zone] = first
-    if f"user._bitcoin-payment.{host}" not in rows:
-        if digest is None or f"user._bitcoin-payment.ark.{host}" not in rows:
+        rows[(zone, owner)] = first
+    if (f"user._bitcoin-payment.{host}", label) not in rows:
+        _, split_owner = split_target(host, label)
+        if digest is None or (ARK_ZONE, split_owner) not in rows:
             raise ValueError("missing standard record and verified split destination")
-    return label, rows
+    return rows
 
 
 def main():
@@ -104,9 +123,9 @@ def main():
     entries = dict.fromkeys(LEGACY)
     entries.update(initial)
     with ThreadPoolExecutor(3) as pool:
-        for name, rows in pool.map(partial(inspect, pins=pins), entries.items()):
-            for zone, chunks in rows.items():
-                zones[zone][name] = chunks
+        for rows in pool.map(partial(inspect, pins=pins), entries.items()):
+            for (zone, owner), chunks in rows.items():
+                zones[zone][owner] = chunks
     if initial != directory():
         raise ValueError("directory changed")
     path = Path(sys.argv[1]).resolve()
