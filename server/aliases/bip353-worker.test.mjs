@@ -361,3 +361,22 @@ test('authority mode withdraws only tagged legacy records and refuses new regist
   ])
   assert.throws(() => instance.service(ALIAS), /unsupported DNS publisher/)
 })
+
+test('a failed tick preserves service backoff and supplies a fallback only if absent', async () => {
+  const Alias = defineAliasBip353({})
+  for (const delay of [0, 10_000, 3_600_000]) {
+    const store = storage()
+    await store.put('alias', ALIAS)
+    const instance = new Alias({ storage: store }, {})
+    const start = Date.now()
+    instance.service = () => ({
+      async tick() {
+        if (delay) await store.setAlarm(start + delay)
+        throw Error('offline')
+      },
+    })
+    await assert.rejects(instance.alarm(), /offline/)
+    if (delay) assert.equal(store.alarm, start + delay)
+    else assert.ok(store.alarm >= start + 60_000 && store.alarm <= Date.now() + 60_000)
+  }
+})

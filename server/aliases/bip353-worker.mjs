@@ -179,7 +179,10 @@ export const defineAliasBip353 = ({ slot, loadSdk, chain, publisher, verifyDns }
       try {
         await this.service(alias, true).tick()
       } catch (error) {
-        await this.storage.setAlarm(Date.now() + 60_000)
+        // tick may already have scheduled its own backoff in a finally block.
+        await this.storage.transaction(async (tx) => {
+          if ((await tx.getAlarm()) === null) await tx.setAlarm(Date.now() + 60_000)
+        })
         throw error
       }
     }
