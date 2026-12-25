@@ -124,6 +124,7 @@ class Authority:
         split_aliases=(),
         split_hosts=(),
         replication_timeout=14.0,
+        owner_aliases=(),
     ):
         if (isinstance(replication_timeout, bool)
                 or not isinstance(replication_timeout, (int, float))
@@ -131,6 +132,9 @@ class Authority:
             raise ValueError("replication_timeout must be between 1.0 and 15.0 seconds")
         self.split_aliases = frozenset(split_aliases)
         self.split_hosts = frozenset(split_hosts)
+        self.owner_aliases = frozenset(owner_aliases)
+        if not self.owner_aliases <= self.split_aliases:
+            raise ValueError("owner records must have a separate Ark name")
         self.primary, self.secondary = primary, secondary
         self.keyring, self.pins, self.hosts = keyring, pins, hosts
         self.replication_timeout = float(replication_timeout)
@@ -251,9 +255,62 @@ class Authority:
 
     def publish(self, data):
         try:
+            if data.get("rail") == "owner":
+                return self._owner(**data)
             return self._publish(**data)
         except Conflict:
             return {"status": "conflict"}
+
+    def _owner(self, name, host, rail, checkOnly, previous=None, uri=None):
+        # Only an enrolled owner can publish at the standard name. The separate
+        # Ark and BTC records belong to a different publisher.
+        if (not isinstance(name, str) or not isinstance(host, str)
+                or not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", name)
+                or name in LEGACY_SPECIAL_NAMES or host not in MANAGED_HOSTS
+                or f"{name}@{host}" not in self.owner_aliases
+                or not isinstance(checkOnly, bool)):
+            raise Conflict()
+        zone, owner, fqdn = self.target_location(host, name, False, False)
+        if zone not in self.pins:
+            raise Conflict()
+
+        def validate(value):
+            if value is None:
+                return
+            if not isinstance(value, str) or len(value) > 2000:
+                raise Conflict()
+            match = re.fullmatch(r"bitcoin:([A-Za-z0-9]*)(?:[?]lno=(lno1[a-z0-9]+))?", value)
+            if not match or not (owner_address(match[1]) if match[1] else match[2]):
+                raise Conflict()
+
+        current = self.read(self.primary, zone, owner)
+        validate(current)
+        if current != self.read(self.secondary, zone, owner):
+            raise Conflict()
+        if checkOnly:
+            if previous is not None or uri is not None:
+                raise Conflict()
+        else:
+            validate(uri)
+            digest = hashlib.sha256(current.encode("ascii")).hexdigest() if current else None
+            if previous != digest:
+                raise Conflict()
+            if current != uri:
+                update = dns.update.Update(zone, keyring=self.keyring)
+                if current is None:
+                    update.absent(owner)
+                else:
+                    update.present(owner, "TXT", txt_rdata(current))
+                if uri is None:
+                    update.delete(owner, "TXT")
+                else:
+                    update.replace(owner, 60, "TXT", txt_rdata(uri))
+                result = dns.query.tcp(update, self.primary[0], port=self.primary[1], timeout=2)
+                if result.rcode() != dns.rcode.NOERROR:
+                    raise Conflict()
+                self._replicated(zone, owner, uri)
+            current = uri
+        return dict(status="ok", fqdn=fqdn, uri=current)
 
     def _publish(
         self,
@@ -365,22 +422,7 @@ class Authority:
             if result.rcode() != dns.rcode.NOERROR:
                 raise Conflict()
         if not checkOnly:
-            deadline = time.monotonic() + self.replication_timeout
-            primary_ok = False
-            secondary_ok = False
-            delay = 0.15
-            while True:
-                if not primary_ok:
-                    primary_ok = self.read(self.primary, zone, owner) == target
-                if primary_ok and not secondary_ok:
-                    secondary_ok = self.read(self.secondary, zone, owner) == target
-                if primary_ok and secondary_ok:
-                    break
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    raise RuntimeError("replication pending")
-                time.sleep(min(delay, remaining))
-                delay = min(1.0, delay * 1.6)
+            self._replicated(zone, owner, target)
         receipt = dict(
             status="ok",
             fqdn=fqdn,
@@ -402,3 +444,21 @@ class Authority:
             receipt["enabled"] = False
             receipt["marker"] = target
         return receipt
+
+    def _replicated(self, zone, owner, target):
+        deadline = time.monotonic() + self.replication_timeout
+        primary_ok = False
+        secondary_ok = False
+        delay = 0.15
+        while True:
+            if not primary_ok:
+                primary_ok = self.read(self.primary, zone, owner) == target
+            if primary_ok and not secondary_ok:
+                secondary_ok = self.read(self.secondary, zone, owner) == target
+            if primary_ok and secondary_ok:
+                break
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise RuntimeError("replication pending")
+            time.sleep(min(delay, remaining))
+            delay = min(1.0, delay * 1.6)

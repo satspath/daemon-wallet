@@ -104,7 +104,11 @@ export function createBip353Service({
     return run
   }
 
-  const load = async () => (await store.get('state')) ?? { alias, serial: 0, target: null, offer: null, dns: OFF }
+  const load = async () => {
+    const state = (await store.get('state')) ?? { alias, serial: 0, target: null, offer: null, dns: OFF }
+    await publisher.enroll?.(state)
+    return state
+  }
   const save = (state) => store.put('state', state)
   const audit = async (state, action, details = {}) => {
     state.serial += 1
@@ -221,8 +225,8 @@ export function createBip353Service({
   }
 
   /** For every change: what expires is dropped before a URI is built from it. */
-  async function loadCurrent() {
-    const state = await load()
+  async function loadCurrent(loaded) {
+    const state = loaded ?? (await load())
     if (state.offer?.expiresAt && now() >= state.offer.expiresAt - OFFER_MARGIN_MS)
       await setOffer(state, null, 'offer_expired')
     return state
@@ -372,8 +376,9 @@ export function createBip353Service({
       serial(async () => {
         if (mode() !== 'on') fail('bip353_disabled')
         if (!boardingMatches || !(await boardingMatches(owner, address))) fail('forbidden')
+        const state = await load()
         if (foreignRecord(await publisher.getRecord(name).catch(() => fail('dns_unavailable')))) fail('dns_busy')
-        const state = await loadCurrent()
+        await loadCurrent(state)
         if (state.target) fail('already_enabled')
         dnsPaymentUri({ onchain: address, bolt12: state.offer?.value }, now())
         await store.delete('proof')
@@ -400,9 +405,9 @@ export function createBip353Service({
         }
         // One fixed address could never rotate, and a change branch would mix with the wallet's own change.
         if (!parsed.ranged || !parsed.receive) fail('not_receive_branch')
+        const state = await load()
         if (foreignRecord(await publisher.getRecord(name).catch(() => fail('dns_unavailable')))) fail('dns_busy')
         const index = await firstUnused(parsed)
-        const state = await load()
         const proof = {
           owner,
           hash: descriptorHash(parsed),

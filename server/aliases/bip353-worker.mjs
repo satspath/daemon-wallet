@@ -3,6 +3,7 @@
 // Off unless BIP353 is `on`. `withdraw` also removes the records already published.
 import { Bip353Error, createBip353Service, createSealer, handleBip353 } from './bip353.mjs'
 import { boardingDescriptor } from './descriptor.mjs'
+import { ownerPublisher } from './bip353-authority.mjs'
 import { cloudflarePublisher, dnssecVerifier } from './bip353-dns.mjs'
 import { ESPLORA, esploraChain } from './bitcoin-chain.mjs'
 import { aliasV2Registry, readBody } from './v2-worker.mjs'
@@ -119,12 +120,18 @@ export const defineAliasBip353 = ({ slot, loadSdk, chain, publisher, verifyDns }
     }
 
     service(alias, maintenance = false) {
-      // Rotating owner records still require Cloudflare ownership metadata.
+      // Unenrolled names stay on the existing maintenance-only path.
       const legacy = !publisher && this.env.DNS_PUBLISHER === 'authoritative'
-      if (legacy && !maintenance) throw new Error('unsupported DNS publisher')
+      const pins = legacy && this.env.BIP353_OWNER_PINS ? JSON.parse(this.env.BIP353_OWNER_PINS) : {}
+      const enrolled = Object.hasOwn(pins, alias)
+      if (legacy && !enrolled && !maintenance) throw new Error('unsupported DNS publisher')
       if (!publisher && !legacy && this.env.DNS_PUBLISHER !== undefined && this.env.DNS_PUBLISHER !== 'cloudflare')
         throw new Error('unsupported DNS publisher')
-      if (this.current) return this.current
+      if (this.current) {
+        if (this.currentAlias !== alias) throw new Error('alias mismatch')
+        return this.current
+      }
+      this.currentAlias = alias
       const { env, storage } = this
       this.current = createBip353Service({
         alias,
@@ -137,11 +144,13 @@ export const defineAliasBip353 = ({ slot, loadSdk, chain, publisher, verifyDns }
         // DNS_TOKEN is the token the Worker already uses. BIP353_DNS_TOKEN can narrow it to another zone.
         publisher:
           publisher ??
-          cloudflarePublisher({
-            zoneId: env.DNS_ZONE_ID,
-            token: env.BIP353_DNS_TOKEN || env.DNS_TOKEN,
-            ttl: Number(env.BIP353_TTL) || 60,
-          }),
+          (enrolled
+            ? ownerPublisher(alias, pins[alias], storage, env.DNS_AUTHORITY)
+            : cloudflarePublisher({
+                zoneId: env.DNS_ZONE_ID,
+                token: env.BIP353_DNS_TOKEN || env.DNS_TOKEN,
+                ttl: Number(env.BIP353_TTL) || 60,
+              })),
         verifyDns: verifyDns ?? dnssecVerifier(loadSdk),
         chain: chain ?? esploraChain({ urls: env.BIP353_ESPLORA?.split(',') ?? ESPLORA }),
         sealer: createSealer(env.BIP353_KEY),
@@ -160,6 +169,8 @@ export const defineAliasBip353 = ({ slot, loadSdk, chain, publisher, verifyDns }
 
     async fetch(request) {
       const { alias, operation, args } = await request.json()
+      if (this.env.DNS_CUTOVER_FREEZE === 'on' && !['status', 'history'].includes(operation))
+        return Response.json({ error: 'unavailable' }, { status: 503 })
       try {
         const maintenance =
           ['disable', 'status', 'history'].includes(operation) || (operation === 'offer' && args[1] === null)
@@ -175,7 +186,10 @@ export const defineAliasBip353 = ({ slot, loadSdk, chain, publisher, verifyDns }
     async alarm() {
       const alias = await this.storage.get('alias')
       if (!alias) return
-      // Keep existing Cloudflare-owned records reconciled until migration finishes.
+      if (this.env.DNS_CUTOVER_FREEZE === 'on') {
+        await this.storage.setAlarm(Date.now() + 60_000)
+        return
+      }
       try {
         await this.service(alias, true).tick()
       } catch (error) {

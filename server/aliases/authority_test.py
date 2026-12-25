@@ -70,6 +70,29 @@ class AuthorityRailsTest(unittest.TestCase):
         with patch("authority.dns.query.tcp", side_effect=lambda update, *a, **kw: self.auth.apply_update(update)):
             return self.auth.publish(kwargs)
 
+    def test_owner_preserves_original_and_requires_exact_signed_previous(self):
+        key = (self.ark_zone, "alice")
+        original = "bitcoin:" + BTC_A + "?lno=lno1" + "a"*350
+        self.auth.primary_db[key] = self.auth.secondary_db[key] = original
+        data = dict(name="alice", host="satspath.com", rail="owner", checkOnly=True)
+        self.assertEqual(self._publish(**data)["status"], "conflict")
+        self.auth.owner_aliases = self.auth.split_aliases = {"alice@satspath.com"}
+        self.assertEqual(self._publish(**data)["uri"], original)
+        self.assertFalse(self.auth.updates)
+        change = dict(data, checkOnly=False, previous=hashlib.sha256(original.encode()).hexdigest(),
+                      uri="bitcoin:" + BTC_B)
+        for bad in (dict(name="bob"), dict(previous="0"*64), dict(uri="bitcoin:?ark="+ARK_A),
+                    dict(uri="bitcoin:"), dict(uri="bitcoin:?lno=lno1a&amount=1")):
+            self.assertEqual(self._publish(**{**change, **bad})["status"], "conflict")
+        self.auth.secondary_db[key] = "bitcoin:" + BTC_A
+        self.assertEqual(self._publish(**change)["status"], "conflict")
+        self.assertFalse(self.auth.updates)
+        self.auth.secondary_db[key] = original
+        self.assertEqual(self._publish(**change)["uri"], change["uri"])
+        self.assertEqual(self.auth.secondary_db[key], change["uri"])
+        self.assertEqual(self._publish(**change)["status"], "conflict")
+        self.assertEqual(len(self.auth.updates), 1)
+
     def test_unified_round_trip_and_compare_before_replace(self):
         uri = f"bitcoin:{BTC_A}?lno=lno1{'a' * 100}&ark={ARK_A}"
         data = dict(name="forum", host="satspath.com", rail="ark", address=ARK_A,

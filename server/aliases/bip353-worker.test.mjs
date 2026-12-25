@@ -380,3 +380,39 @@ test('a failed tick preserves service backoff and supplies a fallback only if ab
     else assert.ok(store.alarm >= start + 60_000 && store.alarm <= Date.now() + 60_000)
   }
 })
+
+test('enrolled owner status checks the original signed record and cannot enroll an empty object', async () => {
+  const { createHash } = await import('node:crypto')
+  const uri = 'bitcoin:bc1p' + 'a'.repeat(58)
+  const store = storage()
+  const Alias = defineAliasBip353({})
+  const env = {
+    DNS_PUBLISHER: 'authoritative',
+    BIP353: 'on',
+    BIP353_KEY: btoa('k'.repeat(32)),
+    BIP353_OWNER_PINS: JSON.stringify({ [V1]: createHash('sha256').update(uri).digest('hex') }),
+    DNS_AUTHORITY: {
+      async publish(data) {
+        assert.equal(data.checkOnly, true)
+        return { status: 'ok', fqdn: recordName(V1), uri }
+      },
+    },
+  }
+  const obj = new Alias({ storage: store }, env)
+  await assert.rejects(obj.service(V1).status(), /dns_busy/)
+  await store.put('state', { alias: V1, dns: { uri, status: 'published' } })
+  assert.equal((await obj.service(V1).status()).dns.uri, uri)
+  await store.put('alias', V1)
+  env.DNS_CUTOVER_FREEZE = 'on'
+  await obj.alarm()
+  assert.ok(store.alarm > Date.now())
+})
+
+test('freeze blocks direct owner mutations before invoking the service', async () => {
+  const Alias = defineAliasBip353({})
+  const obj = new Alias({ storage: storage() }, { DNS_CUTOVER_FREEZE: 'on' })
+  for (const operation of ['disable', 'offer', 'boarding', 'activate', 'register']) {
+    const response = await obj.fetch({ json: async () => ({ alias: ALIAS, operation, args: [] }) })
+    assert.equal(response.status, 503)
+  }
+})
