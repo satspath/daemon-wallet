@@ -104,7 +104,11 @@ export function createBip353Service({
     return run
   }
 
-  const load = async () => (await store.get('state')) ?? { alias, serial: 0, target: null, offer: null, dns: OFF }
+  const load = async () => {
+    const state = (await store.get('state')) ?? { alias, serial: 0, target: null, offer: null, dns: OFF }
+    await publisher.enroll?.(state)
+    return state
+  }
   const save = (state) => store.put('state', state)
   const audit = async (state, action, details = {}) => {
     state.serial += 1

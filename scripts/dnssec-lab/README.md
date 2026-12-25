@@ -289,9 +289,35 @@ remove the initialized marker to recover an enrolled authority.
 For split Ark changes the writer checks the standard name on both authorities
 before accepting a change and again after replication. Deploy the guarded
 backend before the client requiring standardChecked. Keep legacy Cloudflare
-owner credentials available to existing BIP353 alarms during staging. Drain
-those records using the normal owner withdrawal workflow before delegation.
-New owner registrations remain disabled on the private publisher.
+owner credentials available to existing BIP353 alarms during staging. Before
+delegation, enroll each existing owner as described below or use the normal
+signed withdrawal workflow. Never withdraw an owner record administratively.
+New owner registrations remain disabled outside the enrolled inventory.
+
+### Preserving existing BIP353 owner records
+
+1. Compare the exact Cloudflare TXT tagged `satspath-bip353`, the owner's
+   persisted DNS URI, and both signed authorities. Join TXT chunks without
+   separators. Stop on any mismatch. Do not derive an offer from LNURL.
+2. Set `owner_aliases` on the gateway to the enrolled subset of
+   `split_aliases`. Bind the private production writer as `DNS_AUTHORITY`.
+   Set `BIP353_OWNER_PINS` on the edge to a JSON object mapping each enrolled
+   alias to the SHA-256 hex digest of its original ASCII URI. Keep the pins
+   stable across releases. Include all split names in `ARK_DNS_SPLIT`.
+3. Use `DNS_CUTOVER_FREEZE=on` during the final inventory and delegation.
+   Recheck the original values after the pause. Keep reads available.
+   Enable `DNS_PUBLISHER=authoritative` and `DNS_UNIFIED=production` only
+   with a working production signer and private service, never the test tunnel.
+4. A Durable Object enrolls only when stored intent, pin and signed answers
+   agree. Subsequent owner changes use the existing authorization and expiry
+   checks. The writer compares the previous digest, requires an exact TXT
+   prerequisite, and verifies both signed replicas before acknowledging.
+   A lost receipt can only reconcile the previous or pending value.
+   Preserve the per-alias journal when restoring. Do not repin on conflict.
+5. Check owner status and signatures again before lifting the pause. After
+   an acknowledged change the parent copy may be stale. Reconcile it before
+   any rollback. Rehearse with `owner-check.py` and `failover.py` in a fresh
+   networkless DNS lab container with the matching `authority.py`.
 
 A split write and the final check of its standard name are not atomic. If that
 check fails, retain the pending transfer and freeze new changes for that alias.
