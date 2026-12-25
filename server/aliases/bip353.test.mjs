@@ -743,3 +743,14 @@ test('payments and the tip come from the first server while it answers, even if 
   assert.equal(await chain.tip(), 900_000)
   assert.deepEqual(asked, ['first', 'first'])
 })
+
+test('registration enrolls the owner before its first DNS read', async () => {
+  const publisher = memoryPublisher()
+  let enrolled = false
+  publisher.enroll = async () => { enrolled = true }
+  publisher.getRecord = async () => {
+    assert.ok(enrolled)
+    return []
+  }
+  await setup({ publisher }).service.register('o1', testWallet().descriptor)
+})

@@ -169,6 +169,8 @@ export const defineAliasBip353 = ({ slot, loadSdk, chain, publisher, verifyDns }
 
     async fetch(request) {
       const { alias, operation, args } = await request.json()
+      if (this.env.DNS_CUTOVER_FREEZE === 'on' && !['status', 'history'].includes(operation))
+        return Response.json({ error: 'unavailable' }, { status: 503 })
       try {
         const maintenance =
           ['disable', 'status', 'history'].includes(operation) || (operation === 'offer' && args[1] === null)

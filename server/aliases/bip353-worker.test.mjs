@@ -407,3 +407,12 @@ test('enrolled owner status checks the original signed record and cannot enroll 
   await obj.alarm()
   assert.ok(store.alarm > Date.now())
 })
+
+test('freeze blocks direct owner mutations before invoking the service', async () => {
+  const Alias = defineAliasBip353({})
+  const obj = new Alias({ storage: storage() }, { DNS_CUTOVER_FREEZE: 'on' })
+  for (const operation of ['disable', 'offer', 'boarding', 'activate', 'register']) {
+    const response = await obj.fetch({ json: async () => ({ alias: ALIAS, operation, args: [] }) })
+    assert.equal(response.status, 503)
+  }
+})
