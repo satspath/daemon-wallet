@@ -289,7 +289,7 @@ flowchart TB
 
 ### 1. Alias Registration, Split DNSSEC Publication & Automatic Nostr Publication
 
-Mainnet pilot wallets register `@daemon.satspath.com` publicly via `/api/aliases/register` or `@satspath.com` via `/api/aliases/founders` (Basic Auth with Founders code). Both require Arkade, Bitcoin boarding, and Arkade Money LNURL routes (plus optional mutually exclusive reusable `bolt12` or external public HTTPS LUD-16 `lightningAddress` validated via `externalPayment`; Blink-only applies strictly to v2 Lightning delegation, `/api/aliases/rails` external Lightning updates, and hosted `/api/aliases/invoice` attestation).
+Mainnet pilot wallets register `@daemon.satspath.com` publicly via `/api/aliases/register` or `@satspath.com` via `/api/aliases/founders` (Basic Auth with Founders code). Both require Arkade, Bitcoin boarding, and Arkade Money LNURL routes (plus optional mutually exclusive reusable `bolt12` or external public HTTPS LUD-16 `lightningAddress` validated via `externalPayment`; Blink (`@blink.sv`) is the only supported external Lightning provider for v2 Lightning delegation, `/api/aliases/rails` external Lightning updates, and hosted `POST /api/aliases/invoice` attestation — eligible native Arkade aliases without an external `lightningAddress`, with `rails.ark` off and `rails.lightning` on, are also supported by `/api/aliases/invoice` via Arkade Money LNURL).
 
 ```mermaid
 sequenceDiagram
@@ -319,7 +319,7 @@ sequenceDiagram
 
 ### 2. Send via SatsPath (`Pay with SatsPath`)
 
-Nothing is fetched while typing. When the user presses **Find lowest-fee route** (or **Compare routes & request invoice** with explicit Lightning consent), `selectSatspathRoute` vetoes disabled rails, resolves DNSSEC proofs and the well-known signed profile (requesting `/api/aliases/invoice` if Lightning is eligible and consented), and quotes eligible rails concurrently. Then `verifyRecipient` runs fresh NIP-05, kind `30078`, destination-binding, and stored local origin-pin checks before showing the review screen (capped at 60 seconds) — so a stored identity mismatch stops payment before review and signing, though route selection may already have requested a hosted invoice. Verification and pin checks run again before signing locally.
+Nothing is fetched while typing. When the user presses **Find lowest-fee route** (or **Compare routes & request invoice** with explicit Lightning consent), `selectSatspathRoute` (Stage 1) vetoes disabled rails, resolves DNSSEC proofs, and quotes eligible rails concurrently. Direct DNSSEC on-chain and Arkade routes succeed without fetching `GET /.well-known/satspath/:name`; well-known profile discovery (`discoverSatspathProfile`) is conditional and fetched lazily only for Lightning routes or on-chain signed-profile fallback (`src/lib/satspathAuto.ts`), requesting `/api/aliases/invoice` if Lightning is eligible and consented. Distinct from that conditional Stage 1 fetch, Stage 2 (`verifyRecipient`) runs fresh NIP-05, kind `30078`, destination-binding, and stored local origin-pin checks before showing the review screen (capped at 60 seconds) — so a stored identity mismatch stops payment before review and signing, though route selection may already have requested a hosted invoice. Verification and pin checks run again before signing locally.
 
 ```mermaid
 sequenceDiagram
@@ -333,19 +333,19 @@ sequenceDiagram
   participant ASW as Arkade Service Worker
 
   User->>PWA: Enter alias + amount (or Max), give LN consent if eligible
-  Note over PWA,ASW: Stage 1 - selectSatspathRoute (veto, proofs, optional invoice, quotes)
+  Note over PWA,ASW: Stage 1 - selectSatspathRoute (veto, DNSSEC proofs, conditional profile, optional invoice, quotes)
   opt Hosted alias on eligible network
     PWA->>CFW: GET /api/aliases/rails?alias=... (3s budget, aborts if pending)
     CFW-->>PWA: Active rails veto flags & revision
   end
-  par Dual DoH
-    PWA->>DoH: TXT queries (Google GET + Cloudflare POST, 1.6s timeout)
-    DoH-->>PWA: DNSSEC answers (fallback: 30s POST /api/aliases/dns)
-  and Well-known signed profile
+  PWA->>DoH: Dual DoH TXT queries (Google GET + Cloudflare POST, 1.6s timeout)
+  DoH-->>PWA: DNSSEC answers (fallback: 30s POST /api/aliases/dns)
+  Note over PWA,CFW: Direct DNSSEC Arkade and on-chain routes succeed without fetching the well-known profile (eligible rails resolve concurrently)
+  opt Lightning route or on-chain signed-profile fallback (lazy discoverSatspathProfile)
     PWA->>CFW: GET /.well-known/satspath/:name (sp-profile-hash match, max 8 KiB)
     CFW-->>PWA: Canonical signed payment profile
   end
-  PWA->>WASM: Verify DNSSEC proofs, canonical profile, Ark/BTC bindings
+  PWA->>WASM: Verify DNSSEC proofs (and signed profile if fetched), Ark/BTC bindings
   WASM-->>PWA: Verified destinations (no spending keys)
   opt Lightning eligible & consented (hosted alias)
     PWA->>CFW: POST /api/aliases/invoice (profileHash, amountSats, challenge)
@@ -354,7 +354,7 @@ sequenceDiagram
   PWA->>ASW: Quote Arkade (zero-fee), On-chain & Lightning concurrently
   ASW-->>PWA: RouteQuotes
   Note over PWA,WASM: chooseLowestFeePreview breaks ties ark, lightning, onchain (Max retries up to 4x)
-  Note over PWA,Nostr: Stage 2 - verifyRecipient (review, 20s timeout) after route quotation
+  Note over PWA,Nostr: Stage 2 - verifyRecipient (review, 20s timeout) - distinct from Stage 1 conditional profile fetch
   PWA->>Nostr: Fresh NIP-05 + kind 30078 signed card
   Nostr-->>PWA: Author identity & event
   PWA->>PWA: Check destination bindings & stored local origin-pin (plus owner pin in owner-preview)
@@ -445,7 +445,7 @@ sequenceDiagram
 | **Vite Alias Mock (`plugins/vite-plugin-alias-mock.ts`)** | **Local Dev Only** | `apply: 'serve'` in-memory store (`localhost`). No DNSSEC WASM, no real DNS/Nostr, no rate limit, no v1 ownership checks, real mainnet Blink/Esplora probes, and **`LIGHTNING_DELEGATION` defaults ON** (opposite of Worker). |
 | **Docker image (`Dockerfile`, `docker-publish.yml`)** | **Limited / Manual Only** | Manual `workflow_dispatch` only. Runs non-root Nginx and substitutes `__VITE_*__` placeholders at startup — **does not** expose `VITE_ALIAS_V2` or `VITE_BIP353` build args and skips `pnpm csp:check`. |
 | **Pages Basic Auth (`functions/_middleware.ts`)** | **Pages-Only (Not Production Path)** | Optional `timingSafeEqual` Basic Auth for Cloudflare Pages previews. Production `daemon.satspath.com` runs behind `satspath-daemon-host` + VPS Caddy, not Pages. |
-| **Non-Blink external LN providers (v2 Lightning delegation, `/api/aliases/rails` external Lightning updates, and hosted `/api/aliases/invoice` attestation), raw new `lnurl`, multisig/script-path BIP-322, `satspath-id:` Lightning binding, offline SW fetch caching, `ARK_DNS_SPLIT=on` with authoritative DNS, `unifiedDns`/`splitDns` on Cloudflare DNS** | **Not Supported** | Rejected or disabled by design across client and server checks. v1 registration (`/api/aliases/register`, `/api/aliases/founders`) and v1 `/.well-known/lnurlp/:name` support general public HTTPS LUD-16 providers via `externalPayment`. |
+| **Non-Blink external LN providers (v2 Lightning delegation, `/api/aliases/rails` external Lightning updates, and hosted `/api/aliases/invoice` attestation), raw new `lnurl`, multisig/script-path BIP-322, `satspath-id:` Lightning binding, offline SW fetch caching, `ARK_DNS_SPLIT=on` with authoritative DNS, `unifiedDns`/`splitDns` on Cloudflare DNS** | **Not Supported** | Rejected or disabled by design across client and server checks. Blink (`@blink.sv`) is the only supported external Lightning provider for hosted `POST /api/aliases/invoice` attestation; eligible native Arkade aliases without an external `lightningAddress` (with `rails.ark` off and `rails.lightning` on) are also supported by `/api/aliases/invoice` via Arkade Money LNURL. v1 registration (`/api/aliases/register`, `/api/aliases/founders`) and v1 `/.well-known/lnurlp/:name` support general public HTTPS LUD-16 providers via `externalPayment`. |
 
 ---
 
