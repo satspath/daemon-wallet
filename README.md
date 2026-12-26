@@ -6,7 +6,18 @@ Thank you to **Ark Labs** and the [Arkade Wallet contributors](https://github.co
 
 > **Status:** Development fork with a [Bitcoin mainnet pilot](https://daemon.satspath.com). Anyone can claim an available daemon alias. Root aliases require the founders code.
 
-For SatsPath architecture, trust model, and protocol details, see [docs/satspath.md](./docs/satspath.md).
+## Documentation
+
+| Document | Contents |
+| --- | --- |
+| [docs/daemon-architecture.md](./docs/daemon-architecture.md) | Visual architecture, three-worker disambiguation, Mermaid flow diagrams, and Does vs. Does NOT matrix |
+| [docs/daemon-endpoints.md](./docs/daemon-endpoints.md) | Cloudflare Worker endpoint, auth, rate-limit, payload, Durable Object, and edge-routing reference |
+| [docs/daemon-wallet-architecture.mmd](./docs/daemon-wallet-architecture.mmd) | Standalone editable English Mermaid architecture diagram |
+| [docs/satspath.md](./docs/satspath.md) | SatsPath alias payments, trust model, wallet identity QR, rails, claims, and protocol details |
+| [docs/bip353.md](./docs/bip353.md) | BIP-353 / BIP-321 owner authority, descriptors, proof-of-control, polling, and authoritative DNS |
+| [docs/lightning-delegation.md](./docs/lightning-delegation.md) | Passkey v2 Lightning Address delegation, split Arkade DNS for Phoenix, and Arkade Money discovery |
+| [docs/hosted-alias-e2e.md](./docs/hosted-alias-e2e.md) | Playwright hosted-alias browser test suite against the sibling Worker |
+| [server/deploy/README.md](./server/deploy/README.md) | Production deployment, release verification, automatic Worker release, and 5-zone DNS cutover |
 
 Before creating or restoring a wallet, choose English, Español or Português in the top right of the welcome screen. The app saves the language on this device. You can change it later in Settings.
 
@@ -39,7 +50,7 @@ Open **SatsPath** on the dashboard to manage an alias or save public keys. The d
 - **Receive** shows a copyable alias after both DNSSEC proofs verify the active Arkade address. A matching Lightning callback lets people pay the same `@daemon.satspath.com` or `@satspath.com` address from a Lightning Address wallet. Arkade issues the invoice. The public directory lists aliases and SHA-256 hashes of Arkade destinations. Anyone with a candidate address can compare its hash.
 - **Activity** saves the alias locally for new SatsPath transfers alongside the actual destination. For outgoing payments without a saved name, recent activity, history and receipts show all currently verified aliases of the stored Arkade destination. These labels do not establish which alias the sender used.
 - **Verify via Nostr** in Public keys checks a signed SatsPath profile through a trusted public key or a NIP-05 lookup. This optional check does not publish a profile or authorize a payment. See [SatsPath](./docs/satspath.md) for the verification rules.
-- **Keys** works independently, including in local preview, for storing a SatsPath identity key plus optional Lightning receiver and Arkade operator keys. Entries must be 33-byte compressed secp256k1 public keys (`02`/`03`, 66 hex characters) validated with `@noble/curves/secp256k1.js`. Never enter private keys, `nsec` values, or recovery phrases. Keys stay in `localStorage` scoped to the current wallet, network and selected hosted alias when present, clear on wallet reset, are never sent to `/api/aliases/claim`, and are not autofilled or automatically trusted for payments. Alias-specific entries add local verification checks to Receive. See [the hosted key checks](docs/satspath.md#claim-and-receive-on-the-mainnet-pilot) before saving a Lightning key.
+- **Keys** works independently, including in local preview, for storing a SatsPath identity key plus optional Lightning receiver and Arkade operator keys. Entries must be 33-byte compressed secp256k1 public keys (`02`/`03`, 66 hex characters) validated with `@noble/curves/secp256k1.js`. Never enter private keys, `nsec` values, or recovery phrases. Keys stay in `localStorage` scoped to the current wallet, network and selected hosted alias when present, clear on wallet reset, are never sent to `/api/aliases/claim`, `/api/aliases/register`, or `/api/aliases/founders`, and are not autofilled or automatically trusted for payments. Alias-specific entries add local verification checks to Receive. See [the hosted key checks](docs/satspath.md#claim-and-receive-on-the-mainnet-pilot) before saving a Lightning key.
 
 ## Upstream Attribution & License
 
