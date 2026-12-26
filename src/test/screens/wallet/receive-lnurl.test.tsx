@@ -477,7 +477,7 @@ describe('Receive screen, rail composition', () => {
     })
     const alias = 'alice@satspath.com'
     const names = vi.spyOn(aliasHooks, 'useReceiveAliases').mockReturnValue({
-      aliases: [alias],
+      aliases: [alias, 'bob@satspath.com', 'eve@satspath.com', 'alice@daemon.satspath.com', 'bob@daemon.satspath.com'],
       managementCandidates: [alias, 'other@daemon.satspath.com'],
       pending: false,
       checkingDirectory: false,
@@ -514,6 +514,12 @@ describe('Receive screen, rail composition', () => {
       await copyPart('ark')
       expect(copyToClipboard).toHaveBeenLastCalledWith(DECODABLE_ARK)
       copyToClipboard.mockClear()
+      expect(screen.getAllByTestId('receive-ark-only').map((row) => row.lastElementChild?.textContent)).toEqual([
+        'bob@satspath.com',
+        'eve@satspath.com',
+        'alice@daemon.satspath.com',
+        'bob@daemon.satspath.com',
+      ])
       const row = screen.getByTestId('receive-alias-copy')
       await act(async () => fireEvent.click(within(row).getByText(alias)))
       expect(copyToClipboard).toHaveBeenCalledTimes(1)

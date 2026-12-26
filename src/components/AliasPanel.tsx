@@ -794,6 +794,15 @@ export default function AliasPanel() {
             </div>
           </div>
 
+          {aliases.length > 0 && issue ? (
+            <div role='status' className='text-xs text-muted-foreground'>
+              {t('alias.partialVerification')}{' '}
+              <button type='button' className='min-h-10 underline' onClick={retry}>
+                {t('common.tryAgain')}
+              </button>
+            </div>
+          ) : null}
+
           {current && isEligibleRailsContext(network) && !hasNetworkMismatch && arkDisabledAliases.length > 0 ? (
             <div className='flex flex-col gap-1 border-t border-border pt-2' data-testid='alias-ark-disabled'>
               <h3 className='text-xs font-medium text-muted-foreground'>{t('alias.arkDisabled')}</h3>
@@ -1309,15 +1318,7 @@ export default function AliasPanel() {
                 />
               </div>
               <div className='flex flex-col gap-1 rounded-[10px] border border-border bg-background px-3 py-2'>
-                {alias ? (
-                  <p className='text-sm font-medium break-all'>
-                    {alias} · {t('alias.keyChecks')}
-                  </p>
-                ) : null}
                 <p className='text-xs leading-snug text-muted-foreground'>{t('alias.keysPrivacyNotice')}</p>
-                <p className='text-xs font-medium leading-snug text-[var(--brand-red-text)]'>
-                  {t('alias.keysNeverPrivate')}
-                </p>
               </div>
 
               <div
@@ -1383,7 +1384,16 @@ export default function AliasPanel() {
                   />
                 )}
                 <details data-testid='alias-manual-keys'>
-                  <summary>{t('alias.manualKeyOptions')}</summary>
+                  <summary className='cursor-pointer font-semibold'>{t('alias.manualKeyOptions')}</summary>
+                  {alias ? (
+                    <p className='text-sm font-medium break-all'>
+                      {alias} · {t('alias.keyChecks')}
+                    </p>
+                  ) : null}
+                  <p className='text-xs font-medium leading-snug text-[var(--brand-red-text)]'>
+                    {t('alias.keysNeverPrivate')}
+                  </p>
+
                   {KEY_FIELDS.map((field) => {
                     const label = keyFieldLabel(field)
                     const errorText = keyErrors[field]
@@ -1518,7 +1528,7 @@ export default function AliasPanel() {
                     onClick={() => handleSaveKeys(true)}
                   />
                 ) : null}
-                {alias && !isDirty ? (
+                {alias && !isDirty && !showBlinkGuide ? (
                   <button type='button' className='text-sm underline' onClick={scrollToRails}>
                     {t('alias.keysGoToRails')}
                   </button>

@@ -123,9 +123,16 @@ describe('AliasPanel', () => {
   })
 
   it('shows verified public aliases in the SatsPath card while keeping keys private', () => {
-    receiveNames.mockReturnValue({ aliases: ['alice@daemon.satspath.com'], managementCandidates: [], pending: false })
+    const aliases = [
+      'alice@satspath.com',
+      'bob@satspath.com',
+      'eve@satspath.com',
+      'alice@daemon.satspath.com',
+      'bob@daemon.satspath.com',
+    ]
+    receiveNames.mockReturnValue({ aliases, managementCandidates: [], pending: false })
     renderPanel()
-    expect(screen.getByTestId('alias-home-value')).toHaveTextContent('alice@daemon.satspath.com')
+    expect(screen.getAllByTestId('alias-home-value').map((row) => row.textContent)).toEqual(aliases)
     expect(screen.getByTestId('alias-panel')).not.toHaveTextContent(IDENTITY_PUBKEY)
   })
 
