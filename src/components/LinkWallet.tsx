@@ -1,3 +1,4 @@
+import { Bitcoin, Copy, Link2, Orbit, Zap } from 'lucide-react'
 import { lightningAddressInput, type LightningDraft } from '../lib/externalLightning'
 import LightningChoice from './LightningChoice'
 import { mainnetOffer } from '../lib/bolt12'
@@ -9,6 +10,7 @@ import { copyToClipboard } from '../lib/clipboard'
 import { parseOffer, prove, transferMessage, type Offer } from '../lib/aliasTransfer'
 import { hostedAliasDomain, isPilotLnurl, isPilotBitcoinAddress } from '../lib/aliasClaim'
 import SheetModal from './SheetModal'
+import './alias-ui.css'
 
 type Props = {
   wallet: ServiceWorkerWallet
@@ -20,8 +22,12 @@ type Props = {
   toggle: (v: boolean) => void
   valid: () => boolean
 }
-const button = 'min-h-11 rounded-xl border border-border px-3 py-2 text-sm font-semibold disabled:opacity-50'
-const field = 'w-full rounded-lg border border-border bg-background p-3 text-base'
+const button =
+  'inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-[var(--dw-rule-strong)] bg-[var(--dw-surface)] px-4 py-2 text-sm font-semibold text-[var(--dw-text)] transition-colors hover:bg-[var(--dw-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] disabled:opacity-50 motion-reduce:transition-none'
+const primaryButton =
+  'dw-ap-btn-shine inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-[var(--dw-text)] bg-[var(--dw-text)] px-4 py-2 text-sm font-semibold text-[var(--dw-contrast)] transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] disabled:opacity-50 motion-reduce:transition-none'
+const field =
+  'min-h-11 w-full rounded-xl border border-[var(--dw-rule-strong)] bg-[var(--dw-plate-bg)] px-3 py-2.5 font-mono text-base text-[var(--dw-text)] placeholder:text-[var(--dw-muted)]/65 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] disabled:opacity-60'
 async function submit(data: object) {
   const response = await fetch('/api/aliases/transfer', {
     method: 'POST',
@@ -125,14 +131,24 @@ export default function LinkWallet({ wallet, ark, bitcoin, aliases, lnurl, open,
           }
         }}
       >
-        <div className='flex max-h-[72dvh] flex-col gap-3 overflow-y-auto px-1 pb-4 text-sm'>
-          <h2 className='font-heading text-lg font-semibold'>{t('linkWallet.title')}</h2>
+        <div className='flex max-h-[72dvh] flex-col gap-3 overflow-y-auto overscroll-contain px-0.5 pb-4 text-sm'>
+          <div className='flex items-center gap-2.5 border-b border-[var(--dw-rule)] pb-3'>
+            <span
+              aria-hidden
+              className='flex size-9 shrink-0 items-center justify-center rounded-xl border border-[var(--dw-rule)] bg-[var(--dw-tint)] text-[var(--dw-muted)]'
+            >
+              <Link2 size={17} strokeWidth={1.75} />
+            </span>
+            <h2 className='font-heading text-xl font-medium tracking-[-0.03em] text-[var(--dw-text)]'>
+              {t('linkWallet.title')}
+            </h2>
+          </div>
           {status !== 'accepted' && (
             <>
-              <div className='grid grid-cols-2 gap-2'>
+              <div className='dw-ap-tablist'>
                 {[true, false].map((v) => (
                   <button
-                    className={button + (destination === v ? ' bg-primary text-primary-foreground' : '')}
+                    className='dw-ap-tab disabled:opacity-50'
                     type='button'
                     key={String(v)}
                     aria-pressed={destination === v}
@@ -146,7 +162,9 @@ export default function LinkWallet({ wallet, ark, bitcoin, aliases, lnurl, open,
                   </button>
                 ))}
               </div>
-              <p>{destination ? t('linkWallet.newHint') : t('linkWallet.oldHint')}</p>
+              <p className='dw-ap-callout dw-ap-callout--info'>
+                {destination ? t('linkWallet.newHint') : t('linkWallet.oldHint')}
+              </p>
               {!review ? (
                 <>
                   {destination ? (
@@ -162,7 +180,9 @@ export default function LinkWallet({ wallet, ark, bitcoin, aliases, lnurl, open,
                         onChange={(e) => setText(e.target.value)}
                       />
                       <LightningChoice value={external} onChange={setExternal} disabled={busy} />
-                      {!isPilotLnurl(lnurl) && <p>{t('linkWallet.enable')}</p>}
+                      {!isPilotLnurl(lnurl) && (
+                        <p className='dw-ap-callout dw-ap-callout--warning'>{t('linkWallet.enable')}</p>
+                      )}
                     </>
                   ) : (
                     <textarea
@@ -180,7 +200,7 @@ export default function LinkWallet({ wallet, ark, bitcoin, aliases, lnurl, open,
                   )}
                   <button
                     type='button'
-                    className={button}
+                    className={primaryButton}
                     disabled={busy || !text.trim() || (destination && !isPilotLnurl(lnurl))}
                     onClick={run}
                   >
@@ -188,49 +208,77 @@ export default function LinkWallet({ wallet, ark, bitcoin, aliases, lnurl, open,
                   </button>
                 </>
               ) : (
-                <>
-                  <strong className='break-all'>{review.offer.alias}</strong>
+                <div className='dw-ap-plate dw-ap-enter flex flex-col gap-3 p-3.5'>
+                  <strong className='font-mono text-base font-semibold break-all text-[var(--dw-text)]'>
+                    {review.offer.alias}
+                  </strong>
                   {!destination && (
-                    <>
-                      <p>{t('linkWallet.from')}</p>
-                      <code className='break-all text-xs'>{ark}</code>
-                    </>
-                  )}
-                  <p>{t('linkWallet.to')}</p>
-                  {['arkAddress', 'onchainAddress', 'lnurl'].map((k, i) => (
-                    <div className='break-all rounded-lg bg-muted p-2 font-mono text-xs' key={k}>
-                      <strong>{['Arkade', 'Bitcoin', 'Lightning'][i]} </strong>
-                      {review.offer[k as 'arkAddress' | 'onchainAddress' | 'lnurl']}
+                    <div className='flex flex-col gap-1'>
+                      <p className='dw-ap-eyebrow'>{t('linkWallet.from')}</p>
+                      <code className='dw-ap-well px-2.5 py-2 font-mono text-xs break-all select-all'>{ark}</code>
                     </div>
-                  ))}
-                  <p>
-                    {t('linkWallet.expires')} {new Date(review.offer.expires).toLocaleTimeString()}
-                  </p>
-                  <p className='break-all text-xs'>
-                    Lightning ·{' '}
-                    {review.offer.lightningAddress ??
-                      (review.offer.bolt12 ? 'BOLT 12 · ' + review.offer.bolt12 : t('alias.walletDefault'))}
-                  </p>
-                  {review.offer.lightningAddress ? <p>{t('alias.externalHint')}</p> : null}
+                  )}
+                  <p className='dw-ap-eyebrow'>{t('linkWallet.to')}</p>
+                  <div className='dw-ap-card divide-y divide-[var(--dw-rule)] overflow-hidden'>
+                    {(['arkAddress', 'onchainAddress', 'lnurl'] as const).map((k, i) => {
+                      const RowIcon = [Orbit, Bitcoin, Zap][i]
+                      const rowLabel = ['Arkade', 'Bitcoin', 'Lightning'][i]
+                      return (
+                        <div className='flex items-start gap-2.5 p-3' key={k}>
+                          <span
+                            aria-hidden
+                            className='flex size-8 shrink-0 items-center justify-center rounded-lg border border-[var(--dw-rule)] bg-[var(--dw-tint)] text-[var(--dw-muted)]'
+                          >
+                            <RowIcon size={15} strokeWidth={1.75} />
+                          </span>
+                          <div className='min-w-0 flex-1'>
+                            <p className='text-xs font-semibold text-[var(--dw-text)]'>{rowLabel}</p>
+                            <p className='mt-0.5 font-mono text-xs break-all text-[var(--dw-muted)] select-all'>
+                              {review.offer[k]}
+                            </p>
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                  <div className='dw-ap-well flex flex-col gap-1 px-3 py-2 text-xs'>
+                    <p className='text-[var(--dw-muted)]'>
+                      {t('linkWallet.expires')} {new Date(review.offer.expires).toLocaleTimeString()}
+                    </p>
+                    <p className='break-all text-[var(--dw-text)]'>
+                      Lightning ·{' '}
+                      {review.offer.lightningAddress ??
+                        (review.offer.bolt12 ? 'BOLT 12 · ' + review.offer.bolt12 : t('alias.walletDefault'))}
+                    </p>
+                  </div>
+                  {review.offer.lightningAddress ? (
+                    <p className='text-xs leading-snug text-[var(--dw-muted)]'>{t('alias.externalHint')}</p>
+                  ) : null}
                   {destination && !aliases.includes(review.offer.alias) ? (
                     <button
                       type='button'
-                      className={button}
+                      className={primaryButton}
                       onClick={async () =>
                         setStatus((await copyToClipboard(JSON.stringify(review.offer))) ? 'copied' : 'failed')
                       }
                     >
-                      {t('linkWallet.copy')}
+                      <Copy size={15} strokeWidth={1.75} aria-hidden className='shrink-0' />
+                      <span>{t('linkWallet.copy')}</span>
                     </button>
                   ) : (
                     <>
-                      <label className='flex gap-2'>
-                        <input type='checkbox' checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
-                        {t('linkWallet.consent')}
+                      <label className='flex min-h-11 cursor-pointer items-start gap-2.5 rounded-xl border border-[var(--dw-rule)] bg-[var(--dw-surface)] p-3 text-xs leading-snug text-[var(--dw-text)]'>
+                        <input
+                          type='checkbox'
+                          checked={confirmed}
+                          onChange={(e) => setConfirmed(e.target.checked)}
+                          className='mt-0.5 size-4 shrink-0 accent-[var(--dw-signal)]'
+                        />
+                        <span>{t('linkWallet.consent')}</span>
                       </label>
                       <button
                         type='button'
-                        className={button + ' bg-primary text-primary-foreground'}
+                        className={primaryButton}
                         disabled={busy || !confirmed || !aliases.includes(review.offer.alias)}
                         onClick={run}
                       >
@@ -241,11 +289,24 @@ export default function LinkWallet({ wallet, ark, bitcoin, aliases, lnurl, open,
                   <button type='button' className={button} disabled={busy} onClick={reset}>
                     {t('common.cancel')}
                   </button>
-                </>
+                </div>
               )}
             </>
           )}
-          <p role='status'>{busy ? t('linkWallet.working') : status ? feedback[status] : ''}</p>
+          <p
+            role='status'
+            className={
+              busy
+                ? 'dw-ap-callout dw-ap-callout--info'
+                : status === 'failed'
+                  ? 'dw-ap-callout dw-ap-callout--danger'
+                  : status === 'accepted' || status === 'copied'
+                    ? 'dw-ap-callout dw-ap-callout--success'
+                    : 'sr-only'
+            }
+          >
+            {busy ? t('linkWallet.working') : status ? feedback[status] : ''}
+          </p>
         </div>
       </SheetModal>
     </>

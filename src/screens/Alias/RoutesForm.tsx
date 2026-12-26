@@ -1,5 +1,5 @@
-import { useMemo } from 'react'
-import { Bitcoin, Zap, Orbit } from 'lucide-react'
+import { type CSSProperties, type ReactNode, useMemo } from 'react'
+import { Bitcoin, Check, Orbit, Zap } from 'lucide-react'
 import Button from '../../components/Button'
 import Input from '../../components/Input'
 import Toggle from '../../components/Toggle'
@@ -69,6 +69,7 @@ export const parseDraft = (draft: RoutesDraft): ParsedDraft => {
 }
 
 const short = (s: string) => (s.length > 22 ? `${s.slice(0, 12)}…${s.slice(-8)}` : s)
+const stagger = (index: number) => ({ '--i': index }) as CSSProperties
 
 function RouteCard({
   icon,
@@ -76,20 +77,36 @@ function RouteCard({
   badge,
   children,
   disabled,
+  valid,
+  index = 0,
 }: {
   icon: JSX.Element
   title: string
   badge?: string
-  children: React.ReactNode
+  children: ReactNode
   disabled?: boolean
+  valid?: boolean
+  index?: number
 }) {
   return (
-    <section className={'own-alias-route' + (disabled ? ' own-alias-route--disabled' : '')}>
+    <section
+      className={
+        'own-alias-route dw-ap-enter' +
+        (disabled ? ' own-alias-route--disabled dw-ap-card' : ' dw-ap-plate') +
+        (valid ? ' own-alias-route--valid' : '')
+      }
+      style={stagger(index)}
+    >
       <header className='own-alias-route__head'>
-        <span className='own-alias-route__icon' aria-hidden='true'>
+        <span className={'own-alias-route__icon' + (valid ? ' own-alias-route__icon--valid' : '')} aria-hidden='true'>
           {icon}
         </span>
         <h2>{title}</h2>
+        {valid ? (
+          <span className='own-alias-route__valid dw-ap-pop' aria-hidden='true'>
+            <Check size={13} strokeWidth={2.5} />
+          </span>
+        ) : null}
         {badge ? <span className='own-alias-route__badge'>{badge}</span> : null}
       </header>
       {children}
@@ -125,7 +142,12 @@ export default function RoutesForm({
 
   return (
     <div className='own-alias-routes'>
-      <RouteCard icon={<Bitcoin size={18} />} title={t('ownAlias.onchainTitle')}>
+      <RouteCard
+        icon={<Bitcoin size={18} strokeWidth={1.85} />}
+        title={t('ownAlias.onchainTitle')}
+        valid={parsed.onchain?.ok}
+        index={1}
+      >
         <Input
           label={t('ownAlias.onchainLabel')}
           value={draft.onchain}
@@ -135,7 +157,12 @@ export default function RoutesForm({
         />
         {onchainNote ? <TextSecondary wrap>{onchainNote}</TextSecondary> : null}
       </RouteCard>
-      <RouteCard icon={<Zap size={18} />} title={t('ownAlias.lightningTitle')}>
+      <RouteCard
+        icon={<Zap size={18} strokeWidth={1.85} />}
+        title={t('ownAlias.lightningTitle')}
+        valid={parsed.lightning?.ok}
+        index={2}
+      >
         <Input
           label={t('ownAlias.lightningLabel')}
           value={draft.lightning}
@@ -145,7 +172,7 @@ export default function RoutesForm({
         />
         <TextSecondary wrap>{t('ownAlias.approved', { providers: LIGHTNING_PROVIDERS.join(', ') })}</TextSecondary>
         {manage ? (
-          <>
+          <div className='own-alias-route__manage'>
             <Input
               label={t('ownAlias.fallbackLabel')}
               value={draft.fallback ?? ''}
@@ -171,14 +198,20 @@ export default function RoutesForm({
                 testId='alias-lightning-enabled'
               />
             ) : null}
-          </>
+          </div>
         ) : null}
       </RouteCard>
-      <RouteCard icon={<Orbit size={18} />} title={t('ownAlias.arkTitle')} badge={t('ownAlias.comingSoon')} disabled>
+      <RouteCard
+        icon={<Orbit size={18} strokeWidth={1.85} />}
+        title={t('ownAlias.arkTitle')}
+        badge={t('ownAlias.comingSoon')}
+        disabled
+        index={3}
+      >
         <TextSecondary wrap>{t('ownAlias.arkHint')}</TextSecondary>
       </RouteCard>
       {showErrors && !parsed.onchain && !parsed.lightning ? (
-        <p role='alert' className='own-alias-error'>
+        <p role='alert' className='own-alias-error dw-ap-callout dw-ap-callout--danger'>
           {routeErrorText('no_routes', t)}
         </p>
       ) : null}

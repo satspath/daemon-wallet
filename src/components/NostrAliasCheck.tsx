@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
+import { AlertCircle, CheckCircle2, ChevronDown, ShieldCheck } from 'lucide-react'
 import { useTranslation } from '../providers/language'
 import { canonicalizeSatspathAlias } from '../lib/satspathHistory'
 import { verifyNostrAlias } from '../lib/nostrAlias'
 import { checkAliasKeys } from '../lib/aliasKeyStatus'
 import type { AliasPublicKeys } from '../lib/aliasRails'
 import Button from './Button'
+import './alias-ui.css'
 
 /** A user-initiated directory lookup. The result never enters the send or key stores. */
 export default function NostrAliasCheck({
@@ -68,29 +70,48 @@ export default function NostrAliasCheck({
     }
   }
   return (
-    <details className='rounded-xl border border-border px-3 py-2 text-xs'>
-      <summary className='cursor-pointer font-semibold'>{t('alias.nostrCheck')}</summary>
-      <div className='mt-3 flex flex-col gap-2'>
-        <p className='text-muted-foreground'>{t('alias.nostrNotice')}</p>
-        {aliases.map((name) => (
-          <button
-            type='button'
-            key={name}
-            disabled={busy}
-            aria-pressed={input === name}
-            className='min-h-11 rounded-lg border border-border p-2 font-mono break-all aria-pressed:bg-muted'
-            onClick={() => {
-              setInput(name)
-              setResult(undefined)
-            }}
-          >
-            {name}
-          </button>
-        ))}
-        <label>
-          {t('satspath.aliasLabel')}
+    <details className='dw-ap-disclosure text-xs'>
+      <summary className='dw-ap-disclosure__summary'>
+        <span className='dw-ap-disclosure__icon' aria-hidden='true'>
+          <ShieldCheck size={15} strokeWidth={1.75} aria-hidden />
+        </span>
+        {t('alias.nostrCheck')}
+        <span className='dw-ap-disclosure__chevron' aria-hidden='true'>
+          <ChevronDown size={16} strokeWidth={1.75} aria-hidden />
+        </span>
+      </summary>
+      <div className='flex flex-col gap-3 px-3.5 pt-1 pb-3.5'>
+        <p className='m-0 text-xs leading-relaxed text-[var(--dw-muted)]'>{t('alias.nostrNotice')}</p>
+        {aliases.length > 0 ? (
+          <div className='flex flex-wrap gap-2'>
+            {aliases.map((name) => {
+              const selected = input === name
+              return (
+                <button
+                  type='button'
+                  key={name}
+                  disabled={busy}
+                  aria-pressed={selected}
+                  className={
+                    selected
+                      ? 'min-h-11 max-w-full cursor-pointer rounded-full border border-primary bg-primary px-3.5 font-mono text-xs break-all text-primary-foreground transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] disabled:cursor-not-allowed disabled:opacity-50'
+                      : 'min-h-11 max-w-full cursor-pointer rounded-full border border-[var(--dw-rule-strong)] bg-[var(--dw-surface)] px-3.5 font-mono text-xs break-all text-[var(--dw-text)] transition-colors hover:bg-[var(--dw-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] disabled:cursor-not-allowed disabled:opacity-50'
+                  }
+                  onClick={() => {
+                    setInput(name)
+                    setResult(undefined)
+                  }}
+                >
+                  {name}
+                </button>
+              )
+            })}
+          </div>
+        ) : null}
+        <label className='flex flex-col gap-1.5'>
+          <span className='dw-ap-eyebrow'>{t('satspath.aliasLabel')}</span>
           <input
-            className='mt-1 w-full rounded-lg border border-border bg-background p-2'
+            className='min-h-11 w-full rounded-xl border border-[var(--dw-rule-strong)] bg-background px-3 font-mono text-xs text-[var(--dw-text)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] disabled:opacity-50'
             autoComplete='off'
             spellCheck={false}
             disabled={busy}
@@ -102,10 +123,10 @@ export default function NostrAliasCheck({
             }}
           />
         </label>
-        <label>
-          {t('alias.nostrPin')}
+        <label className='flex flex-col gap-1.5'>
+          <span className='dw-ap-eyebrow'>{t('alias.nostrPin')}</span>
           <input
-            className='mt-1 w-full rounded-lg border border-border bg-background p-2 font-mono'
+            className='min-h-11 w-full rounded-xl border border-[var(--dw-rule-strong)] bg-background px-3 font-mono text-xs text-[var(--dw-text)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] disabled:opacity-50'
             autoComplete='off'
             spellCheck={false}
             disabled={busy}
@@ -119,13 +140,35 @@ export default function NostrAliasCheck({
         </label>
         <Button label={t('alias.nostrCheck')} onClick={check} disabled={busy || !validName || !validPin} />
         {result !== undefined ? (
-          <p role='status' className='break-all select-all'>
-            {result ? t('alias.nostrOk') + ' ' + result : t('alias.nostrFail')}
-            {result && keys ? (
-              <span data-testid='alias-key-status' className='mt-2 block font-semibold'>
-                {alias} · {messages[keys]}
-              </span>
-            ) : null}
+          <p
+            role='status'
+            className={
+              result
+                ? 'dw-ap-callout dw-ap-callout--success dw-ap-enter m-0 flex items-start gap-2'
+                : 'dw-ap-callout dw-ap-callout--danger dw-ap-enter m-0 flex items-start gap-2'
+            }
+          >
+            {result ? (
+              <CheckCircle2
+                size={15}
+                strokeWidth={1.85}
+                aria-hidden
+                className='mt-0.5 shrink-0 text-[var(--success)]'
+              />
+            ) : (
+              <AlertCircle size={15} strokeWidth={1.85} aria-hidden className='mt-0.5 shrink-0' />
+            )}
+            <span className='min-w-0 flex-1 break-all select-all'>
+              {result ? t('alias.nostrOk') + ' ' + result : t('alias.nostrFail')}
+              {result && keys ? (
+                <span
+                  data-testid='alias-key-status'
+                  className='mt-2 block border-t border-[var(--dw-rule)] pt-2 font-mono text-[11px] font-semibold text-[var(--dw-text)]'
+                >
+                  {alias} · {messages[keys]}
+                </span>
+              ) : null}
+            </span>
           </p>
         ) : null}
       </div>

@@ -1,6 +1,20 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useId, useMemo, useRef, useState } from 'react'
 import type { ServiceWorkerWallet } from '@arkade-os/sdk'
-import { RefreshCw } from 'lucide-react'
+import {
+  AlertCircle,
+  Bitcoin,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  Clock,
+  Copy,
+  KeyRound,
+  Loader2,
+  Orbit,
+  QrCode,
+  RefreshCw,
+  Zap,
+} from 'lucide-react'
 import { Switch } from '@/components/ui/switch'
 import { detectAliasKeys } from '../lib/detectAliasKeys'
 import { isPilotAddress } from '../lib/aliasClaim'
@@ -31,7 +45,8 @@ import { OperatorContext } from '../providers/operator'
 import Bip353Panel from './Bip353Panel'
 import Button from './Button'
 import LightningAliasCheck from './LightningAliasCheck'
-import QrCode from './QrCode'
+import QrCodeDisplay from './QrCode'
+import './alias-ui.css'
 
 type RailKey = keyof AliasRailsFlags
 type LightningMode = 'keep' | 'external' | 'native'
@@ -481,10 +496,15 @@ function AliasRailsEditor({
     void loadRails()
   }
 
-  const railMeta: Record<RailKey, { label: string; id: string; testId: string }> = {
-    lightning: { label: t('receive.methodLightning'), id: lightningId, testId: 'alias-rail-lightning' },
-    ark: { label: t('receive.methodArkade'), id: arkId, testId: 'alias-rail-ark' },
-    onchain: { label: `${t('receive.methodBitcoin')} on-chain`, id: onchainId, testId: 'alias-rail-onchain' },
+  const railMeta: Record<RailKey, { label: string; id: string; testId: string; icon: typeof Zap }> = {
+    lightning: { label: t('receive.methodLightning'), id: lightningId, testId: 'alias-rail-lightning', icon: Zap },
+    ark: { label: t('receive.methodArkade'), id: arkId, testId: 'alias-rail-ark', icon: Orbit },
+    onchain: {
+      label: `${t('receive.methodBitcoin')} on-chain`,
+      id: onchainId,
+      testId: 'alias-rail-onchain',
+      icon: Bitcoin,
+    },
   }
 
   return (
@@ -492,50 +512,67 @@ function AliasRailsEditor({
       tabIndex={-1}
       aria-label={t('alias.railsTitle')}
       data-testid='alias-rails-section'
-      className='flex flex-col gap-2 rounded-[12px] border border-border bg-background p-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)]'
+      className='flex flex-col gap-3 rounded-[14px] border border-[var(--dw-rule)] bg-background p-3.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)]'
     >
-      <div className='flex items-center justify-between gap-2'>
-        <h3 className='font-heading text-xs font-semibold text-foreground'>{t('alias.railsTitle')}</h3>
+      <div className='flex items-center justify-between gap-3'>
+        <h3 className='m-0 font-heading text-sm font-semibold tracking-[-0.02em] text-foreground'>
+          {t('alias.railsTitle')}
+        </h3>
         <button
           type='button'
           data-testid='alias-rails-refresh'
           disabled={loading || saving}
           onClick={() => void loadRails()}
-          className='inline-flex min-h-9 shrink-0 items-center gap-1 rounded-[8px] border border-border bg-card px-2 font-mono text-[10px] text-foreground uppercase hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] disabled:opacity-50'
+          className='inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-[var(--dw-rule-strong)] bg-[var(--dw-surface)] px-3.5 font-mono text-[11px] font-medium tracking-[0.04em] text-[var(--dw-text)] uppercase transition-colors hover:bg-[var(--dw-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] disabled:cursor-not-allowed disabled:opacity-50'
         >
-          <RefreshCw size={12} strokeWidth={1.75} aria-hidden className={loading ? 'animate-spin' : undefined} />
+          <RefreshCw
+            size={13}
+            strokeWidth={1.85}
+            aria-hidden
+            className={loading ? 'motion-safe:animate-spin' : undefined}
+          />
           <span>{t('alias.railsRefresh')}</span>
         </button>
       </div>
 
-      <p className='text-[11px] leading-snug text-muted-foreground'>{t('alias.railsScopeNotice')}</p>
+      <p className='m-0 text-xs leading-relaxed text-[var(--dw-muted)]'>{t('alias.railsScopeNotice')}</p>
 
       <label htmlFor={selectId} className='sr-only'>
         {t('alias.railsSelectLabel')}
       </label>
-      <select
-        id={selectId}
-        data-testid='alias-rails-select'
-        value={alias}
-        disabled={saving}
-        onChange={(e) => onSelectAlias(e.target.value)}
-        className='h-10 w-full min-w-0 rounded-[8px] border border-border bg-card px-2.5 font-mono text-xs text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] disabled:opacity-60'
-      >
-        {aliases.map((name) => (
-          <option key={name} value={name}>
-            {name}
-          </option>
-        ))}
-      </select>
+      <div className='dw-ap-select-wrap'>
+        <select
+          id={selectId}
+          data-testid='alias-rails-select'
+          value={alias}
+          disabled={saving}
+          onChange={(e) => onSelectAlias(e.target.value)}
+          className='min-h-11 w-full min-w-0 cursor-pointer rounded-xl border border-[var(--dw-rule-strong)] bg-[var(--dw-plate-bg)] px-3 font-mono text-xs text-[var(--dw-text)] transition-colors hover:border-[var(--dw-plate-rim)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] disabled:cursor-not-allowed disabled:opacity-60'
+        >
+          {aliases.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </div>
 
       {saving ? (
         <p
           role='status'
           aria-live='polite'
           data-testid='alias-rails-signing'
-          className='rounded-[8px] border border-border bg-card px-2.5 py-1.5 text-[11px] leading-snug text-foreground'
+          className='dw-ap-callout dw-ap-callout--info m-0 flex items-center gap-2 text-xs leading-snug'
         >
-          {savePhase === 'posting' ? t('alias.railsPostingStatus') : t('alias.railsSigningStatus')}
+          <Loader2
+            size={14}
+            strokeWidth={1.85}
+            aria-hidden
+            className='shrink-0 text-[var(--dw-muted)] motion-safe:animate-spin'
+          />
+          <span className='min-w-0'>
+            {savePhase === 'posting' ? t('alias.railsPostingStatus') : t('alias.railsSigningStatus')}
+          </span>
         </p>
       ) : null}
 
@@ -544,9 +581,12 @@ function AliasRailsEditor({
           role='status'
           aria-live='polite'
           data-testid='alias-rails-pending'
-          className='rounded-[8px] border border-border bg-card px-2.5 py-1.5 text-[11px] leading-snug text-foreground'
+          className='dw-ap-callout dw-ap-callout--warning m-0 flex items-start gap-2 text-xs leading-snug'
         >
-          <span className='font-mono font-semibold wrap-anywhere'>{alias}</span> · {t('alias.railsPendingNotice')}
+          <Clock size={14} strokeWidth={1.85} aria-hidden className='mt-0.5 shrink-0 text-[var(--warning)]' />
+          <span className='min-w-0'>
+            <span className='font-mono font-semibold wrap-anywhere'>{alias}</span> · {t('alias.railsPendingNotice')}
+          </span>
         </p>
       ) : null}
 
@@ -555,30 +595,48 @@ function AliasRailsEditor({
           role='status'
           aria-live='polite'
           data-testid='alias-rails-confirmed'
-          className='flex flex-col gap-1 rounded-[8px] border border-border bg-card px-2.5 py-2 text-xs leading-snug wrap-anywhere text-foreground'
+          className='dw-ap-callout dw-ap-callout--success dw-ap-enter flex items-start gap-2 text-xs leading-snug wrap-anywhere'
         >
-          <p>{t('alias.railsConfirmedNotice', { alias: confirmed.alias })}</p>
-          {confirmed.rails.lightning && !confirmed.hasBolt12 ? (
-            <p className='font-mono wrap-anywhere text-muted-foreground'>
-              {confirmed.lightningAddress === undefined
-                ? t('alias.railsConfirmedNative')
-                : t('alias.railsConfirmedExternal', { destination: confirmed.lightningAddress })}
+          <CheckCircle2 size={15} strokeWidth={1.85} aria-hidden className='mt-0.5 shrink-0 text-[var(--success)]' />
+          <div className='flex min-w-0 flex-1 flex-col gap-1'>
+            <p className='m-0 font-medium text-[var(--dw-text)]'>
+              {t('alias.railsConfirmedNotice', { alias: confirmed.alias })}
             </p>
-          ) : null}
+            {confirmed.rails.lightning && !confirmed.hasBolt12 ? (
+              <p className='m-0 font-mono text-[11px] wrap-anywhere text-[var(--dw-muted)]'>
+                {confirmed.lightningAddress === undefined
+                  ? t('alias.railsConfirmedNative')
+                  : t('alias.railsConfirmedExternal', { destination: confirmed.lightningAddress })}
+              </p>
+            ) : null}
+          </div>
         </div>
       ) : null}
 
       {state && draft ? (
-        <div className='flex flex-col divide-y divide-border rounded-[10px] border border-border bg-card'>
+        <div className='dw-ap-card flex flex-col divide-y divide-[var(--dw-rule)] overflow-hidden'>
           {RAIL_ORDER.map((rail) => {
             const meta = railMeta[rail]
+            const Icon = meta.icon
             const checked = draft[rail]
             const isLast = checked && activeCount <= 1
             return (
-              <div key={rail} className='flex min-h-[44px] items-center justify-between gap-3 px-3'>
-                <span id={meta.id} className='text-xs font-medium text-foreground'>
-                  {meta.label}
-                </span>
+              <div key={rail} className='flex min-h-12 items-center justify-between gap-3 px-3 py-2'>
+                <div className='flex min-w-0 items-center gap-2.5'>
+                  <span
+                    aria-hidden
+                    className={
+                      checked
+                        ? 'inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-[var(--dw-rule-strong)] bg-[var(--dw-tint)] text-[var(--dw-text)] transition-colors'
+                        : 'inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-[var(--dw-rule)] bg-[var(--dw-tint)] text-[var(--dw-muted)] opacity-70 transition-colors'
+                    }
+                  >
+                    <Icon size={15} strokeWidth={1.75} aria-hidden />
+                  </span>
+                  <span id={meta.id} className='min-w-0 text-[13px] leading-snug font-medium text-[var(--dw-text)]'>
+                    {meta.label}
+                  </span>
+                </div>
                 <Switch
                   checked={checked}
                   disabled={locked || isLast}
@@ -593,8 +651,13 @@ function AliasRailsEditor({
           })}
         </div>
       ) : loading ? (
-        <p role='status' data-testid='alias-rails-loading' className='font-mono text-xs text-muted-foreground'>
-          {t('alias.railsLoading')}
+        <p
+          role='status'
+          data-testid='alias-rails-loading'
+          className='dw-ap-well m-0 flex items-center gap-2 px-3 py-2.5 text-xs text-[var(--dw-muted)]'
+        >
+          <Loader2 size={14} strokeWidth={1.85} aria-hidden className='shrink-0 motion-safe:animate-spin' />
+          <span>{t('alias.railsLoading')}</span>
         </p>
       ) : null}
 
@@ -603,28 +666,34 @@ function AliasRailsEditor({
             const btcAlias = btcRecordAlias(alias)
             if (!btcAlias) return null
             return (
-              <div
-                data-testid='alias-rails-btc-alias'
-                className='flex flex-col gap-1.5 rounded-[10px] border border-border bg-card p-3'
-              >
+              <div data-testid='alias-rails-btc-alias' className='dw-ap-card flex flex-col gap-2.5 p-3'>
                 <div className='flex items-center justify-between gap-2'>
-                  <span className='text-[11px] font-semibold text-foreground'>{t('alias.onchainBip353Label')}</span>
+                  <span className='dw-ap-eyebrow'>{t('alias.onchainBip353Label')}</span>
                   <button
                     type='button'
                     data-testid='alias-rails-btc-copy'
                     onClick={() => void handleCopyBtcAlias(btcAlias)}
-                    className='inline-flex min-h-9 shrink-0 items-center rounded-[8px] border border-border bg-background px-2 font-mono text-[10px] text-foreground uppercase hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)]'
+                    className={
+                      btcCopied
+                        ? 'inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-[var(--success)]/35 bg-[var(--success)]/10 px-3.5 font-mono text-[11px] font-medium text-[var(--success)] uppercase transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)]'
+                        : 'inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-[var(--dw-rule-strong)] bg-background px-3.5 font-mono text-[11px] font-medium text-[var(--dw-text)] uppercase transition-colors hover:bg-[var(--dw-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)]'
+                    }
                   >
-                    {btcCopied ? t('common.copied') : t('common.copy')}
+                    {btcCopied ? (
+                      <Check size={13} strokeWidth={2} aria-hidden className='dw-ap-pop' />
+                    ) : (
+                      <Copy size={13} strokeWidth={1.75} aria-hidden />
+                    )}
+                    <span>{btcCopied ? t('common.copied') : t('common.copy')}</span>
                   </button>
                 </div>
                 <code
                   data-testid='alias-rails-btc-value'
-                  className='font-mono text-xs break-all text-foreground select-all'
+                  className='dw-ap-well block px-2.5 py-2 text-xs leading-relaxed break-all select-all'
                 >
                   {btcAlias}
                 </code>
-                <p className='text-[11px] leading-snug text-muted-foreground'>{t('alias.onchainBip353Hint')}</p>
+                <p className='m-0 text-[11px] leading-relaxed text-[var(--dw-muted)]'>{t('alias.onchainBip353Hint')}</p>
               </div>
             )
           })()
@@ -633,18 +702,24 @@ function AliasRailsEditor({
       {showReceiverSection && state && draft ? (
         <fieldset
           data-testid='alias-rails-lightning-receiver'
-          className='flex min-w-0 flex-col gap-2 rounded-[10px] border border-border bg-card p-3'
+          className='dw-ap-card m-0 flex min-w-0 flex-col gap-2.5 p-3'
         >
-          <legend className='max-w-full px-1 text-xs font-semibold wrap-anywhere text-foreground'>
+          <legend className='max-w-full px-1.5 text-xs font-semibold wrap-anywhere text-[var(--dw-text)]'>
             {t('alias.railsLightningLegend', { alias })}
           </legend>
 
           {state.hasBolt12 ? (
-            <p data-testid='alias-rails-bolt12-locked' className='text-[11px] leading-snug text-muted-foreground'>
+            <p
+              data-testid='alias-rails-bolt12-locked'
+              className='m-0 text-[11px] leading-relaxed text-[var(--dw-muted)]'
+            >
               {t('alias.railsLightningBolt12Locked')}
             </p>
           ) : !draft.lightning ? (
-            <p data-testid='alias-rails-lightning-disabled' className='text-[11px] leading-snug text-muted-foreground'>
+            <p
+              data-testid='alias-rails-lightning-disabled'
+              className='m-0 text-[11px] leading-relaxed text-[var(--dw-muted)]'
+            >
               {t('alias.railsLightningDisabledNote')}
             </p>
           ) : (
@@ -652,7 +727,7 @@ function AliasRailsEditor({
               {state.rails.lightning ? (
                 <p
                   data-testid='alias-rails-current-receiver'
-                  className='text-[11px] leading-snug wrap-anywhere text-muted-foreground'
+                  className='m-0 text-[11px] leading-relaxed wrap-anywhere text-[var(--dw-muted)]'
                 >
                   {state.lightningAddress
                     ? t('alias.railsLightningCurrentExternal', { address: state.lightningAddress })
@@ -660,8 +735,8 @@ function AliasRailsEditor({
                 </p>
               ) : null}
 
-              <div className='flex flex-col gap-1.5'>
-                <label className='flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-[8px] border border-border bg-background px-2.5 py-2 text-xs text-foreground'>
+              <div className='flex flex-col gap-2'>
+                <label className='dw-ap-radio-card text-xs'>
                   <input
                     type='radio'
                     name={receiverGroupName}
@@ -670,13 +745,13 @@ function AliasRailsEditor({
                     disabled={locked}
                     onChange={() => handleLightningModeChange('keep')}
                     data-testid='alias-rails-ln-keep'
-                    className='size-4 shrink-0 accent-foreground'
+                    className='mt-0.5 size-4 shrink-0 accent-[var(--dw-signal)]'
                   />
                   <span className='min-w-0 leading-snug'>{t('alias.railsLightningKeepOption')}</span>
                 </label>
 
                 {canSelectExternal && validBlinkProposal ? (
-                  <label className='flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-[8px] border border-border bg-background px-2.5 py-2 text-xs text-foreground'>
+                  <label className='dw-ap-radio-card text-xs'>
                     <input
                       type='radio'
                       name={receiverGroupName}
@@ -685,16 +760,16 @@ function AliasRailsEditor({
                       disabled={locked}
                       onChange={() => handleLightningModeChange('external')}
                       data-testid='alias-rails-ln-external'
-                      className='size-4 shrink-0 accent-foreground'
+                      className='mt-0.5 size-4 shrink-0 accent-[var(--dw-signal)]'
                     />
-                    <span className='min-w-0 wrap-anywhere leading-snug'>
+                    <span className='min-w-0 leading-snug wrap-anywhere'>
                       {t('alias.railsLightningUseSaved', { address: validBlinkProposal })}
                     </span>
                   </label>
                 ) : null}
 
                 {canSelectNative ? (
-                  <label className='flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-[8px] border border-border bg-background px-2.5 py-2 text-xs text-foreground'>
+                  <label className='dw-ap-radio-card text-xs'>
                     <input
                       type='radio'
                       name={receiverGroupName}
@@ -703,7 +778,7 @@ function AliasRailsEditor({
                       disabled={locked}
                       onChange={() => handleLightningModeChange('native')}
                       data-testid='alias-rails-ln-native'
-                      className='size-4 shrink-0 accent-foreground'
+                      className='mt-0.5 size-4 shrink-0 accent-[var(--dw-signal)]'
                     />
                     <span className='min-w-0 leading-snug'>{t('alias.railsLightningNativeOption')}</span>
                   </label>
@@ -711,7 +786,10 @@ function AliasRailsEditor({
               </div>
 
               {savedLightningAddress && !validBlinkProposal ? (
-                <p data-testid='alias-rails-blink-only-note' className='text-[11px] leading-snug text-muted-foreground'>
+                <p
+                  data-testid='alias-rails-blink-only-note'
+                  className='m-0 text-[11px] leading-relaxed text-[var(--dw-muted)]'
+                >
                   {t('alias.railsLightningOnlyBlink')}
                 </p>
               ) : null}
@@ -721,13 +799,23 @@ function AliasRailsEditor({
       ) : null}
 
       {state?.rails.lightning && !isPending && !digestMismatch ? (
-        <details data-testid='alias-rails-lnurl' className='rounded-[10px] border border-border bg-card p-3'>
-          <summary className='cursor-pointer text-xs font-semibold text-foreground'>
-            {t('lightningAlias.title')}
+        <details data-testid='alias-rails-lnurl' className='dw-ap-disclosure'>
+          <summary className='dw-ap-disclosure__summary'>
+            <span className='dw-ap-disclosure__icon' aria-hidden='true'>
+              <QrCode size={15} strokeWidth={1.75} aria-hidden />
+            </span>
+            <span>{t('lightningAlias.title')}</span>
+            <span className='dw-ap-disclosure__chevron' aria-hidden='true'>
+              <ChevronDown size={16} strokeWidth={1.75} aria-hidden />
+            </span>
           </summary>
-          <div className='mt-3 flex flex-col gap-2'>
-            <QrCode value={`lightning:${lightningAliasLnurl(alias)}`} />
-            <p className='text-[11px] leading-snug text-muted-foreground'>{t('lightningAlias.hint')}</p>
+          <div className='flex flex-col gap-3 px-3 pt-1 pb-3.5'>
+            <div className='mx-auto w-full max-w-[16rem] rounded-xl border border-[var(--dw-rule)] bg-background p-3'>
+              <QrCodeDisplay value={`lightning:${lightningAliasLnurl(alias)}`} />
+            </div>
+            <p className='m-0 text-center text-[11px] leading-relaxed text-[var(--dw-muted)]'>
+              {t('lightningAlias.hint')}
+            </p>
             <Button
               secondary
               label={t('lightningAlias.copy')}
@@ -743,10 +831,10 @@ function AliasRailsEditor({
         <div
           role='note'
           data-testid='alias-rails-destination-review'
-          className='flex flex-col gap-1 rounded-[10px] border border-border bg-card p-3 text-[11px] leading-snug text-foreground'
+          className='dw-ap-callout dw-ap-callout--info flex flex-col gap-1'
         >
-          <p className='font-semibold'>{t('alias.railsReviewHeading')}</p>
-          <p className='wrap-anywhere'>
+          <p className='m-0 text-xs font-semibold text-[var(--dw-text)]'>{t('alias.railsReviewHeading')}</p>
+          <p className='m-0 text-xs leading-relaxed wrap-anywhere text-[var(--dw-muted)]'>
             {requestedLightningAddress === null
               ? t('alias.railsReviewNative', { alias })
               : t('alias.railsReviewExternal', { alias, address: requestedLightningAddress })}
@@ -755,7 +843,7 @@ function AliasRailsEditor({
       ) : null}
 
       {state && draft && (isDirty || activeCount <= 1) ? (
-        <p id={minHintId} className='text-[11px] leading-snug text-muted-foreground'>
+        <p id={minHintId} className='m-0 px-0.5 text-[11px] leading-snug text-[var(--dw-muted)]'>
           {isDirty && !isPending ? t('alias.railsUnsavedHint') : t('alias.railsMinimumHint')}
         </p>
       ) : null}
@@ -764,9 +852,10 @@ function AliasRailsEditor({
         <p
           role='alert'
           data-testid='alias-rails-error'
-          className='rounded-[8px] border border-[var(--brand-red-text)]/35 bg-card px-2.5 py-1.5 text-[11px] leading-snug text-[var(--brand-red-text)]'
+          className='dw-ap-callout dw-ap-callout--danger m-0 flex items-start gap-2 text-xs leading-snug'
         >
-          {error}
+          <AlertCircle size={15} strokeWidth={1.85} aria-hidden className='mt-0.5 shrink-0' />
+          <span className='min-w-0'>{error}</span>
         </p>
       ) : null}
 
@@ -774,11 +863,20 @@ function AliasRailsEditor({
       canSign &&
       !digestMismatch &&
       (!state.publicKeys?.identityPubkey || (state.rails.ark && !state.publicKeys.arkadeOperatorPubkey)) ? (
-        <div className='space-y-2'>
-          <p className='text-xs text-muted-foreground'>
-            {t(state.rails.ark ? 'alias.autoKeyArk' : 'alias.autoKeyIdentity')}
-          </p>
+        <div className='dw-ap-plate flex flex-col gap-2.5 p-3.5'>
+          <div className='flex items-start gap-2.5'>
+            <span
+              aria-hidden
+              className='inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-[var(--dw-rule)] bg-[var(--dw-tint)] text-[var(--dw-muted)]'
+            >
+              <KeyRound size={15} strokeWidth={1.75} aria-hidden />
+            </span>
+            <p className='m-0 min-w-0 text-xs leading-relaxed text-[var(--dw-muted)]'>
+              {t(state.rails.ark ? 'alias.autoKeyArk' : 'alias.autoKeyIdentity')}
+            </p>
+          </div>
           <Button
+            className='dw-ap-btn-shine'
             label={t('alias.autoKeyPublish', { alias })}
             disabled={locked || isDirty}
             testId='alias-auto-keys'
@@ -787,39 +885,64 @@ function AliasRailsEditor({
         </div>
       ) : null}
       {state && !digestMismatch && (changedKeys || state.publicKeys) ? (
-        <div className='space-y-2 rounded-lg border border-border p-3 text-xs'>
-          <strong>
+        <div className='dw-ap-card flex flex-col gap-2.5 p-3 text-xs'>
+          <strong className='font-heading text-[13px] font-semibold wrap-anywhere text-[var(--dw-text)]'>
             {t('alias.tabKeys')} · {alias}
           </strong>
-          <details>
-            <summary>{t('alias.manualKeyOptions')}</summary>
-            {publicKeyFields.map((field, i) =>
-              !state.publicKeys?.[field] && !proposal[field] ? null : (
-                <div key={field} className='break-all'>
-                  {t((['alias.keysIdentityLabel', 'alias.keysLightningLabel', 'alias.keysOperatorLabel'] as const)[i])}
-                  <code className='block'>{state.publicKeys?.[field] ?? '—'}</code>
-                  {state.publicKeys?.[field] !== proposal[field] && (
-                    <code className='block'>→ {proposal[field] ?? '—'}</code>
-                  )}
-                </div>
-              ),
-            )}
-            {changedKeys ? (
-              <label className='flex gap-2'>
-                <input
-                  type='checkbox'
-                  data-testid='alias-publish-keys'
-                  disabled={locked}
-                  checked={includeKeys}
-                  onChange={(e) => setApproval(e.target.checked ? review : undefined)}
-                />
-                {t('alias.publishKeys')}
-              </label>
-            ) : null}
+          <details className='dw-ap-disclosure'>
+            <summary className='dw-ap-disclosure__summary'>
+              <span className='dw-ap-disclosure__icon' aria-hidden='true'>
+                <KeyRound size={15} strokeWidth={1.75} aria-hidden />
+              </span>
+              <span>{t('alias.manualKeyOptions')}</span>
+              <span className='dw-ap-disclosure__chevron' aria-hidden='true'>
+                <ChevronDown size={16} strokeWidth={1.75} aria-hidden />
+              </span>
+            </summary>
+            <div className='flex flex-col gap-2.5 px-3 pt-1 pb-3'>
+              {publicKeyFields.map((field, i) =>
+                !state.publicKeys?.[field] && !proposal[field] ? null : (
+                  <div
+                    key={field}
+                    className='flex flex-col gap-1.5 border-t border-[var(--dw-rule)] pt-2.5 first:border-t-0 first:pt-0'
+                  >
+                    <span className='dw-ap-eyebrow'>
+                      {t(
+                        (['alias.keysIdentityLabel', 'alias.keysLightningLabel', 'alias.keysOperatorLabel'] as const)[
+                          i
+                        ],
+                      )}
+                    </span>
+                    <code className='dw-ap-well block px-2.5 py-2 text-[11px] leading-relaxed break-all'>
+                      <span className='text-[var(--dw-muted)]'>{state.publicKeys?.[field] ?? '—'}</span>
+                    </code>
+                    {state.publicKeys?.[field] !== proposal[field] && (
+                      <code className='block rounded-lg border border-[var(--dw-plate-rim)] border-l-2 border-l-[var(--dw-signal)] bg-[var(--dw-plate-bg)] px-2.5 py-2 font-mono text-[11px] leading-relaxed break-all text-[var(--dw-text)]'>
+                        → {proposal[field] ?? '—'}
+                      </code>
+                    )}
+                  </div>
+                ),
+              )}
+              {changedKeys ? (
+                <label className='dw-ap-radio-card items-center text-xs font-medium'>
+                  <input
+                    type='checkbox'
+                    data-testid='alias-publish-keys'
+                    disabled={locked}
+                    checked={includeKeys}
+                    onChange={(e) => setApproval(e.target.checked ? review : undefined)}
+                    className='size-4 shrink-0 accent-[var(--dw-signal)]'
+                  />
+                  <span className='min-w-0 leading-snug'>{t('alias.publishKeys')}</span>
+                </label>
+              ) : null}
+            </div>
           </details>
         </div>
       ) : null}
       <Button
+        className='dw-ap-btn-shine'
         label={saving ? t('alias.railsSaving') : t('alias.railsSaveAction')}
         disabled={locked || !isDirty || !draft || !hasActiveRail(draft) || !canSign}
         loading={saving}

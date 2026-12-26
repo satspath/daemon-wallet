@@ -1,5 +1,5 @@
-import { useContext, useEffect, useMemo, useState } from 'react'
-import { Copy, Pencil, RefreshCw, LogOut } from 'lucide-react'
+import { type CSSProperties, useContext, useEffect, useMemo, useState } from 'react'
+import { ArrowDown, Bitcoin, Check, Copy, LogOut, Orbit, Pencil, RefreshCw, Zap } from 'lucide-react'
 import Bip353Panel from '../../components/Bip353Panel'
 import Button from '../../components/Button'
 import ButtonsOnBottom from '../../components/ButtonsOnBottom'
@@ -28,8 +28,10 @@ import { lightningAliasLnurl } from '../../lib/lightningAlias'
 import RoutesForm, { draftFromRoutes, parseDraft, type RoutesDraft } from './RoutesForm'
 import { controlErrorText } from './messages'
 import '../Wallet/home-en-registro.css'
+import '../../components/alias-ui.css'
 import './alias.css'
 
+const stagger = (index: number) => ({ '--i': index }) as CSSProperties
 const isHostedService = () => window.location.hostname === 'daemon.satspath.com'
 
 /**
@@ -44,34 +46,50 @@ function RouteSummary({ routes }: { routes: ExternalRoutes }) {
   const { onchain, lightning } = publicRoutes(routes)
   const count = onchain?.addresses.length ?? 0
   return (
-    <dl className='own-alias-review'>
-      <dt>{t('ownAlias.lightningTitle')}</dt>
-      <dd>
-        {lightning ? (
-          <>
-            <code>{lightning.address ?? lightning.lnurl}</code>
-            {lightning.fallback ? (
-              <p className='own-alias-muted m-0 wrap-anywhere'>
-                {t('ownAlias.backup', { address: lightning.fallback })}
-              </p>
-            ) : null}
-            {lightning.enabled === false ? <p className='own-alias-muted m-0'>{t('ownAlias.off')}</p> : null}
-          </>
-        ) : (
-          <span className='own-alias-muted'>{t('ownAlias.notSet')}</span>
-        )}
-      </dd>
-      <dt>{t('ownAlias.onchainTitle')}</dt>
-      <dd>
-        {onchain ? (
-          <>
-            <code>{onchain.addresses[0]}</code>
-            {count > 1 ? <p className='own-alias-muted m-0'>{t('ownAlias.addressOf', { index: 1, count })}</p> : null}
-          </>
-        ) : (
-          <span className='own-alias-muted'>{t('ownAlias.notSet')}</span>
-        )}
-      </dd>
+    <dl className='own-alias-review own-alias-ledger'>
+      <div className='own-alias-ledger__row'>
+        <dt className='own-alias-ledger__term'>
+          <span className='own-alias-ledger__icon' aria-hidden='true'>
+            <Zap size={15} strokeWidth={1.9} />
+          </span>
+          <span>{t('ownAlias.lightningTitle')}</span>
+        </dt>
+        <dd className='own-alias-ledger__val'>
+          {lightning ? (
+            <>
+              <code className='dw-ap-well own-alias-code'>{lightning.address ?? lightning.lnurl}</code>
+              {lightning.fallback ? (
+                <p className='own-alias-muted m-0 wrap-anywhere'>
+                  {t('ownAlias.backup', { address: lightning.fallback })}
+                </p>
+              ) : null}
+              {lightning.enabled === false ? <p className='own-alias-muted m-0'>{t('ownAlias.off')}</p> : null}
+            </>
+          ) : (
+            <span className='own-alias-muted'>{t('ownAlias.notSet')}</span>
+          )}
+        </dd>
+      </div>
+      <div className='own-alias-ledger__row'>
+        <dt className='own-alias-ledger__term'>
+          <span className='own-alias-ledger__icon' aria-hidden='true'>
+            <Bitcoin size={15} strokeWidth={1.9} />
+          </span>
+          <span>{t('ownAlias.onchainTitle')}</span>
+        </dt>
+        <dd className='own-alias-ledger__val'>
+          {onchain ? (
+            <>
+              <code className='dw-ap-well own-alias-code'>{onchain.addresses[0]}</code>
+              {count > 1 ? (
+                <p className='own-alias-muted own-alias-tabular m-0'>{t('ownAlias.addressOf', { index: 1, count })}</p>
+              ) : null}
+            </>
+          ) : (
+            <span className='own-alias-muted'>{t('ownAlias.notSet')}</span>
+          )}
+        </dd>
+      </div>
     </dl>
   )
 }
@@ -193,20 +211,45 @@ export default function AliasHome() {
       <Content noRefresh>
         <Padded>
           <div className='own-alias-body'>
-            {!isHostedService() ? <p className='own-alias-note'>{t('ownAlias.localPreview')}</p> : null}
+            {!isHostedService() ? (
+              <p className='own-alias-note dw-ap-callout dw-ap-callout--info'>{t('ownAlias.localPreview')}</p>
+            ) : null}
+
             {proposed ? (
-              <>
-                <h2 className='own-alias-status'>{t('ownAlias.changeNow')}</h2>
-                <RouteSummary routes={session.routes} />
-                <h2 className='own-alias-status'>{t('ownAlias.changeNext')}</h2>
-                <div data-testid='alias-change-next'>
-                  <RouteSummary routes={proposed} />
+              <div className='own-alias-diff'>
+                <section
+                  className='own-alias-diff-plate own-alias-diff-plate--current dw-ap-card dw-ap-enter'
+                  style={stagger(0)}
+                >
+                  <header className='own-alias-diff-plate__head'>
+                    <span className='own-alias-diff-plate__dot own-alias-diff-plate__dot--current' aria-hidden='true' />
+                    <h2 className='own-alias-diff-plate__title dw-ap-eyebrow'>{t('ownAlias.changeNow')}</h2>
+                  </header>
+                  <RouteSummary routes={session.routes} />
+                </section>
+                <div className='own-alias-diff-arrow' aria-hidden='true'>
+                  <ArrowDown size={15} strokeWidth={2} />
                 </div>
-                <p className='own-alias-warning'>{t('ownAlias.changeWarning', { alias: session.alias })}</p>
-              </>
+                <section
+                  className='own-alias-diff-plate own-alias-diff-plate--next dw-ap-plate dw-ap-enter'
+                  style={stagger(1)}
+                  data-testid='alias-change-next'
+                >
+                  <header className='own-alias-diff-plate__head'>
+                    <span className='own-alias-diff-plate__dot own-alias-diff-plate__dot--next' aria-hidden='true' />
+                    <h2 className='own-alias-diff-plate__title dw-ap-eyebrow'>{t('ownAlias.changeNext')}</h2>
+                  </header>
+                  <RouteSummary routes={proposed} />
+                </section>
+                <p className='own-alias-warning dw-ap-callout dw-ap-callout--warning dw-ap-enter' style={stagger(2)}>
+                  {t('ownAlias.changeWarning', { alias: session.alias })}
+                </p>
+              </div>
             ) : editing ? (
               <>
-                {descriptorMissing ? <p className='own-alias-note'>{t('ownAlias.descriptorMissing')}</p> : null}
+                {descriptorMissing ? (
+                  <p className='own-alias-note dw-ap-callout dw-ap-callout--info'>{t('ownAlias.descriptorMissing')}</p>
+                ) : null}
                 <RoutesForm
                   draft={draft}
                   onChange={(next) => !saving && setDraft(next)}
@@ -216,25 +259,37 @@ export default function AliasHome() {
               </>
             ) : (
               <>
-                <div className='own-alias-card'>
-                  <TextSecondary>{t('ownAlias.payMe')}</TextSecondary>
+                <div className='own-alias-card dw-ap-plate dw-ap-enter' style={stagger(0)}>
+                  <span className='dw-ap-eyebrow'>{t('ownAlias.payMe')}</span>
                   <button
                     type='button'
-                    className='own-alias-card__alias'
+                    className={'own-alias-card__alias' + (copied === 'alias' ? ' own-alias-card__alias--copied' : '')}
                     aria-label={t('ownAlias.copyAlias')}
                     onClick={() => copy('alias', session.alias)}
                   >
-                    {session.alias}
-                    <Copy size={16} aria-hidden='true' />
+                    <span className='own-alias-card__alias-text'>{session.alias}</span>
+                    <span className='own-alias-card__copy-icon' aria-hidden='true'>
+                      {copied === 'alias' ? (
+                        <Check size={15} strokeWidth={2.5} className='dw-ap-pop' />
+                      ) : (
+                        <Copy size={15} strokeWidth={1.9} />
+                      )}
+                    </span>
                   </button>
-                  {copied === 'alias' ? <span className='own-alias-status'>{t('ownAlias.copied')}</span> : null}
+                  {copied === 'alias' ? (
+                    <span className='own-alias-status own-alias-status--available dw-ap-pop' role='status'>
+                      {t('ownAlias.copied')}
+                    </span>
+                  ) : null}
                   {canChoose ? (
-                    <SegmentedControl
-                      options={['unified', 'lightning']}
-                      selected={lightningQr ? 'lightning' : 'unified'}
-                      onChange={(v) => setLightningQr(v === 'lightning')}
-                      getLabel={(v) => (v === 'lightning' ? 'Lightning' : t('ownAlias.unified'))}
-                    />
+                    <div className='own-alias-card__switch'>
+                      <SegmentedControl
+                        options={['unified', 'lightning']}
+                        selected={lightningQr ? 'lightning' : 'unified'}
+                        onChange={(v) => setLightningQr(v === 'lightning')}
+                        getLabel={(v) => (v === 'lightning' ? 'Lightning' : t('ownAlias.unified'))}
+                      />
+                    </div>
                   ) : null}
                   {request ? (
                     <div className='own-alias-qr' data-testid='alias-qr' data-request={request}>
@@ -243,75 +298,120 @@ export default function AliasHome() {
                   ) : null}
                   <p className='own-alias-muted own-alias-center'>{qrCaption}</p>
                   {addresses.length > 1 && !onlyLightning ? (
-                    <p className='own-alias-muted own-alias-center'>
+                    <span className='own-alias-index-pill'>
                       {t('ownAlias.addressOf', { index: index + 1, count: addresses.length })}
-                    </p>
+                    </span>
                   ) : null}
-                  <div className='own-alias-actions'>
-                    {request ? (
-                      <Button
-                        secondary
-                        icon={<Copy size={16} aria-hidden='true' />}
-                        label={copied === 'request' ? t('ownAlias.copied') : t('ownAlias.copyRequest')}
-                        onClick={() => copy('request', request)}
-                      />
-                    ) : null}
-                    {addresses.length > 1 && !onlyLightning ? (
-                      <Button
-                        secondary
-                        icon={<RefreshCw size={16} aria-hidden='true' />}
-                        label={t('ownAlias.newAddress')}
-                        onClick={nextAddress}
-                      />
-                    ) : null}
-                  </div>
+                  {request || (addresses.length > 1 && !onlyLightning) ? (
+                    <div className='own-alias-actions'>
+                      {request ? (
+                        <Button
+                          secondary
+                          icon={
+                            copied === 'request' ? (
+                              <Check size={16} strokeWidth={2.5} className='dw-ap-pop' aria-hidden='true' />
+                            ) : (
+                              <Copy size={16} aria-hidden='true' />
+                            )
+                          }
+                          label={copied === 'request' ? t('ownAlias.copied') : t('ownAlias.copyRequest')}
+                          onClick={() => copy('request', request)}
+                        />
+                      ) : null}
+                      {addresses.length > 1 && !onlyLightning ? (
+                        <Button
+                          secondary
+                          icon={<RefreshCw size={16} aria-hidden='true' />}
+                          label={t('ownAlias.newAddress')}
+                          onClick={nextAddress}
+                        />
+                      ) : null}
+                    </div>
+                  ) : null}
                   {lnurl ? (
-                    <LightningAliasCheck key={session.revision} alias={session.alias} localOrigin={previewOrigin()} />
+                    <div className='own-alias-card__check'>
+                      <LightningAliasCheck key={session.revision} alias={session.alias} localOrigin={previewOrigin()} />
+                    </div>
                   ) : null}
                 </div>
-                <dl className='own-alias-review'>
-                  <dt>{t('ownAlias.onchainTitle')}</dt>
-                  <dd>
-                    {addresses.length ? (
-                      <code>{addresses[index]}</code>
-                    ) : (
-                      <span className='own-alias-muted'>{t('ownAlias.notSet')}</span>
-                    )}
-                  </dd>
-                  <dt>{t('ownAlias.lightningTitle')}</dt>
-                  <dd>
-                    {session.routes.lightning ? (
-                      <code>
-                        {session.routes.lightning.kind === 'address'
-                          ? session.routes.lightning.address
-                          : session.routes.lightning.lnurl}
-                        {lnurl ? '' : ` · ${t('ownAlias.off')}`}
-                      </code>
-                    ) : (
-                      <span className='own-alias-muted'>{t('ownAlias.notSet')}</span>
-                    )}
-                  </dd>
-                  <dt>{t('ownAlias.arkTitle')}</dt>
-                  <dd>
-                    <span className='own-alias-muted'>{t('ownAlias.comingSoon')}</span>
-                  </dd>
+
+                <dl className='own-alias-review own-alias-ledger dw-ap-card dw-ap-enter' style={stagger(1)}>
+                  <div className='own-alias-ledger__row'>
+                    <dt className='own-alias-ledger__term'>
+                      <span className='own-alias-ledger__icon' aria-hidden='true'>
+                        <Bitcoin size={15} strokeWidth={1.9} />
+                      </span>
+                      <span>{t('ownAlias.onchainTitle')}</span>
+                    </dt>
+                    <dd className='own-alias-ledger__val'>
+                      {addresses.length ? (
+                        <code className='dw-ap-well own-alias-code'>{addresses[index]}</code>
+                      ) : (
+                        <span className='own-alias-muted'>{t('ownAlias.notSet')}</span>
+                      )}
+                    </dd>
+                  </div>
+                  <div className='own-alias-ledger__row'>
+                    <dt className='own-alias-ledger__term'>
+                      <span className='own-alias-ledger__icon' aria-hidden='true'>
+                        <Zap size={15} strokeWidth={1.9} />
+                      </span>
+                      <span>{t('ownAlias.lightningTitle')}</span>
+                    </dt>
+                    <dd className='own-alias-ledger__val'>
+                      {session.routes.lightning ? (
+                        <code className='dw-ap-well own-alias-code'>
+                          {session.routes.lightning.kind === 'address'
+                            ? session.routes.lightning.address
+                            : session.routes.lightning.lnurl}
+                          {lnurl ? '' : ` · ${t('ownAlias.off')}`}
+                        </code>
+                      ) : (
+                        <span className='own-alias-muted'>{t('ownAlias.notSet')}</span>
+                      )}
+                    </dd>
+                  </div>
+                  <div className='own-alias-ledger__row own-alias-ledger__row--muted'>
+                    <dt className='own-alias-ledger__term'>
+                      <span className='own-alias-ledger__icon' aria-hidden='true'>
+                        <Orbit size={15} strokeWidth={1.9} />
+                      </span>
+                      <span>{t('ownAlias.arkTitle')}</span>
+                    </dt>
+                    <dd className='own-alias-ledger__val'>
+                      <span className='own-alias-route__badge'>{t('ownAlias.comingSoon')}</span>
+                    </dd>
+                  </div>
                 </dl>
+
                 <Bip353Panel
                   alias={session.alias}
                   descriptor={session.routes.onchain?.kind === 'descriptor' ? session.routes.onchain.descriptor : ''}
                   sign={passkeySigner(session)}
                   local={!isHostedService()}
                 />
-                {notice ? <p className='own-alias-status own-alias-status--available'>{notice}</p> : null}
-                <button type='button' className='own-alias-signout' onClick={signOut}>
-                  <LogOut size={15} aria-hidden='true' />
-                  {t('ownAlias.signOut')}
-                </button>
-                <TextSecondary wrap>{t('ownAlias.signOutHint')}</TextSecondary>
+
+                {notice ? (
+                  <p
+                    className='own-alias-status own-alias-status--available dw-ap-callout dw-ap-callout--success dw-ap-pop'
+                    role='status'
+                  >
+                    {notice}
+                  </p>
+                ) : null}
+
+                <div className='own-alias-signout-area'>
+                  <button type='button' className='own-alias-signout' onClick={signOut}>
+                    <LogOut size={15} aria-hidden='true' />
+                    {t('ownAlias.signOut')}
+                  </button>
+                  <TextSecondary wrap>{t('ownAlias.signOutHint')}</TextSecondary>
+                </div>
               </>
             )}
+
             {error ? (
-              <p role='alert' className='own-alias-error'>
+              <p role='alert' className='own-alias-error dw-ap-callout dw-ap-callout--danger'>
                 {error}
               </p>
             ) : null}
@@ -321,6 +421,7 @@ export default function AliasHome() {
       <ButtonsOnBottom>
         {proposed ? (
           <Button
+            className='dw-ap-btn-shine'
             label={saving ? t('ownAlias.waitingPasskey') : t('ownAlias.publish')}
             loading={saving}
             disabled={saving}
@@ -329,13 +430,19 @@ export default function AliasHome() {
           />
         ) : editing ? (
           <Button
+            className='dw-ap-btn-shine'
             label={saving ? t('ownAlias.checkingDest') : t('ownAlias.review')}
             disabled={saving}
             onClick={review}
             testId='alias-review'
           />
         ) : (
-          <Button label={t('ownAlias.editRoutes')} icon={<Pencil size={16} aria-hidden='true' />} onClick={startEdit} />
+          <Button
+            className='dw-ap-btn-shine'
+            label={t('ownAlias.editRoutes')}
+            icon={<Pencil size={16} aria-hidden='true' />}
+            onClick={startEdit}
+          />
         )}
       </ButtonsOnBottom>
     </div>
