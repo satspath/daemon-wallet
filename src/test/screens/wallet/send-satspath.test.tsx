@@ -640,7 +640,11 @@ describe('SendForm SatsPath integration', () => {
       network: 'bitcoin',
       initialSendInfo: { ...emptySendInfo, recipient: 'satspath-id:1:alex@satspath.com:1234567890:fixture' },
     })
-    expect(await screen.findByText(/identity QR is for future verification/)).toBeVisible()
+    // Let the wallet's own address lookup settle before checking the notice.
+    await act(async () => {
+      await flushMicrotasks()
+    })
+    expect(screen.getByText(/identity QR is for future verification/)).toBeVisible()
     expect(screen.queryByTestId('satspath-alias')).toBeNull()
     expect(prepareMock).not.toHaveBeenCalled()
     expect(brantaVerifyMock).not.toHaveBeenCalled()

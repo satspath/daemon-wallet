@@ -880,6 +880,8 @@ export default function SendForm() {
   useEffect(() => {
     // A prior render's effects can flush after a new selection, including its amount and read-only state.
     if (!receivingAddresses || generation !== parseGenerationRef.current) return
+    // Loading our own addresses cannot validate a contact code or clear its notice.
+    if (/^satspath-id:/i.test(recipient.trim())) return
     const { offchainAddr } = receivingAddresses
     const { address, arkAddress, invoice, lnUrl, satoshis } = sendInfo
     // check server limits for onchain transactions
@@ -924,6 +926,7 @@ export default function SendForm() {
     setRecipientError('')
   }, [
     generation,
+    recipient,
     receivingAddresses,
     sendInfo.address,
     sendInfo.arkAddress,
