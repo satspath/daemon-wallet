@@ -17,6 +17,7 @@ import {
   unifiedPaymentUri,
 } from '@/lib/externalAlias'
 import { lightningAliasLnurl } from '@/lib/lightningAlias'
+import { arkDestination, mainnetArkDestination, pilotArkAddress } from '../fixtures/satspath'
 
 // BIP-84/86/49 test vectors: "abandon ×11 about", account 0, first receive address.
 const seed = mnemonicToSeedSync(
@@ -161,9 +162,22 @@ describe('parseLightning', () => {
 })
 
 describe('parseArk', () => {
-  it('rejects test-network and invalid Ark addresses', () => {
-    expect(parseArk('tark1qqqq').ok).toBe(false)
-    expect(parseArk('hello').ok).toBe(false)
+  it('accepts valid mainnet Ark addresses including uppercase and ark: prefix', () => {
+    expect(parseArk(pilotArkAddress)).toEqual({ ok: true, value: { address: pilotArkAddress } })
+    expect(parseArk(mainnetArkDestination.toUpperCase())).toEqual({
+      ok: true,
+      value: { address: mainnetArkDestination },
+    })
+    expect(parseArk(`ark:${pilotArkAddress}`)).toEqual({ ok: true, value: { address: pilotArkAddress } })
+  })
+
+  it('rejects test-network, corrupted checksum, empty, and invalid Ark addresses', () => {
+    expect(parseArk(arkDestination)).toEqual({ ok: false, error: 'unsupported_network' })
+    expect(parseArk('tark1qqqq')).toEqual({ ok: false, error: 'invalid_ark' })
+    const badChecksum = pilotArkAddress.slice(0, -1) + (pilotArkAddress.endsWith('8') ? '9' : '8')
+    expect(parseArk(badChecksum)).toEqual({ ok: false, error: 'invalid_ark' })
+    expect(parseArk('  ')).toEqual({ ok: false, error: 'empty' })
+    expect(parseArk('hello')).toEqual({ ok: false, error: 'invalid_ark' })
   })
 })
 
@@ -182,6 +196,7 @@ describe('publication', () => {
   it('requires at least one route', () => {
     expect(hasAnyRoute({})).toBe(false)
     expect(hasAnyRoute({ lightning: { kind: 'address', address: 'a@blink.sv' } })).toBe(true)
+    expect(hasAnyRoute({ ark: { address: pilotArkAddress } })).toBe(true)
   })
 
   it('serializes canonically regardless of key order', () => {
@@ -204,6 +219,19 @@ describe('unifiedPaymentUri', () => {
   it('uses BIP-21 with a lightning fallback when both rails exist', () => {
     expect(unifiedPaymentUri({ onchainAddress: BIP84_FIRST, lnurl, sats: 2500 })).toBe(
       `bitcoin:${BIP84_FIRST}?amount=0.000025&lightning=${lnurl}`,
+    )
+  })
+
+  it('encodes ark= alone, with lnurl, with on-chain + lnurl, and with amount', () => {
+    expect(unifiedPaymentUri({ arkAddress: pilotArkAddress })).toBe(`bitcoin:?ark=${pilotArkAddress}`)
+    expect(unifiedPaymentUri({ arkAddress: pilotArkAddress, lnurl })).toBe(
+      `bitcoin:?ark=${pilotArkAddress}&lightning=${lnurl}`,
+    )
+    expect(unifiedPaymentUri({ onchainAddress: BIP84_FIRST, arkAddress: pilotArkAddress, lnurl })).toBe(
+      `bitcoin:${BIP84_FIRST}?ark=${pilotArkAddress}&lightning=${lnurl}`,
+    )
+    expect(unifiedPaymentUri({ arkAddress: pilotArkAddress, sats: 2500 })).toBe(
+      `bitcoin:?amount=0.000025&ark=${pilotArkAddress}`,
     )
   })
 

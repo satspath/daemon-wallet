@@ -43,7 +43,7 @@ const previewOrigin = () => (isHostedService() ? undefined : window.location.ori
 /** Each destination in full, in the order it is used. */
 function RouteSummary({ routes }: { routes: ExternalRoutes }) {
   const { t } = useTranslation()
-  const { onchain, lightning } = publicRoutes(routes)
+  const { onchain, lightning, ark } = publicRoutes(routes)
   const count = onchain?.addresses.length ?? 0
   return (
     <dl className='own-alias-review own-alias-ledger'>
@@ -73,6 +73,21 @@ function RouteSummary({ routes }: { routes: ExternalRoutes }) {
       <div className='own-alias-ledger__row'>
         <dt className='own-alias-ledger__term'>
           <span className='own-alias-ledger__icon' aria-hidden='true'>
+            <ArkIcon size={15} />
+          </span>
+          <span>{t('ownAlias.arkTitle')}</span>
+        </dt>
+        <dd className='own-alias-ledger__val'>
+          {ark ? (
+            <code className='dw-ap-well own-alias-code'>{ark.address}</code>
+          ) : (
+            <span className='own-alias-muted'>{t('ownAlias.notSet')}</span>
+          )}
+        </dd>
+      </div>
+      <div className='own-alias-ledger__row'>
+        <dt className='own-alias-ledger__term'>
+          <span className='own-alias-ledger__icon' aria-hidden='true'>
             <Bitcoin size={15} strokeWidth={1.9} />
           </span>
           <span>{t('ownAlias.onchainTitle')}</span>
@@ -94,12 +109,14 @@ function RouteSummary({ routes }: { routes: ExternalRoutes }) {
   )
 }
 
+const ArkIcon = ({ size }: { size: number }) => <Orbit size={size} strokeWidth={1.9} />
+
 export default function AliasHome() {
   const { navigate } = useContext(NavigationContext)
   const { t } = useTranslation()
   const [session, setSession] = useState<AliasSession | undefined>(() => readAliasSession())
   const [editing, setEditing] = useState(false)
-  const [draft, setDraft] = useState<RoutesDraft>({ onchain: '', lightning: '' })
+  const [draft, setDraft] = useState<RoutesDraft>({ onchain: '', lightning: '', ark: '' })
   const [showErrors, setShowErrors] = useState(false)
   const [proposed, setProposed] = useState<ExternalRoutes>()
   const [lightningQr, setLightningQr] = useState(false)
@@ -113,12 +130,18 @@ export default function AliasHome() {
   }, [session])
 
   const addresses = useMemo(() => (session ? (publicRoutes(session.routes).onchain?.addresses ?? []) : []), [session])
+  const arkAddress = useMemo(() => (session ? publicRoutes(session.routes).ark?.address : undefined), [session])
   const index = session && addresses.length ? session.addressIndex % addresses.length : 0
   const lnurl =
     session && isLightningActive(session.routes) ? lightningAliasLnurl(session.alias, previewOrigin()) : undefined
-  const canChoose = !!lnurl && addresses.length > 0
+  const hasBitcoinRail = addresses.length > 0 || !!arkAddress
+  const canChoose = !!lnurl && hasBitcoinRail
   const onlyLightning = !!lnurl && (!canChoose || lightningQr)
-  const request = unifiedPaymentUri({ onchainAddress: onlyLightning ? undefined : addresses[index], lnurl })
+  const request = unifiedPaymentUri({
+    onchainAddress: onlyLightning ? undefined : addresses[index],
+    arkAddress: onlyLightning ? undefined : arkAddress,
+    lnurl,
+  })
   const descriptorMissing = session?.routes.onchain?.kind === 'descriptor' && !session.routes.onchain.descriptor
 
   if (!session) return null
@@ -156,9 +179,9 @@ export default function AliasHome() {
     let { routes } = parseDraft(draft)
     // Signed in on another device: keep the published on-chain list unless a new one is pasted.
     if (descriptorMissing && !draft.onchain.trim() && session.routes.onchain) {
-      const lightning = parseDraft({ ...draft, onchain: '' })
-      if ((draft.lightning.trim() || draft.fallback?.trim()) && !lightning.routes) return
-      routes = { ...(lightning.routes ?? {}), onchain: session.routes.onchain } as ExternalRoutes
+      const others = parseDraft({ ...draft, onchain: '' })
+      if ((draft.lightning.trim() || draft.fallback?.trim() || draft.ark.trim()) && !others.routes) return
+      routes = { ...(others.routes ?? {}), onchain: session.routes.onchain } as ExternalRoutes
     }
     if (!routes) return
     setSaving(true)
@@ -196,11 +219,13 @@ export default function AliasHome() {
 
   const qrCaption = onlyLightning
     ? t('lightningAlias.hint')
-    : !addresses.length
+    : !hasBitcoinRail
       ? t('ownAlias.nothingToPay')
-      : lnurl
-        ? t('ownAlias.qrBoth')
-        : t('ownAlias.qrOnchain')
+      : !addresses.length && !lnurl && arkAddress
+        ? t('ownAlias.qrArk')
+        : addresses.length && !lnurl && !arkAddress
+          ? t('ownAlias.qrOnchain')
+          : t('ownAlias.qrBoth')
 
   return (
     <div className='dw-init-sub-surface own-alias'>
@@ -371,7 +396,7 @@ export default function AliasHome() {
                       )}
                     </dd>
                   </div>
-                  <div className='own-alias-ledger__row own-alias-ledger__row--muted own-alias-ledger__row--inline'>
+                  <div className='own-alias-ledger__row'>
                     <dt className='own-alias-ledger__term'>
                       <span className='own-alias-ledger__icon' aria-hidden='true'>
                         <Orbit size={15} strokeWidth={1.9} />
@@ -379,7 +404,11 @@ export default function AliasHome() {
                       <span>{t('ownAlias.arkTitle')}</span>
                     </dt>
                     <dd className='own-alias-ledger__val'>
-                      <span className='own-alias-route__badge'>{t('ownAlias.comingSoon')}</span>
+                      {arkAddress ? (
+                        <code className='dw-ap-well own-alias-code'>{arkAddress}</code>
+                      ) : (
+                        <span className='own-alias-muted'>{t('ownAlias.notSet')}</span>
+                      )}
                     </dd>
                   </div>
                 </dl>

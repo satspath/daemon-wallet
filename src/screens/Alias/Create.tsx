@@ -43,7 +43,7 @@ export default function AliasCreate() {
   )
   const [foundersCode, setFoundersCode] = useState('')
   const [availability, setAvailability] = useState<Availability>('idle')
-  const [draft, setDraft] = useState<RoutesDraft>({ onchain: '', lightning: '' })
+  const [draft, setDraft] = useState<RoutesDraft>({ onchain: '', lightning: '', ark: '' })
   const [showRouteErrors, setShowRouteErrors] = useState(false)
   const [checking, setChecking] = useState(false)
   const [claiming, setClaiming] = useState(false)
@@ -359,7 +359,7 @@ export default function AliasCreate() {
                         )}
                       </dd>
                     </div>
-                    <div className='own-alias-ledger__row own-alias-ledger__row--muted own-alias-ledger__row--inline'>
+                    <div className='own-alias-ledger__row'>
                       <dt className='own-alias-ledger__term'>
                         <span className='own-alias-ledger__icon' aria-hidden='true'>
                           <Orbit size={15} strokeWidth={1.9} />
@@ -367,7 +367,11 @@ export default function AliasCreate() {
                         <span>{t('ownAlias.arkTitle')}</span>
                       </dt>
                       <dd className='own-alias-ledger__val'>
-                        <span className='own-alias-route__badge'>{t('ownAlias.comingSoon')}</span>
+                        {published.ark ? (
+                          <code className='dw-ap-well own-alias-code'>{published.ark.address}</code>
+                        ) : (
+                          <span className='own-alias-muted'>{t('ownAlias.notSet')}</span>
+                        )}
                       </dd>
                     </div>
                   </dl>

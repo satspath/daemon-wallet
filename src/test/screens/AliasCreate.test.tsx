@@ -5,6 +5,7 @@ import { mockNavigationContextValue } from './mocks'
 import AliasCreate from '@/screens/Alias/Create'
 import { createAlias } from '@/lib/aliasControl'
 import { translations } from '@/lib/i18n'
+import { pilotArkAddress } from '../fixtures/satspath'
 
 vi.mock('@/lib/aliasControl', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/aliasControl')>()),
@@ -46,4 +47,27 @@ it('submits only the current founders input value and clears it after switching 
   fireEvent.click(next())
   fireEvent.click(await screen.findByTestId('alias-claim'))
   await waitFor(() => expect(createAlias).toHaveBeenCalledWith(expect.objectContaining({ foundersCode: code })))
+})
+
+it('allows claiming an alias with only an Ark address and rejects invalid Ark input', async () => {
+  vi.mocked(createAlias).mockClear()
+  render(<AliasCreate />)
+  fireEvent.change(screen.getByTestId('alias-name'), { target: { value: 'arkuser' } })
+  await screen.findByText('arkuser@daemon.satspath.com is available')
+  fireEvent.click(screen.getByTestId('alias-next'))
+
+  const arkInput = screen.getByTestId('alias-ark')
+  fireEvent.change(arkInput, { target: { value: 'not-an-ark-address' } })
+  fireEvent.click(screen.getByTestId('alias-next'))
+  expect(await screen.findByText(translations.en.ownAlias.errInvalidArk)).toBeInTheDocument()
+
+  fireEvent.change(arkInput, { target: { value: pilotArkAddress } })
+  fireEvent.click(screen.getByTestId('alias-next'))
+  expect(await screen.findByText(pilotArkAddress)).toBeInTheDocument()
+  fireEvent.click(screen.getByTestId('alias-claim'))
+  await waitFor(() =>
+    expect(createAlias).toHaveBeenCalledWith(
+      expect.objectContaining({ routes: { ark: { address: pilotArkAddress } } }),
+    ),
+  )
 })

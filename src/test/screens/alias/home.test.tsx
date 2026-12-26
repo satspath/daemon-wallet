@@ -12,6 +12,7 @@ import {
 } from '../../../lib/aliasControl'
 import type { ExternalRoutes } from '../../../lib/externalAlias'
 import { translations } from '@/lib/i18n'
+import { mainnetArkDestination, pilotArkAddress } from '../../fixtures/satspath'
 
 vi.mock('../../../lib/aliasControl', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../lib/aliasControl')>()),
@@ -118,5 +119,25 @@ describe('Alias home', () => {
     expect(qr()).toMatch(/^bitcoin:.*lightning=LNURL1/)
     fireEvent.click(screen.getByRole('tab', { name: 'Lightning' }))
     expect(qr()).toMatch(/^lightning:LNURL1/)
+  })
+
+  it('shows and updates an Ark route in the QR, ledger, and diff preview', async () => {
+    show({ ark: { address: pilotArkAddress } })
+    expect(qr()).toBe(`bitcoin:?ark=${pilotArkAddress}`)
+    expect(screen.getByText(pilotArkAddress)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByText(tr.editRoutes))
+    type('alias-ark', mainnetArkDestination)
+    fireEvent.click(screen.getByTestId('alias-review'))
+
+    expect(await screen.findByTestId('alias-change-next')).toHaveTextContent(mainnetArkDestination)
+    expect(screen.getByText(pilotArkAddress)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByTestId('alias-publish'))
+    await screen.findByText(tr.published)
+    expect(vi.mocked(updateAliasRoutes).mock.calls[0][1]).toEqual({
+      ark: { address: mainnetArkDestination },
+    })
+    expect(qr()).toBe(`bitcoin:?ark=${mainnetArkDestination}`)
   })
 })
