@@ -12,7 +12,7 @@ Before creating or restoring a wallet, choose English, Español or Português in
 
 ## Wallet identity QR (Receive)
 
-On Bitcoin mainnet, open **Receive → Other formats → Wallet identity QR**, select your verified hosted alias and tap **Sign identity QR**. Your wallet checks the public destinations against its current addresses and signs a code that expires in 90 days. Share it privately. This release only issues codes. Scanning an identity code cannot start a payment or save a contact. Existing payment QRs, Lightning routes and DNSSEC and Nostr checks remain active. See the [staged rollout](./docs/satspath.md#wallet-identity-qr).
+On Bitcoin mainnet, open **Receive → Other formats → Wallet identity QR**, select your verified hosted alias and choose **Verify and show identity QR** if prepared automatically, or **Sign identity QR** for manual issuance. The 15 eligible existing names are signed locally when the unlocked wallet verifies its names. Only the holder can choose to share the QR. Your wallet checks the public destinations against its current addresses and signs a code that expires in 90 days. Share it privately. This release only issues codes. Scanning an identity code cannot start a payment or save a contact. Existing payment QRs, Lightning routes and DNSSEC and Nostr checks remain active. See the [staged rollout](./docs/satspath.md#wallet-identity-qr).
 
 ## SatsPath alias lookup (Send)
 

@@ -1,4 +1,14 @@
-import { ReactNode, createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  ReactNode,
+  useCallback,
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import {
   ArkNote,
   ServiceWorkerWallet,
@@ -125,6 +135,7 @@ export interface ExecutorSettlement {
 const noExecutorSettlement: ExecutorSettlement = { status: 'no-executor' }
 
 export interface WalletContextProps {
+  prepareOwnerContacts?: (aliases: string[], signal: AbortSignal) => Promise<string[]>
   issueOwnerContact?: (alias: string, signal: AbortSignal) => ReturnType<ReturnType<typeof walletOwnerSigner>['issue']>
   cashRecords?: CashRecord[]
   pendingCashToken?: { current?: string }
@@ -1492,6 +1503,27 @@ export const WalletProvider = ({ children }: { children: ReactNode }) => {
     setInitialized(true)
   }
 
+  const prepareOwnerContacts = useCallback(
+    async (aliases: string[], signal: AbortSignal) => {
+      const signer = ownerSigner.current
+      const session = initAbortRef.current
+      if (
+        !initialized ||
+        !svcWallet ||
+        !signer ||
+        !session ||
+        operatorInfo.network !== 'bitcoin' ||
+        operatorInfo.unreachable ||
+        revalidatingOperator ||
+        executorStatus === 'pending' ||
+        executorStatus === 'failure'
+      )
+        return []
+      return signer.prepare(svcWallet, aliases, AbortSignal.any([signal, session.signal]))
+    },
+    [initialized, svcWallet, operatorInfo.network, operatorInfo.unreachable, revalidatingOperator, executorStatus],
+  )
+
   const issueOwnerContact = async (alias: string, signal: AbortSignal) => {
     const signer = ownerSigner.current
     const session = initAbortRef.current
@@ -1716,6 +1748,7 @@ export const WalletProvider = ({ children }: { children: ReactNode }) => {
       value={{
         authState,
         initWallet,
+        prepareOwnerContacts,
         issueOwnerContact,
         isLocked,
         initialized,

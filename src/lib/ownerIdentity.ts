@@ -3,6 +3,7 @@ import { hkdf } from '@noble/hashes/hkdf.js'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { base64urlnopad, hex } from '@scure/base'
 import { finalizeEvent, getEventHash, verifyEvent } from 'nostr-tools/pure'
+import migration from './ownerMigration.json'
 import { canonicalizeSatspathAlias } from './satspathHistory'
 
 const ownerPrefix = 'satspath-id:1:'
@@ -36,9 +37,15 @@ function validAlias(alias: string) {
   return canonicalizeSatspathAlias(alias) === alias && /@(?:daemon\.)?satspath\.com$/.test(alias)
 }
 
+// Only public directory keys are in the migration snapshot. No wallet
+// fingerprint, literal address or alias needs to be bundled with the app.
+export function migrationSlot(alias: string, ark: string, bitcoin: string) {
+  return hash(JSON.stringify(['satspath-auto-owner-v1', alias, ark, bitcoin]))
+}
+
 // Never sign an opaque payload from a directory. Only the two static rails
 // have locally verifiable ownership. Reissuing a service event is harmless.
-export function destinationHash({ alias, directoryKey, ark, bitcoin }: OwnerDirectory) {
+export function destinationHash({ alias, directoryKey, ark, bitcoin }: Omit<OwnerDirectory, 'expiresAt'>) {
   if (!validAlias(alias) || !/^0[23][0-9a-f]{64}$/.test(directoryKey) || (!ark && !bitcoin)) throw Error()
   return hash(JSON.stringify(['satspath-owner-v1', 'bitcoin', alias, directoryKey, ark ?? null, bitcoin ?? null]))
 }
@@ -86,43 +93,86 @@ export function parseOwnerContact(text: string) {
   }
 }
 
+function signContact(root: Uint8Array, alias: string, digest: string) {
+  const child = hkdf(sha256, root, utf8('SatsPath/Owner/NIP78/v1'), utf8(alias), 32)
+  try {
+    const event = finalizeEvent(template(alias, digest, now()), child)
+    const payload = base64urlnopad.encode(hex.decode(event.pubkey + digest + event.sig))
+    const text = ownerPrefix + alias + ':' + event.created_at + ':' + payload
+    const proof = parseOwnerContact(text)
+    if (!proof || proof.id !== event.id) throw Error()
+    return Object.freeze({ text, proof })
+  } finally {
+    child.fill(0)
+  }
+}
+
+const migrationKeys: Readonly<Record<string, string>> = Object.freeze(migration)
+
 export function walletOwnerSigner(secret: Uint8Array, walletKey: string) {
   const root = hkdf(sha256, secret, utf8('SatsPath/Owner/v1'), utf8('bitcoin'), 32)
+  const prepared = new Map<string, ReturnType<typeof signContact>>()
   let active = true
+
+  async function currentAddresses(wallet: OwnerWallet, signal: AbortSignal) {
+    if (!active || signal.aborted) throw Error()
+    const [key, ark, bitcoin] = await Promise.all([
+      wallet.identity.compressedPublicKey(),
+      wallet.getAddress(),
+      wallet.getBoardingAddress(),
+    ])
+    if (!active || signal.aborted || hex.encode(key) !== walletKey) throw Error()
+    return { ark, bitcoin }
+  }
+
   return {
     destroy() {
       active = false
+      prepared.clear()
       root.fill(0)
+    },
+    // Only the signed-in device can prepare its own two destinations. No
+    // proof leaves this closure until a subsequent live check in issue().
+    async prepare(wallet: OwnerWallet, aliases: readonly string[], signal: AbortSignal) {
+      const eligible = [...new Set(aliases)].filter((alias) => validAlias(alias) && alias !== 'trujasx@satspath.com')
+      if (!eligible.length) return []
+      const { ark, bitcoin } = await currentAddresses(wallet, signal)
+      if (!active || signal.aborted || !ark || !bitcoin) return []
+      const ready: string[] = []
+      for (const alias of eligible) {
+        const directoryKey = migrationKeys[migrationSlot(alias, ark, bitcoin)]
+        if (!directoryKey) continue
+        const digest = destinationHash({ alias, directoryKey, ark, bitcoin })
+        const cached = prepared.get(alias)
+        if (!cached || cached.proof.digest !== digest || cached.proof.expiresAt <= now()) {
+          prepared.set(alias, signContact(root, alias, digest))
+        }
+        ready.push(alias)
+      }
+      return ready
     },
     async issue(wallet: OwnerWallet, directory: OwnerDirectory, signal: AbortSignal) {
       const { alias, ark, bitcoin, expiresAt } = directory
       const digest = destinationHash(directory)
-      const [key, offchain, boarding] = await Promise.all([
-        wallet.identity.compressedPublicKey(),
-        wallet.getAddress(),
-        wallet.getBoardingAddress(),
-      ])
+      const addresses = await currentAddresses(wallet, signal)
       if (
         !active ||
         signal.aborted ||
-        hex.encode(key) !== walletKey ||
-        (ark && ark !== offchain) ||
-        (bitcoin && bitcoin !== boarding) ||
+        (ark && ark !== addresses.ark) ||
+        (bitcoin && bitcoin !== addresses.bitcoin) ||
         !Number.isSafeInteger(expiresAt) ||
         expiresAt <= now()
       )
         throw Error()
-      const child = hkdf(sha256, root, utf8('SatsPath/Owner/NIP78/v1'), utf8(alias), 32)
-      try {
-        const event = finalizeEvent(template(alias, digest, now()), child)
-        const payload = base64urlnopad.encode(hex.decode(event.pubkey + digest + event.sig))
-        const text = ownerPrefix + alias + ':' + event.created_at + ':' + payload
-        const proof = parseOwnerContact(text)
-        if (!proof || proof.id !== event.id) throw Error()
-        return { text, proof }
-      } finally {
-        child.fill(0)
+      const cached = prepared.get(alias)
+      if (cached) {
+        // A directory rotation or a disabled rail must not silently produce
+        // a replacement while the user expects to view a prepared contact.
+        if (cached.proof.digest !== digest || cached.proof.expiresAt <= now() || cached.proof.created > now() + 60)
+          throw Error()
+        return cached
       }
+      return signContact(root, alias, digest)
     },
   }
 }

@@ -1,6 +1,7 @@
 // Read-only. This discloses the published names to DNS resolvers and Nostr relays.
 // A successful inventory is not an ownership proof or permission to migrate.
 import assert from 'node:assert/strict'
+import { writeFileSync } from 'node:fs'
 import { chromium } from '@playwright/test'
 import { createServer } from 'vite'
 
@@ -21,11 +22,19 @@ const inventory = async () => {
 }
 const held = process.argv[2]
 assert.ok(held, 'Usage: node scripts/check-owner-migration.mjs <held-alias>')
-const rows = await inventory()
+const snapshot = process.argv[3]
+const inventoryBefore = await inventory()
 assert.ok(
-  rows.some((r) => r.alias === held),
+  inventoryBefore.some((r) => r.alias === held),
   'Held alias missing from directory',
 )
+// Snapshot generation skips the excluded alias before any individual lookup.
+const rows = snapshot ? inventoryBefore.filter((r) => r.alias !== held) : inventoryBefore
+if (snapshot) {
+  assert.equal(held, 'trujasx@satspath.com')
+  assert.equal(rows.length, 15)
+}
+const members = new Map()
 const server = await createServer({
   mode: 'owner-preview',
   server: { port: 4418, strictPort: true, host: '127.0.0.1' },
@@ -44,6 +53,7 @@ try {
     const probe = async (pairs) =>
       page.evaluate(async (pairs) => {
         const { checkOwnerDirectory, verifyRecipient } = await import('/src/lib/recipientTrust.ts')
+        const { migrationSlot } = await import('/src/lib/ownerIdentity.ts')
         const { btcRecordAlias } = await import('/src/lib/satspath.ts')
         return Promise.all(
           pairs.map(async ({ alias, digest }) => {
@@ -73,7 +83,11 @@ try {
                   { identity: { compressedPublicKey: async () => new Uint8Array([2, ...new Uint8Array(32).fill(1)]) } },
                 )
               } catch (e) {
-                return e.code === 'ownerRequired' ? 'ok' : 'review'
+                if (e.code !== 'ownerRequired') return 'review'
+                return {
+                  slot: migrationSlot(alias, directory.ark, directory.bitcoin),
+                  directoryKey: directory.directoryKey,
+                }
               }
               return 'unexpected-approval'
             } catch {
@@ -86,20 +100,25 @@ try {
     const checked = await probe(batch)
     for (const [index, status] of checked.entries()) {
       const retry = ['directory', 'review'].includes(status) ? (await probe([batch[index]]))[0] : status
-      if (retry !== 'ok') console.log('Check failed', start + index + 1, retry)
-      results.push(retry === 'ok')
+      if (typeof retry === 'string') console.log('Check failed', start + index + 1, retry)
+      else members.set(retry.slot, retry.directoryKey)
+      results.push(typeof retry !== 'string')
     }
   }
-  const unchanged = JSON.stringify(await inventory()) === JSON.stringify(rows)
+  const unchanged = JSON.stringify(await inventory()) === JSON.stringify(inventoryBefore)
   const verified = results.filter(Boolean).length
   console.log({
     published: rows.length,
     verified,
-    heldVerified: results[rows.findIndex((r) => r.alias === held)],
+    heldVerified: snapshot ? 'excluded' : results[rows.findIndex((r) => r.alias === held)],
     pendingOwnerConsent: rows.filter((r, i) => r.alias !== held && results[i]).length,
     unchanged,
   })
-  assert.ok(unchanged && verified === rows.length)
+  assert.ok(unchanged && verified === rows.length && members.size === rows.length)
+  if (snapshot) {
+    const data = Object.fromEntries([...members.entries()].sort())
+    writeFileSync(snapshot, JSON.stringify(data, null, 2) + '\n', { flag: 'wx' })
+  }
 } finally {
   await browser?.close()
   await server.close()
