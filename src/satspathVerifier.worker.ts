@@ -81,7 +81,10 @@ scope.onmessage = async ({ data }) => {
       const profileJson = JSON.stringify((parsed as { profile: unknown }).profile)
       if (typeof profileJson !== 'string') throw Error()
       scope.postMessage({ type: 'result', value: canonical_profile_json(profileJson) })
-    } else if (operation === 'alias' && /^[a-z0-9-]{1,63}@(ark\.)?(daemon\.)?satspath\.com$/.test(input)) {
+    } else if (
+      operation === 'alias' &&
+      /^[a-z0-9-]{1,63}@(?:(?:ark\.)?(?:daemon\.)?|daemon\.ark\.)satspath\.com$/.test(input)
+    ) {
       const resolver = new Bip353Resolver()
       try {
         scope.postMessage({ type: 'result', value: await resolver.resolve_alias_async(input) })
