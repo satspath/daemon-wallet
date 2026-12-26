@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { AlertCircle, CheckCircle2, ChevronDown, ShieldCheck } from 'lucide-react'
+import { AlertCircle, Check, CheckCircle2, ChevronDown, ShieldCheck } from 'lucide-react'
 import { useTranslation } from '../providers/language'
 import { canonicalizeSatspathAlias } from '../lib/satspathHistory'
 import { verifyNostrAlias } from '../lib/nostrAlias'
@@ -80,7 +80,7 @@ export default function NostrAliasCheck({
           <ChevronDown size={16} strokeWidth={1.75} aria-hidden />
         </span>
       </summary>
-      <div className='flex flex-col gap-3 px-3.5 pt-1 pb-3.5'>
+      <div className='flex flex-col gap-2.5 px-3.5 pt-1 pb-3.5'>
         <p className='m-0 text-xs leading-relaxed text-[var(--dw-muted)]'>{t('alias.nostrNotice')}</p>
         {aliases.length > 0 ? (
           <div className='flex flex-wrap gap-2'>
@@ -94,15 +94,16 @@ export default function NostrAliasCheck({
                   aria-pressed={selected}
                   className={
                     selected
-                      ? 'min-h-11 max-w-full cursor-pointer rounded-full border border-primary bg-primary px-3.5 font-mono text-xs break-all text-primary-foreground transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] disabled:cursor-not-allowed disabled:opacity-50'
-                      : 'min-h-11 max-w-full cursor-pointer rounded-full border border-[var(--dw-rule-strong)] bg-[var(--dw-surface)] px-3.5 font-mono text-xs break-all text-[var(--dw-text)] transition-colors hover:bg-[var(--dw-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] disabled:cursor-not-allowed disabled:opacity-50'
+                      ? 'inline-flex min-h-11 max-w-full cursor-pointer items-center gap-1.5 rounded-full border border-primary bg-primary px-3.5 font-mono text-xs break-all text-primary-foreground transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] disabled:cursor-not-allowed disabled:opacity-50'
+                      : 'inline-flex min-h-11 max-w-full cursor-pointer items-center gap-1.5 rounded-full border border-[var(--dw-rule-strong)] bg-[var(--dw-surface)] px-3.5 font-mono text-xs break-all text-[var(--dw-text)] transition-colors hover:bg-[var(--dw-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] disabled:cursor-not-allowed disabled:opacity-50'
                   }
                   onClick={() => {
                     setInput(name)
                     setResult(undefined)
                   }}
                 >
-                  {name}
+                  {selected ? <Check size={13} strokeWidth={2.5} aria-hidden className='dw-ap-pop shrink-0' /> : null}
+                  <span>{name}</span>
                 </button>
               )
             })}
@@ -111,7 +112,7 @@ export default function NostrAliasCheck({
         <label className='flex flex-col gap-1.5'>
           <span className='dw-ap-eyebrow'>{t('satspath.aliasLabel')}</span>
           <input
-            className='min-h-11 w-full rounded-xl border border-[var(--dw-rule-strong)] bg-background px-3 font-mono text-xs text-[var(--dw-text)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] disabled:opacity-50'
+            className='min-h-11 w-full rounded-xl border border-[var(--dw-rule-strong)] bg-background px-3 font-mono text-xs text-[var(--dw-text)] transition-colors focus:border-[var(--dw-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] disabled:opacity-50'
             autoComplete='off'
             spellCheck={false}
             disabled={busy}
@@ -126,7 +127,7 @@ export default function NostrAliasCheck({
         <label className='flex flex-col gap-1.5'>
           <span className='dw-ap-eyebrow'>{t('alias.nostrPin')}</span>
           <input
-            className='min-h-11 w-full rounded-xl border border-[var(--dw-rule-strong)] bg-background px-3 font-mono text-xs text-[var(--dw-text)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] disabled:opacity-50'
+            className='min-h-11 w-full rounded-xl border border-[var(--dw-rule-strong)] bg-background px-3 font-mono text-xs text-[var(--dw-text)] transition-colors focus:border-[var(--dw-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] disabled:opacity-50'
             autoComplete='off'
             spellCheck={false}
             disabled={busy}

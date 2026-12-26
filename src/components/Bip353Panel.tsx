@@ -115,7 +115,7 @@ const dnsToneClass = ({ dns }: Bip353Status): string => {
 
 const REFRESH_MS = 15_000
 const field =
-  'min-h-11 w-full min-w-0 rounded-xl border border-[var(--dw-rule-strong)] bg-background px-3 py-2.5 font-mono text-xs text-[var(--dw-text)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] disabled:opacity-60'
+  'min-h-11 w-full min-w-0 rounded-xl border border-[var(--dw-rule-strong)] bg-background px-3 py-2.5 font-mono text-xs text-[var(--dw-text)] transition-colors focus:border-[var(--dw-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] disabled:opacity-60'
 
 interface Props {
   alias: string
@@ -342,7 +342,7 @@ export default function Bip353Panel({
         </p>
       )}
 
-      <div className='flex flex-col gap-2.5 rounded-xl border border-[var(--dw-rule)] bg-[var(--dw-plate-bg)] p-3'>
+      <div className='flex flex-col gap-2.5 border-t border-[var(--dw-rule)] pt-3.5'>
         <div className='flex items-center gap-2'>
           <span
             aria-hidden
@@ -408,7 +408,7 @@ export default function Bip353Panel({
                     <ChevronDown size={16} strokeWidth={1.75} aria-hidden />
                   </span>
                 </summary>
-                <div className='px-3 pt-1 pb-3'>
+                <div className='px-0.5 pt-1 pb-3'>
                   <code className='dw-ap-well block px-2.5 py-2 text-[11px] leading-relaxed wrap-anywhere select-all'>
                     {native.descriptor}
                   </code>
@@ -562,7 +562,7 @@ export default function Bip353Panel({
         {editing ? <Button secondary label={t('bip353.cancel')} disabled={busy} onClick={close} /> : null}
       </div>
 
-      <div className='flex flex-col gap-2.5 rounded-xl border border-[var(--dw-rule)] bg-[var(--dw-plate-bg)] p-3'>
+      <div className='flex flex-col gap-2.5 border-t border-[var(--dw-rule)] pt-3.5'>
         <div className='flex items-center gap-2'>
           <span
             aria-hidden

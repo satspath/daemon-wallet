@@ -39,7 +39,12 @@ export default function LightningAliasCheck({ alias, localOrigin }: { alias: str
         onClick={() => void check()}
         testId='lightning-alias-check'
       />
-      <div role='status' aria-live='polite' data-testid='lightning-alias-status' className='text-xs leading-snug'>
+      <div
+        role='status'
+        aria-live='polite'
+        data-testid='lightning-alias-status'
+        className='text-xs leading-snug empty:hidden'
+      >
         {status === null ? (
           <div className='dw-ap-callout dw-ap-callout--danger dw-ap-enter flex items-start gap-2'>
             <AlertCircle size={15} strokeWidth={1.85} aria-hidden className='mt-0.5 shrink-0' />

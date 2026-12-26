@@ -68,7 +68,7 @@ export default function LightningChoice({
               spellCheck={false}
               autoComplete='off'
               maxLength={2010}
-              className='min-h-11 w-full rounded-xl border border-[var(--dw-rule-strong)] bg-[var(--dw-plate-bg)] px-3 py-2.5 font-mono text-base text-[var(--dw-text)] placeholder:text-[var(--dw-muted)]/65 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)]'
+              className='dw-ap-input-shell min-h-11 w-full px-3 py-2.5 font-mono text-base text-[var(--dw-text)] placeholder:text-[var(--dw-muted)]/65'
               value={value.value}
               placeholder='usuario@blink.sv'
               onChange={(e) => onChange({ kind: 'address', value: e.target.value })}
@@ -87,7 +87,7 @@ export default function LightningChoice({
               autoCapitalize='none'
               spellCheck={false}
               autoComplete='off'
-              className='min-h-[5.5rem] w-full rounded-xl border border-[var(--dw-rule-strong)] bg-[var(--dw-plate-bg)] p-3 font-mono text-base text-[var(--dw-text)] placeholder:text-[var(--dw-muted)]/65 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)]'
+              className='dw-ap-input-shell min-h-[5.5rem] w-full p-3 font-mono text-base text-[var(--dw-text)] placeholder:text-[var(--dw-muted)]/65'
               rows={3}
               value={value.value}
               placeholder='lno1…'

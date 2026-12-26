@@ -1,5 +1,5 @@
 import { type ChangeEvent, type CSSProperties, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { Bitcoin, Check, Fingerprint, KeyRound, Orbit, X, Zap } from 'lucide-react'
+import { Bitcoin, Check, Crown, Fingerprint, Orbit, X, Zap } from 'lucide-react'
 import Button from '../../components/Button'
 import ButtonsOnBottom from '../../components/ButtonsOnBottom'
 import Content from '../../components/Content'
@@ -198,23 +198,36 @@ export default function AliasCreate() {
 
             {step === 'name' ? (
               <>
-                <div className='own-alias-preview-plate dw-ap-plate dw-ap-enter' style={stagger(1)}>
+                <div
+                  className='own-alias-preview-plate dw-ap-plate dw-ap-plate--engraved dw-ap-enter'
+                  style={stagger(1)}
+                >
                   <div className='own-alias-preview-plate__top'>
                     <span className='dw-ap-eyebrow'>{t('ownAlias.payMe')}</span>
-                    {showAvailabilityDot ? (
-                      availability === 'checking' ? (
-                        <span className='own-alias-dot own-alias-dot--checking' aria-hidden='true' />
-                      ) : availability === 'available' ? (
-                        <span className='own-alias-badge own-alias-badge--available dw-ap-pop' aria-hidden='true'>
-                          <Check size={12} strokeWidth={2.5} />
-                        </span>
-                      ) : availability === 'taken' ? (
-                        <span className='own-alias-badge own-alias-badge--taken dw-ap-pop' aria-hidden='true'>
-                          <X size={12} strokeWidth={2.5} />
-                        </span>
-                      ) : (
-                        <span className='own-alias-dot own-alias-dot--unknown' aria-hidden='true' />
-                      )
+                    {needsCode || showAvailabilityDot ? (
+                      <div className='own-alias-preview-plate__indicators'>
+                        {needsCode ? (
+                          <span className='own-alias-founders-pill' aria-hidden='true'>
+                            <Crown size={11} strokeWidth={2.2} />
+                            <span>@{FOUNDERS_DOMAIN}</span>
+                          </span>
+                        ) : null}
+                        {showAvailabilityDot ? (
+                          availability === 'checking' ? (
+                            <span className='own-alias-dot own-alias-dot--checking' aria-hidden='true' />
+                          ) : availability === 'available' ? (
+                            <span className='own-alias-badge own-alias-badge--available dw-ap-pop' aria-hidden='true'>
+                              <Check size={12} strokeWidth={2.5} />
+                            </span>
+                          ) : availability === 'taken' ? (
+                            <span className='own-alias-badge own-alias-badge--taken dw-ap-pop' aria-hidden='true'>
+                              <X size={12} strokeWidth={2.5} />
+                            </span>
+                          ) : (
+                            <span className='own-alias-dot own-alias-dot--unknown' aria-hidden='true' />
+                          )
+                        ) : null}
+                      </div>
                     ) : null}
                   </div>
                   <p className='own-alias-preview-plate__alias' aria-hidden='true'>
@@ -265,7 +278,7 @@ export default function AliasCreate() {
                   >
                     <div className='own-alias-founders-card__head'>
                       <span className='own-alias-founders-card__icon' aria-hidden='true'>
-                        <KeyRound size={14} strokeWidth={2} />
+                        <Crown size={14} strokeWidth={2} />
                       </span>
                       <span className='own-alias-founders-card__tag'>@{FOUNDERS_DOMAIN}</span>
                     </div>
@@ -298,7 +311,10 @@ export default function AliasCreate() {
 
             {step === 'review' && published ? (
               <>
-                <div className='own-alias-review own-alias-plate dw-ap-plate dw-ap-enter' style={stagger(1)}>
+                <div
+                  className='own-alias-review own-alias-plate dw-ap-plate dw-ap-plate--engraved dw-ap-enter'
+                  style={stagger(1)}
+                >
                   <header className='own-alias-review__head'>
                     <span className='dw-ap-eyebrow'>{t('ownAlias.reviewTitle')}</span>
                     <p className='own-alias-review__alias'>{alias}</p>
@@ -343,7 +359,7 @@ export default function AliasCreate() {
                         )}
                       </dd>
                     </div>
-                    <div className='own-alias-ledger__row own-alias-ledger__row--muted'>
+                    <div className='own-alias-ledger__row own-alias-ledger__row--muted own-alias-ledger__row--inline'>
                       <dt className='own-alias-ledger__term'>
                         <span className='own-alias-ledger__icon' aria-hidden='true'>
                           <Orbit size={15} strokeWidth={1.9} />

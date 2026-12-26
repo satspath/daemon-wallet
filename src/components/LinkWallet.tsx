@@ -27,7 +27,7 @@ const button =
 const primaryButton =
   'dw-ap-btn-shine inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-[var(--dw-text)] bg-[var(--dw-text)] px-4 py-2 text-sm font-semibold text-[var(--dw-contrast)] transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] disabled:opacity-50 motion-reduce:transition-none'
 const field =
-  'min-h-11 w-full rounded-xl border border-[var(--dw-rule-strong)] bg-[var(--dw-plate-bg)] px-3 py-2.5 font-mono text-base text-[var(--dw-text)] placeholder:text-[var(--dw-muted)]/65 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] disabled:opacity-60'
+  'dw-ap-input-shell min-h-11 w-full px-3 py-2.5 font-mono text-base text-[var(--dw-text)] placeholder:text-[var(--dw-muted)]/65 disabled:opacity-60'
 async function submit(data: object) {
   const response = await fetch('/api/aliases/transfer', {
     method: 'POST',

@@ -148,14 +148,16 @@ export default function RoutesForm({
         valid={parsed.onchain?.ok}
         index={1}
       >
-        <Input
-          label={t('ownAlias.onchainLabel')}
-          value={draft.onchain}
-          onChange={(v: string) => onChange({ ...draft, onchain: v })}
-          error={err(parsed.onchain)}
-          testId='alias-onchain'
-        />
-        {onchainNote ? <TextSecondary wrap>{onchainNote}</TextSecondary> : null}
+        <div className='own-alias-route__field'>
+          <Input
+            label={t('ownAlias.onchainLabel')}
+            value={draft.onchain}
+            onChange={(v: string) => onChange({ ...draft, onchain: v })}
+            error={err(parsed.onchain)}
+            testId='alias-onchain'
+          />
+          {onchainNote ? <TextSecondary wrap>{onchainNote}</TextSecondary> : null}
+        </div>
       </RouteCard>
       <RouteCard
         icon={<Zap size={18} strokeWidth={1.85} />}
@@ -163,24 +165,28 @@ export default function RoutesForm({
         valid={parsed.lightning?.ok}
         index={2}
       >
-        <Input
-          label={t('ownAlias.lightningLabel')}
-          value={draft.lightning}
-          onChange={(v: string) => onChange({ ...draft, lightning: v })}
-          error={err(parsed.lightning)}
-          testId='alias-lightning'
-        />
-        <TextSecondary wrap>{t('ownAlias.approved', { providers: LIGHTNING_PROVIDERS.join(', ') })}</TextSecondary>
+        <div className='own-alias-route__field'>
+          <Input
+            label={t('ownAlias.lightningLabel')}
+            value={draft.lightning}
+            onChange={(v: string) => onChange({ ...draft, lightning: v })}
+            error={err(parsed.lightning)}
+            testId='alias-lightning'
+          />
+          <TextSecondary wrap>{t('ownAlias.approved', { providers: LIGHTNING_PROVIDERS.join(', ') })}</TextSecondary>
+        </div>
         {manage ? (
           <div className='own-alias-route__manage'>
-            <Input
-              label={t('ownAlias.fallbackLabel')}
-              value={draft.fallback ?? ''}
-              onChange={(v: string) => onChange({ ...draft, fallback: v })}
-              error={parsed.fallbackError && showErrors ? routeErrorText(parsed.fallbackError, t) : undefined}
-              testId='alias-lightning-fallback'
-            />
-            <TextSecondary wrap>{t('ownAlias.fallbackHint')}</TextSecondary>
+            <div className='own-alias-route__field'>
+              <Input
+                label={t('ownAlias.fallbackLabel')}
+                value={draft.fallback ?? ''}
+                onChange={(v: string) => onChange({ ...draft, fallback: v })}
+                error={parsed.fallbackError && showErrors ? routeErrorText(parsed.fallbackError, t) : undefined}
+                testId='alias-lightning-fallback'
+              />
+              <TextSecondary wrap>{t('ownAlias.fallbackHint')}</TextSecondary>
+            </div>
             {draft.lightning.trim() && draft.fallback?.trim() ? (
               <Button
                 secondary

@@ -514,16 +514,15 @@ function AliasRailsEditor({
       data-testid='alias-rails-section'
       className='flex flex-col gap-3 rounded-[14px] border border-[var(--dw-rule)] bg-background p-3.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)]'
     >
-      <div className='flex items-center justify-between gap-3'>
-        <h3 className='m-0 font-heading text-sm font-semibold tracking-[-0.02em] text-foreground'>
-          {t('alias.railsTitle')}
-        </h3>
+      <h3 className='sr-only'>{t('alias.railsTitle')}</h3>
+      <div className='flex items-start justify-between gap-3'>
+        <p className='m-0 min-w-0 pt-1 text-xs leading-relaxed text-[var(--dw-muted)]'>{t('alias.railsScopeNotice')}</p>
         <button
           type='button'
           data-testid='alias-rails-refresh'
           disabled={loading || saving}
           onClick={() => void loadRails()}
-          className='inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-[var(--dw-rule-strong)] bg-[var(--dw-surface)] px-3.5 font-mono text-[11px] font-medium tracking-[0.04em] text-[var(--dw-text)] uppercase transition-colors hover:bg-[var(--dw-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] disabled:cursor-not-allowed disabled:opacity-50'
+          className='inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-[var(--dw-rule-strong)] bg-[var(--dw-surface)] px-3.5 text-xs font-medium text-[var(--dw-text)] transition-colors hover:bg-[var(--dw-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] disabled:cursor-not-allowed disabled:opacity-50'
         >
           <RefreshCw
             size={13}
@@ -535,8 +534,6 @@ function AliasRailsEditor({
         </button>
       </div>
 
-      <p className='m-0 text-xs leading-relaxed text-[var(--dw-muted)]'>{t('alias.railsScopeNotice')}</p>
-
       <label htmlFor={selectId} className='sr-only'>
         {t('alias.railsSelectLabel')}
       </label>
@@ -547,7 +544,7 @@ function AliasRailsEditor({
           value={alias}
           disabled={saving}
           onChange={(e) => onSelectAlias(e.target.value)}
-          className='min-h-11 w-full min-w-0 cursor-pointer rounded-xl border border-[var(--dw-rule-strong)] bg-[var(--dw-plate-bg)] px-3 font-mono text-xs text-[var(--dw-text)] transition-colors hover:border-[var(--dw-plate-rim)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] disabled:cursor-not-allowed disabled:opacity-60'
+          className='min-h-11 w-full min-w-0 cursor-pointer rounded-xl border border-[var(--dw-rule-strong)] bg-[var(--dw-plate-bg)] px-3 font-mono text-xs text-[var(--dw-text)] transition-colors hover:border-[var(--dw-plate-rim)] focus:border-[var(--dw-text)] focus-visible:border-[var(--dw-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] disabled:cursor-not-allowed disabled:opacity-60'
         >
           {aliases.map((name) => (
             <option key={name} value={name}>
@@ -614,14 +611,14 @@ function AliasRailsEditor({
       ) : null}
 
       {state && draft ? (
-        <div className='dw-ap-card flex flex-col divide-y divide-[var(--dw-rule)] overflow-hidden'>
+        <div className='flex flex-col divide-y divide-[var(--dw-rule)] border-y border-[var(--dw-rule)]'>
           {RAIL_ORDER.map((rail) => {
             const meta = railMeta[rail]
             const Icon = meta.icon
             const checked = draft[rail]
             const isLast = checked && activeCount <= 1
             return (
-              <div key={rail} className='flex min-h-12 items-center justify-between gap-3 px-3 py-2'>
+              <div key={rail} className='flex min-h-12 items-center justify-between gap-3 py-2.5'>
                 <div className='flex min-w-0 items-center gap-2.5'>
                   <span
                     aria-hidden
@@ -666,23 +663,26 @@ function AliasRailsEditor({
             const btcAlias = btcRecordAlias(alias)
             if (!btcAlias) return null
             return (
-              <div data-testid='alias-rails-btc-alias' className='dw-ap-card flex flex-col gap-2.5 p-3'>
+              <div
+                data-testid='alias-rails-btc-alias'
+                className='flex flex-col gap-2.5 rounded-xl border border-[var(--dw-rule)] bg-[var(--dw-surface)] p-3'
+              >
                 <div className='flex items-center justify-between gap-2'>
                   <span className='dw-ap-eyebrow'>{t('alias.onchainBip353Label')}</span>
                   <button
                     type='button'
                     data-testid='alias-rails-btc-copy'
                     onClick={() => void handleCopyBtcAlias(btcAlias)}
-                    className={
+                    className={`inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] motion-reduce:transition-none ${
                       btcCopied
-                        ? 'inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-[var(--success)]/35 bg-[var(--success)]/10 px-3.5 font-mono text-[11px] font-medium text-[var(--success)] uppercase transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)]'
-                        : 'inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-[var(--dw-rule-strong)] bg-background px-3.5 font-mono text-[11px] font-medium text-[var(--dw-text)] uppercase transition-colors hover:bg-[var(--dw-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)]'
-                    }
+                        ? 'border-[var(--success)]/45 bg-[var(--success)]/10 text-[var(--success)]'
+                        : 'border-[var(--dw-rule-strong)] bg-[var(--dw-plate-bg)] text-[var(--dw-text)] hover:bg-[var(--dw-surface-hover)]'
+                    }`}
                   >
                     {btcCopied ? (
-                      <Check size={13} strokeWidth={2} aria-hidden className='dw-ap-pop' />
+                      <Check size={14} strokeWidth={2.2} aria-hidden className='dw-ap-pop shrink-0' />
                     ) : (
-                      <Copy size={13} strokeWidth={1.75} aria-hidden />
+                      <Copy size={14} strokeWidth={1.75} aria-hidden className='shrink-0' />
                     )}
                     <span>{btcCopied ? t('common.copied') : t('common.copy')}</span>
                   </button>
@@ -702,9 +702,9 @@ function AliasRailsEditor({
       {showReceiverSection && state && draft ? (
         <fieldset
           data-testid='alias-rails-lightning-receiver'
-          className='dw-ap-card m-0 flex min-w-0 flex-col gap-2.5 p-3'
+          className='m-0 flex min-w-0 flex-col gap-2.5 border-0 border-t border-[var(--dw-rule)] bg-transparent p-0 pt-3'
         >
-          <legend className='max-w-full px-1.5 text-xs font-semibold wrap-anywhere text-[var(--dw-text)]'>
+          <legend className='max-w-full pr-2 text-xs font-semibold wrap-anywhere text-[var(--dw-text)]'>
             {t('alias.railsLightningLegend', { alias })}
           </legend>
 
@@ -809,7 +809,7 @@ function AliasRailsEditor({
               <ChevronDown size={16} strokeWidth={1.75} aria-hidden />
             </span>
           </summary>
-          <div className='flex flex-col gap-3 px-3 pt-1 pb-3.5'>
+          <div className='flex flex-col gap-3 px-0.5 pt-1 pb-3.5'>
             <div className='mx-auto w-full max-w-[16rem] rounded-xl border border-[var(--dw-rule)] bg-background p-3'>
               <QrCodeDisplay value={`lightning:${lightningAliasLnurl(alias)}`} />
             </div>
@@ -863,29 +863,35 @@ function AliasRailsEditor({
       canSign &&
       !digestMismatch &&
       (!state.publicKeys?.identityPubkey || (state.rails.ark && !state.publicKeys.arkadeOperatorPubkey)) ? (
-        <div className='dw-ap-plate flex flex-col gap-2.5 p-3.5'>
-          <div className='flex items-start gap-2.5'>
+        <div className='dw-ap-plate dw-ap-plate--engraved flex flex-col gap-2.5 p-3.5'>
+          <div className='relative z-[1] flex items-start gap-3'>
             <span
               aria-hidden
-              className='inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-[var(--dw-rule)] bg-[var(--dw-tint)] text-[var(--dw-muted)]'
+              className='inline-flex size-9 shrink-0 items-center justify-center rounded-xl border border-[var(--dw-signal)]/30 bg-[var(--dw-signal)]/10 text-[var(--dw-action-text)]'
             >
-              <KeyRound size={15} strokeWidth={1.75} aria-hidden />
+              {state.rails.ark ? (
+                <Orbit size={17} strokeWidth={1.85} aria-hidden />
+              ) : (
+                <KeyRound size={17} strokeWidth={1.85} aria-hidden />
+              )}
             </span>
-            <p className='m-0 min-w-0 text-xs leading-relaxed text-[var(--dw-muted)]'>
+            <p className='m-0 min-w-0 text-xs leading-relaxed text-[var(--dw-text)]'>
               {t(state.rails.ark ? 'alias.autoKeyArk' : 'alias.autoKeyIdentity')}
             </p>
           </div>
-          <Button
-            className='dw-ap-btn-shine'
-            label={t('alias.autoKeyPublish', { alias })}
-            disabled={locked || isDirty}
-            testId='alias-auto-keys'
-            onClick={() => void handleSave(true)}
-          />
+          <div className='relative z-[1]'>
+            <Button
+              className='dw-ap-btn-shine'
+              label={t('alias.autoKeyPublish', { alias })}
+              disabled={locked || isDirty}
+              testId='alias-auto-keys'
+              onClick={() => void handleSave(true)}
+            />
+          </div>
         </div>
       ) : null}
       {state && !digestMismatch && (changedKeys || state.publicKeys) ? (
-        <div className='dw-ap-card flex flex-col gap-2.5 p-3 text-xs'>
+        <div className='flex flex-col gap-1 pt-1 text-xs'>
           <strong className='font-heading text-[13px] font-semibold wrap-anywhere text-[var(--dw-text)]'>
             {t('alias.tabKeys')} · {alias}
           </strong>
@@ -899,7 +905,7 @@ function AliasRailsEditor({
                 <ChevronDown size={16} strokeWidth={1.75} aria-hidden />
               </span>
             </summary>
-            <div className='flex flex-col gap-2.5 px-3 pt-1 pb-3'>
+            <div className='flex flex-col gap-2.5 px-0.5 pt-1 pb-3'>
               {publicKeyFields.map((field, i) =>
                 !state.publicKeys?.[field] && !proposal[field] ? null : (
                   <div
@@ -925,7 +931,7 @@ function AliasRailsEditor({
                 ),
               )}
               {changedKeys ? (
-                <label className='dw-ap-radio-card items-center text-xs font-medium'>
+                <label className='dw-ap-radio-card min-h-11 items-center text-xs font-medium'>
                   <input
                     type='checkbox'
                     data-testid='alias-publish-keys'

@@ -259,7 +259,7 @@ export default function AliasHome() {
               </>
             ) : (
               <>
-                <div className='own-alias-card dw-ap-plate dw-ap-enter' style={stagger(0)}>
+                <div className='own-alias-card dw-ap-plate dw-ap-plate--engraved dw-ap-enter' style={stagger(0)}>
                   <span className='dw-ap-eyebrow'>{t('ownAlias.payMe')}</span>
                   <button
                     type='button'
@@ -371,7 +371,7 @@ export default function AliasHome() {
                       )}
                     </dd>
                   </div>
-                  <div className='own-alias-ledger__row own-alias-ledger__row--muted'>
+                  <div className='own-alias-ledger__row own-alias-ledger__row--muted own-alias-ledger__row--inline'>
                     <dt className='own-alias-ledger__term'>
                       <span className='own-alias-ledger__icon' aria-hidden='true'>
                         <Orbit size={15} strokeWidth={1.9} />

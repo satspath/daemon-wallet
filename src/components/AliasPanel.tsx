@@ -18,17 +18,18 @@ import { emptyRecvInfo, FlowContext } from '../providers/flow'
 import FoundersButton from './FoundersButton'
 import {
   ArrowUpRight,
+  AtSign,
   Bitcoin,
   Check,
   ChevronDown,
   ChevronRight,
   Copy,
+  Crown,
   Fingerprint,
   KeyRound,
   Link2,
   Orbit,
   QrCode,
-  Server,
   Settings2,
   ShieldAlert,
   SlidersHorizontal,
@@ -779,7 +780,7 @@ export default function AliasPanel() {
   const keyIcons = {
     identityPubkey: Fingerprint,
     lightningReceiverPubkey: Zap,
-    arkadeOperatorPubkey: Server,
+    arkadeOperatorPubkey: Orbit,
   }
   const savedKeyCount = KEY_FIELDS.filter((field) => Boolean(savedKeys[field])).length
   const hasSavedKeyField = savedKeyCount > 0
@@ -975,13 +976,13 @@ export default function AliasPanel() {
 
       <SheetModal ariaLabel={t('alias.sheetTitle')} dismissible={!railsBusy} isOpen={isOpen} onClose={handleClose}>
         <div
-          className='flex max-h-[calc(82dvh-3.75rem-env(safe-area-inset-bottom,0px))] flex-col gap-3 overflow-y-auto overscroll-contain pr-1 [scrollbar-gutter:stable] [scrollbar-width:thin] [scrollbar-color:var(--border)_transparent]'
+          className='flex max-h-[calc(82dvh-3.75rem-env(safe-area-inset-bottom,0px))] flex-col gap-2.5'
           data-vaul-no-drag
         >
-          <div className='flex items-center justify-between gap-3 border-b border-[var(--dw-rule)] pb-2.5'>
-            <div className='flex min-w-0 items-center gap-2.5'>
+          <div className='dw-ap-sheet-header flex shrink-0 items-center justify-between gap-3 border-b border-[var(--dw-rule)] pb-2.5'>
+            <div className='relative z-[1] flex min-w-0 items-center gap-2.5'>
               <BrandMark size={30} variant='auto' />
-              <h2 className='truncate font-heading text-xl font-medium tracking-[-0.03em] text-[var(--dw-text)]'>
+              <h2 className='truncate font-heading text-[1.4375rem] leading-[1.1] font-semibold tracking-[-0.035em] text-[var(--dw-text)]'>
                 {founder && activeTab === 'claim' ? 'SatsPath Founders' : t('alias.sheetTitle')}
               </h2>
             </div>
@@ -990,13 +991,18 @@ export default function AliasPanel() {
               onClick={handleClose}
               aria-label={t('alias.closeSheet')}
               data-testid='alias-close-sheet'
-              className='inline-flex size-11 shrink-0 items-center justify-center rounded-full border border-[var(--dw-rule)] bg-[var(--dw-surface)] text-[var(--dw-muted)] transition-colors hover:border-[var(--dw-rule-strong)] hover:bg-[var(--dw-surface-hover)] hover:text-[var(--dw-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] motion-reduce:transition-none'
+              className='relative z-[1] inline-flex size-11 shrink-0 items-center justify-center rounded-full border border-[var(--dw-rule)] bg-[var(--dw-surface)] text-[var(--dw-muted)] transition-colors hover:border-[var(--dw-rule-strong)] hover:bg-[var(--dw-surface-hover)] hover:text-[var(--dw-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] motion-reduce:transition-none'
             >
               <X size={18} strokeWidth={1.75} aria-hidden />
             </button>
           </div>
 
-          <div role='tablist' aria-label={t('alias.tabsLabel')} onKeyDown={handleTabKeyDown} className='dw-ap-tablist'>
+          <div
+            role='tablist'
+            aria-label={t('alias.tabsLabel')}
+            onKeyDown={handleTabKeyDown}
+            className='dw-ap-tablist shrink-0'
+          >
             <button
               ref={claimTabRef}
               id='alias-tab-claim'
@@ -1009,7 +1015,8 @@ export default function AliasPanel() {
               onClick={() => switchTab('claim')}
               className='dw-ap-tab'
             >
-              {t('alias.tabClaim')}
+              <AtSign size={14} strokeWidth={1.9} aria-hidden className='shrink-0' />
+              <span className='truncate'>{t('alias.tabClaim')}</span>
             </button>
             <button
               ref={keysTabRef}
@@ -1023,7 +1030,8 @@ export default function AliasPanel() {
               onClick={() => switchTab('keys')}
               className='dw-ap-tab'
             >
-              {t('alias.keysAction')}
+              <KeyRound size={14} strokeWidth={1.9} aria-hidden className='shrink-0' />
+              <span className='truncate'>{t('alias.keysAction')}</span>
             </button>
           </div>
 
@@ -1031,527 +1039,617 @@ export default function AliasPanel() {
             <p
               role='alert'
               data-testid='alias-rails-busy-guard'
-              className='dw-ap-callout dw-ap-callout--danger flex items-start gap-2'
+              className='dw-ap-callout dw-ap-callout--danger flex shrink-0 items-start gap-2'
             >
               <ShieldAlert size={15} strokeWidth={1.75} aria-hidden className='mt-0.5 shrink-0' />
               <span>{t('alias.railsBusyGuard')}</span>
             </p>
           ) : null}
 
-          {activeTab === 'claim' ? (
-            <div
-              id='alias-panel-claim'
-              role='tabpanel'
-              aria-labelledby='alias-tab-claim'
-              data-testid='alias-claim-panel'
-              className='dw-ap-enter flex flex-col gap-2.5'
-            >
-              {!registeredAlias ? (
-                <ol className='dw-ap-steps' aria-label={t('alias.tabClaim')}>
-                  <li
-                    className={`dw-ap-step${claimStep === 'confirm' ? ' dw-ap-step--done' : ' dw-ap-step--active'}`}
-                    aria-current={claimStep === 'input' ? 'step' : undefined}
-                  >
-                    <span className='dw-ap-step__num' aria-hidden>
-                      {claimStep === 'confirm' ? <Check size={12} strokeWidth={2.5} /> : '01'}
-                    </span>
-                    <span className='truncate'>{t('alias.claimNameLabel')}</span>
-                  </li>
-                  <li aria-hidden className='dw-ap-step__line' />
-                  <li
-                    className={`dw-ap-step${claimStep === 'confirm' ? ' dw-ap-step--active' : ''}`}
-                    aria-current={claimStep === 'confirm' ? 'step' : undefined}
-                  >
-                    <span className='dw-ap-step__num' aria-hidden>
-                      02
-                    </span>
-                    <span className='truncate'>{t('alias.claimPreviewHeading')}</span>
-                  </li>
-                </ol>
-              ) : null}
-
-              {activePilot &&
-              network === 'bitcoin' &&
-              !hasNetworkMismatch &&
-              !founder &&
-              !registeredAlias &&
-              claimStep === 'input' &&
-              !claiming ? (
-                <FoundersButton onClick={() => openSheet('claim', true)} />
-              ) : null}
-
-              {registeredAlias ? (
-                <div className='dw-ap-plate flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-3 py-2.5'>
-                  <span className='dw-ap-eyebrow shrink-0'>
-                    {isPreviewHost ? t('alias.claimPreviewTargetLabel') : t('alias.claimDomainLabel')}
-                  </span>
-                  <span
-                    data-testid='alias-claim-domain'
-                    className='dw-ap-well inline-flex max-w-full items-center overflow-x-auto px-2.5 py-1 text-[11px] whitespace-nowrap sm:text-xs'
-                  >
-                    {displayDomain}
-                  </span>
-                </div>
-              ) : null}
-
-              {isPreviewHost ? (
-                <div
-                  role='note'
-                  data-testid='alias-preview-notice'
-                  className='dw-ap-callout dw-ap-callout--warning flex items-start gap-2'
-                >
-                  <ShieldAlert
-                    size={15}
-                    strokeWidth={1.75}
-                    aria-hidden
-                    className='mt-0.5 shrink-0 text-[var(--warning)]'
-                  />
-                  <span>{t('alias.claimPreviewNotice')}</span>
-                </div>
-              ) : null}
-
-              {registeredAlias ? (
-                <div className='flex flex-col gap-2.5'>
-                  <div
-                    role='status'
-                    aria-live='polite'
-                    data-testid='alias-claim-registered'
-                    className='dw-ap-plate dw-ap-enter flex flex-col gap-3 p-4'
-                  >
-                    <div className='flex items-start gap-3'>
-                      <span
-                        aria-hidden
-                        className='dw-ap-pop flex size-10 shrink-0 items-center justify-center rounded-full border border-[var(--success)]/30 bg-[var(--success)]/12 text-[var(--success)]'
-                      >
-                        <Check size={20} strokeWidth={2.25} />
+          <div className='min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1 [scrollbar-gutter:stable] [scrollbar-width:thin] [scrollbar-color:var(--border)_transparent]'>
+            {activeTab === 'claim' ? (
+              <div
+                id='alias-panel-claim'
+                role='tabpanel'
+                aria-labelledby='alias-tab-claim'
+                data-testid='alias-claim-panel'
+                className='dw-ap-enter flex flex-col gap-2'
+              >
+                {!registeredAlias ? (
+                  <ol className='dw-ap-steps' aria-label={t('alias.tabClaim')}>
+                    <li
+                      className={`dw-ap-step${claimStep === 'confirm' ? ' dw-ap-step--done' : ' dw-ap-step--active'}`}
+                      aria-current={claimStep === 'input' ? 'step' : undefined}
+                    >
+                      <span className='dw-ap-step__num' aria-hidden>
+                        {claimStep === 'confirm' ? <Check size={12} strokeWidth={2.5} /> : '01'}
                       </span>
-                      <div className='min-w-0 flex-1'>
-                        <span className='dw-ap-eyebrow text-[var(--success)]'>{t('alias.claimRegisteredLabel')}</span>
-                        <p className='mt-0.5 font-mono text-base font-semibold break-all text-[var(--dw-text)] select-all'>
-                          {registeredAlias}
-                        </p>
-                      </div>
-                    </div>
-                    <p className='text-xs leading-relaxed text-[var(--dw-muted)]'>
-                      {t(isTesterAuthHost ? 'alias.published' : 'alias.claimRegisteredNote')}
-                    </p>
-                    {isTesterAuthHost && !reviewed?.bolt12
-                      ? (() => {
-                          const btcAlias = btcRecordAlias(registeredAlias)
-                          if (!btcAlias) return null
-                          return (
-                            <div
-                              data-testid='alias-claim-btc-alias'
-                              className='flex flex-col gap-2 rounded-xl border border-[var(--dw-rule)] bg-[var(--dw-surface)] p-3'
-                            >
-                              <div className='flex items-center justify-between gap-2.5'>
-                                <span className='flex min-w-0 items-start gap-1.5 text-xs font-semibold leading-snug text-[var(--dw-text)]'>
-                                  <Bitcoin
-                                    size={14}
-                                    strokeWidth={1.75}
-                                    aria-hidden
-                                    className='mt-0.5 shrink-0 text-[var(--dw-muted)]'
-                                  />
-                                  <span className='min-w-0 leading-snug'>{t('alias.onchainBip353Label')}</span>
-                                </span>
-                                <button
-                                  type='button'
-                                  data-testid='alias-claim-btc-copy'
-                                  onClick={() => void handleCopyPublicValue('btcAlias', btcAlias)}
-                                  className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] motion-reduce:transition-none ${
-                                    copiedField === 'btcAlias'
-                                      ? 'border-[var(--success)]/45 bg-[var(--success)]/10 text-[var(--success)]'
-                                      : 'border-[var(--dw-rule-strong)] bg-[var(--dw-plate-bg)] text-[var(--dw-text)] hover:bg-[var(--dw-surface-hover)]'
-                                  }`}
-                                >
-                                  {copiedField === 'btcAlias' ? (
-                                    <Check size={14} strokeWidth={2.2} aria-hidden className='dw-ap-pop shrink-0' />
-                                  ) : (
-                                    <Copy size={14} strokeWidth={1.75} aria-hidden className='shrink-0' />
-                                  )}
-                                  <span>{copiedField === 'btcAlias' ? t('common.copied') : t('common.copy')}</span>
-                                </button>
-                              </div>
-                              <code
-                                data-testid='alias-claim-btc-value'
-                                className='dw-ap-well px-2.5 py-2 font-mono text-xs break-all select-all'
-                              >
-                                {btcAlias}
-                              </code>
-                              <p className='text-[11px] leading-snug text-[var(--dw-muted)]'>
-                                {t('alias.onchainBip353Hint')}
-                              </p>
-                            </div>
-                          )
-                        })()
-                      : null}
+                      <span className='truncate'>{t('alias.claimNameLabel')}</span>
+                    </li>
+                    <li aria-hidden className='dw-ap-step__line' />
+                    <li
+                      className={`dw-ap-step${claimStep === 'confirm' ? ' dw-ap-step--active' : ''}`}
+                      aria-current={claimStep === 'confirm' ? 'step' : undefined}
+                    >
+                      <span className='dw-ap-step__num' aria-hidden>
+                        02
+                      </span>
+                      <span className='truncate'>{t('alias.claimPreviewHeading')}</span>
+                    </li>
+                  </ol>
+                ) : null}
+
+                {activePilot &&
+                network === 'bitcoin' &&
+                !hasNetworkMismatch &&
+                !founder &&
+                !registeredAlias &&
+                claimStep === 'input' &&
+                !claiming ? (
+                  <FoundersButton onClick={() => openSheet('claim', true)} />
+                ) : null}
+
+                {registeredAlias ? (
+                  <div className='dw-ap-plate flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-3 py-2.5'>
+                    <span className='dw-ap-eyebrow shrink-0'>
+                      {isPreviewHost ? t('alias.claimPreviewTargetLabel') : t('alias.claimDomainLabel')}
+                    </span>
+                    <span
+                      data-testid='alias-claim-domain'
+                      className='dw-ap-well inline-flex max-w-full items-center overflow-x-auto px-2.5 py-1 text-[11px] whitespace-nowrap sm:text-xs'
+                    >
+                      {displayDomain}
+                    </span>
                   </div>
-                  <Button
-                    label={t('alias.claimAnotherAction')}
-                    secondary
-                    testId='alias-claim-another'
-                    onClick={() => {
-                      resetClaimFlow()
-                      setClaimName('')
-                    }}
-                  />
-                </div>
-              ) : (
-                <div className='flex flex-col gap-2.5'>
-                  <div className='dw-ap-plate flex flex-col gap-2.5 p-3'>
-                    <div className='flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5'>
-                      <span className='dw-ap-eyebrow shrink-0'>
-                        {isPreviewHost ? t('alias.claimPreviewTargetLabel') : t('alias.claimDomainLabel')}
-                      </span>
-                      <span
-                        data-testid='alias-claim-domain'
-                        className='dw-ap-well inline-flex max-w-full items-center overflow-x-auto px-2.5 py-1 text-[11px] whitespace-nowrap sm:text-xs'
-                      >
-                        {displayDomain}
-                      </span>
-                    </div>
+                ) : null}
 
-                    <div className='flex flex-col gap-1.5'>
-                      <label htmlFor='alias-claim-name' className='dw-ap-eyebrow'>
-                        {t('alias.claimNameLabel')}
-                      </label>
-                      <div className='flex min-h-11 min-w-0 flex-col overflow-hidden rounded-xl border border-[var(--dw-rule-strong)] bg-[var(--dw-surface)] transition-colors focus-within:border-[var(--dw-plate-rim)] focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--brand-focus)] sm:flex-row sm:items-stretch'>
-                        <div className='relative flex min-h-11 min-w-0 flex-1 items-center'>
+                {isPreviewHost ? (
+                  <div
+                    role='note'
+                    data-testid='alias-preview-notice'
+                    className='dw-ap-callout dw-ap-callout--warning flex items-start gap-2'
+                  >
+                    <ShieldAlert
+                      size={15}
+                      strokeWidth={1.75}
+                      aria-hidden
+                      className='mt-0.5 shrink-0 text-[var(--warning)]'
+                    />
+                    <span>{t('alias.claimPreviewNotice')}</span>
+                  </div>
+                ) : null}
+
+                {registeredAlias ? (
+                  <div className='flex flex-col gap-2.5'>
+                    <div
+                      role='status'
+                      aria-live='polite'
+                      data-testid='alias-claim-registered'
+                      className='dw-ap-plate dw-ap-enter flex flex-col gap-3 p-4'
+                    >
+                      <div className='flex items-start gap-3'>
+                        <span
+                          aria-hidden
+                          className='dw-ap-pop flex size-10 shrink-0 items-center justify-center rounded-full border border-[var(--success)]/30 bg-[var(--success)]/12 text-[var(--success)]'
+                        >
+                          <Check size={20} strokeWidth={2.25} />
+                        </span>
+                        <div className='min-w-0 flex-1'>
+                          <span className='dw-ap-eyebrow text-[var(--success)]'>{t('alias.claimRegisteredLabel')}</span>
+                          <p className='mt-0.5 font-mono text-base font-semibold break-all text-[var(--dw-text)] select-all'>
+                            {registeredAlias}
+                          </p>
+                        </div>
+                      </div>
+                      <p className='text-xs leading-relaxed text-[var(--dw-muted)]'>
+                        {t(isTesterAuthHost ? 'alias.published' : 'alias.claimRegisteredNote')}
+                      </p>
+                      {isTesterAuthHost && !reviewed?.bolt12
+                        ? (() => {
+                            const btcAlias = btcRecordAlias(registeredAlias)
+                            if (!btcAlias) return null
+                            return (
+                              <div
+                                data-testid='alias-claim-btc-alias'
+                                className='flex flex-col gap-2 rounded-xl border border-[var(--dw-rule)] bg-[var(--dw-surface)] p-3'
+                              >
+                                <div className='flex items-center justify-between gap-2.5'>
+                                  <span className='flex min-w-0 items-start gap-1.5 text-xs font-semibold leading-snug text-[var(--dw-text)]'>
+                                    <Bitcoin
+                                      size={14}
+                                      strokeWidth={1.75}
+                                      aria-hidden
+                                      className='mt-0.5 shrink-0 text-[var(--dw-muted)]'
+                                    />
+                                    <span className='min-w-0 leading-snug'>{t('alias.onchainBip353Label')}</span>
+                                  </span>
+                                  <button
+                                    type='button'
+                                    data-testid='alias-claim-btc-copy'
+                                    onClick={() => void handleCopyPublicValue('btcAlias', btcAlias)}
+                                    className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] motion-reduce:transition-none ${
+                                      copiedField === 'btcAlias'
+                                        ? 'border-[var(--success)]/45 bg-[var(--success)]/10 text-[var(--success)]'
+                                        : 'border-[var(--dw-rule-strong)] bg-[var(--dw-plate-bg)] text-[var(--dw-text)] hover:bg-[var(--dw-surface-hover)]'
+                                    }`}
+                                  >
+                                    {copiedField === 'btcAlias' ? (
+                                      <Check size={14} strokeWidth={2.2} aria-hidden className='dw-ap-pop shrink-0' />
+                                    ) : (
+                                      <Copy size={14} strokeWidth={1.75} aria-hidden className='shrink-0' />
+                                    )}
+                                    <span>{copiedField === 'btcAlias' ? t('common.copied') : t('common.copy')}</span>
+                                  </button>
+                                </div>
+                                <code
+                                  data-testid='alias-claim-btc-value'
+                                  className='dw-ap-well px-2.5 py-2 font-mono text-xs break-all select-all'
+                                >
+                                  {btcAlias}
+                                </code>
+                                <p className='text-[11px] leading-snug text-[var(--dw-muted)]'>
+                                  {t('alias.onchainBip353Hint')}
+                                </p>
+                              </div>
+                            )
+                          })()
+                        : null}
+                    </div>
+                    <Button
+                      label={t('alias.claimAnotherAction')}
+                      secondary
+                      testId='alias-claim-another'
+                      onClick={() => {
+                        resetClaimFlow()
+                        setClaimName('')
+                      }}
+                    />
+                  </div>
+                ) : (
+                  <div className='flex flex-col gap-2'>
+                    {claimStep === 'input' || isPreviewHost ? (
+                      <div className='dw-ap-plate dw-ap-plate--engraved flex flex-col gap-2.5 p-3.5'>
+                        <div className='flex items-center justify-between gap-2'>
+                          <span className='dw-ap-eyebrow min-w-0 truncate'>
+                            {isPreviewHost ? t('alias.claimPreviewTargetLabel') : t('alias.claimDomainLabel')}
+                          </span>
+                          <span
+                            data-testid='alias-claim-domain'
+                            className={`dw-ap-well${founder ? ' dw-ap-well--founders' : ''} inline-flex shrink-0 items-center gap-1 px-2 py-0.5 text-[11px] whitespace-nowrap`}
+                          >
+                            {founder ? (
+                              <Crown
+                                size={11}
+                                strokeWidth={1.9}
+                                aria-hidden
+                                className='shrink-0 text-[var(--dw-founders)]'
+                              />
+                            ) : null}
+                            <span>{displayDomain}</span>
+                          </span>
+                        </div>
+
+                        <p
+                          aria-hidden='true'
+                          className='truncate font-mono text-lg leading-tight font-semibold tracking-[-0.02em]'
+                        >
+                          <span className={claimName ? 'text-[var(--dw-text)]' : 'text-[var(--dw-muted)]/60'}>
+                            {claimName || 'chelo'}
+                          </span>
+                          <span className='text-[var(--dw-muted)]'>@{displayDomain}</span>
+                        </p>
+
+                        <div className='flex flex-col gap-1.5'>
+                          <div className='flex items-baseline justify-between gap-2'>
+                            <label htmlFor='alias-claim-name' className='dw-ap-eyebrow shrink-0'>
+                              {t('alias.claimNameLabel')}
+                            </label>
+                            <span className='truncate font-mono text-[11px] text-[var(--dw-muted)]'>
+                              @{displayDomain}
+                            </span>
+                          </div>
+                          <div className='dw-ap-input-shell relative flex min-h-11 min-w-0 items-center overflow-hidden'>
+                            <input
+                              ref={claimNameInputRef}
+                              id='alias-claim-name'
+                              type='text'
+                              autoComplete='off'
+                              autoCorrect='off'
+                              autoCapitalize='none'
+                              spellCheck={false}
+                              placeholder='chelo'
+                              value={claimName}
+                              disabled={claiming || claimStep === 'confirm'}
+                              aria-invalid={Boolean(claimName && !isNameValid)}
+                              aria-describedby='alias-claim-name-hint'
+                              data-testid='alias-claim-name-input'
+                              onChange={(event) => handleClaimNameChange(event.target.value)}
+                              className='min-h-11 w-full min-w-0 flex-1 bg-transparent py-2.5 pl-3 pr-9 font-mono text-base font-medium text-[var(--dw-text)] placeholder:text-[var(--dw-muted)]/60 focus:outline-none disabled:opacity-60 sm:text-sm'
+                            />
+                            {isNameValid ? (
+                              <Check
+                                size={16}
+                                strokeWidth={2.25}
+                                aria-hidden
+                                className='dw-ap-pop pointer-events-none absolute right-2.5 text-[var(--success)]'
+                              />
+                            ) : null}
+                          </div>
+                          <p id='alias-claim-name-hint' className='text-xs leading-snug text-[var(--dw-muted)]'>
+                            {t('alias.claimNameHint')}
+                          </p>
+                        </div>
+                      </div>
+                    ) : null}
+
+                    {isTesterAuthHost && claimStep === 'input' ? (
+                      <LightningChoice value={offer} onChange={setOffer} disabled={claiming} />
+                    ) : null}
+
+                    {previewFullAlias && (claimStep === 'confirm' || isPreviewHost) ? (
+                      <div
+                        ref={claimConfirmRef}
+                        tabIndex={-1}
+                        data-testid='alias-claim-confirm-card'
+                        className='dw-ap-plate dw-ap-plate--engraved dw-ap-enter flex flex-col gap-1.5 p-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)]'
+                      >
+                        <div className='flex items-center justify-between gap-2'>
+                          <span className='dw-ap-eyebrow min-w-0 truncate'>{t('alias.claimPreviewHeading')}</span>
+                          {claimStep === 'confirm' && !isPreviewHost ? (
+                            <span
+                              data-testid='alias-claim-domain'
+                              className={`dw-ap-well${founder ? ' dw-ap-well--founders' : ''} inline-flex shrink-0 items-center gap-1 px-2 py-0.5 text-[11px] whitespace-nowrap`}
+                            >
+                              {founder ? (
+                                <Crown
+                                  size={11}
+                                  strokeWidth={1.9}
+                                  aria-hidden
+                                  className='shrink-0 text-[var(--dw-founders)]'
+                                />
+                              ) : null}
+                              <span>{displayDomain}</span>
+                            </span>
+                          ) : null}
+                        </div>
+                        <p
+                          data-testid='alias-claim-preview-value'
+                          className='font-mono text-base leading-tight font-semibold tracking-[-0.02em] break-words text-[var(--dw-text)]'
+                        >
+                          {previewFullAlias}
+                        </p>
+                        {isTesterAuthHost ? (
+                          <div className='divide-y divide-[var(--dw-rule)] border-t border-[var(--dw-rule)]'>
+                            <div className='flex items-start gap-2 py-1.5 last:pb-0'>
+                              <span
+                                aria-hidden
+                                className='flex size-6 shrink-0 items-center justify-center rounded-md border border-[var(--dw-rule)] bg-[var(--dw-tint)] text-[var(--dw-muted)]'
+                              >
+                                <Orbit size={13} strokeWidth={1.75} />
+                              </span>
+                              <div className='min-w-0 flex-1'>
+                                <span className='block text-[11px] leading-tight font-semibold text-[var(--dw-text)]'>
+                                  Arkade · Bitcoin mainnet
+                                </span>
+                                <p
+                                  className='mt-0.5 font-mono text-[11px] leading-tight break-all text-[var(--dw-muted)] select-all'
+                                  data-testid='alias-reviewed-address'
+                                >
+                                  {reviewed?.arkAddress}
+                                </p>
+                              </div>
+                            </div>
+                            <div className='flex items-start gap-2 py-1.5 last:pb-0'>
+                              <span
+                                aria-hidden
+                                className='flex size-6 shrink-0 items-center justify-center rounded-md border border-[var(--dw-rule)] bg-[var(--dw-tint)] text-[var(--dw-muted)]'
+                              >
+                                <Bitcoin size={13} strokeWidth={1.75} />
+                              </span>
+                              <div className='min-w-0 flex-1'>
+                                <span className='block text-[11px] leading-tight font-semibold text-[var(--dw-text)]'>
+                                  Bitcoin · On-chain
+                                </span>
+                                <p
+                                  className='mt-0.5 font-mono text-[11px] leading-tight break-all text-[var(--dw-muted)] select-all'
+                                  data-testid='alias-reviewed-btc'
+                                >
+                                  {reviewed?.onchainAddress}
+                                </p>
+                              </div>
+                            </div>
+                            {reviewed?.bolt12 ? (
+                              <div className='flex items-start gap-2 py-1.5 last:pb-0'>
+                                <span
+                                  aria-hidden
+                                  className='flex size-6 shrink-0 items-center justify-center rounded-md border border-[var(--dw-rule)] bg-[var(--dw-tint)] text-[var(--dw-muted)]'
+                                >
+                                  <Zap size={13} strokeWidth={1.75} />
+                                </span>
+                                <div
+                                  className='min-w-0 flex-1 text-[11px] leading-tight break-all'
+                                  data-testid='alias-reviewed-bolt12'
+                                >
+                                  <strong className='text-[var(--dw-text)]'>BOLT 12</strong>
+                                  <p className='mt-0.5 font-mono text-[var(--dw-muted)] select-all'>
+                                    {reviewed.bolt12}
+                                  </p>
+                                  <p className='mt-0.5 text-[var(--dw-muted)]'>{t('alias.offerHint')}</p>
+                                </div>
+                              </div>
+                            ) : null}
+                            <div className='flex items-start gap-2 py-1.5 last:pb-0'>
+                              <span
+                                aria-hidden
+                                className='flex size-6 shrink-0 items-center justify-center rounded-md border border-[var(--dw-rule)] bg-[var(--dw-tint)] text-[var(--dw-muted)]'
+                              >
+                                <Zap size={13} strokeWidth={1.75} />
+                              </span>
+                              <div className='min-w-0 flex-1'>
+                                {reviewed?.lightningAddress ? (
+                                  <div
+                                    className='text-[11px] leading-tight break-all'
+                                    data-testid='alias-reviewed-external'
+                                  >
+                                    <strong className='text-[var(--dw-text)]'>
+                                      Lightning · {reviewed.lightningAddress}
+                                    </strong>
+                                    <p className='mt-0.5 text-[var(--dw-muted)]'>{t('alias.externalHint')}</p>
+                                  </div>
+                                ) : reviewed?.lnurl ? (
+                                  <>
+                                    <span className='block text-[11px] leading-tight font-semibold text-[var(--dw-text)]'>
+                                      Lightning · {previewFullAlias}
+                                    </span>
+                                    <p
+                                      className='mt-0.5 font-mono text-[11px] leading-tight break-all text-[var(--dw-muted)] select-all'
+                                      data-testid='alias-reviewed-ln'
+                                    >
+                                      {reviewed.lnurl}
+                                    </p>
+                                  </>
+                                ) : (
+                                  <span className='text-[11px] text-[var(--dw-muted)]'>{t('alias.noLightning')}</span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        ) : !isPreviewHost && !founder ? (
+                          <p className='border-t border-[var(--dw-rule)] pt-2 text-xs leading-relaxed text-[var(--dw-muted)]'>
+                            {t('alias.claimConfirmHint', { alias: previewFullAlias })}
+                          </p>
+                        ) : null}
+                      </div>
+                    ) : null}
+
+                    {isTesterAuthHost && founder && claimStep === 'confirm' ? (
+                      <div
+                        data-testid='alias-tester-auth'
+                        className='dw-ap-callout dw-ap-callout--founders dw-ap-enter flex flex-col gap-1.5 p-3'
+                      >
+                        <div className='flex flex-col gap-1.5'>
+                          <div className='flex items-center gap-2'>
+                            <span
+                              aria-hidden
+                              className='flex size-6 shrink-0 items-center justify-center rounded-md border border-[var(--dw-founders)]/35 bg-[var(--dw-founders)]/12 text-[var(--dw-founders)]'
+                            >
+                              <KeyRound size={13} strokeWidth={1.85} />
+                            </span>
+                            <label htmlFor='alias-tester-code' className='dw-ap-eyebrow text-[var(--dw-text)]'>
+                              {t('alias.founderCode')}
+                            </label>
+                          </div>
                           <input
-                            ref={claimNameInputRef}
-                            id='alias-claim-name'
-                            type='text'
+                            ref={founderCodeInputRef}
+                            id='alias-tester-code'
+                            type='password'
                             autoComplete='off'
                             autoCorrect='off'
                             autoCapitalize='none'
                             spellCheck={false}
-                            placeholder='chelo'
-                            value={claimName}
-                            disabled={claiming || claimStep === 'confirm'}
-                            aria-invalid={Boolean(claimName && !isNameValid)}
-                            aria-describedby='alias-claim-name-hint'
-                            data-testid='alias-claim-name-input'
-                            onChange={(event) => handleClaimNameChange(event.target.value)}
-                            className='min-h-11 w-full min-w-0 flex-1 bg-transparent py-2.5 pl-3 pr-9 font-mono text-base font-medium text-[var(--dw-text)] placeholder:text-[var(--dw-muted)]/60 focus:outline-none disabled:opacity-60 sm:text-sm'
+                            disabled={claiming}
+                            aria-describedby='alias-tester-hint'
+                            data-testid='alias-tester-code-input'
+                            onChange={() => {
+                              setClaimError('')
+                            }}
+                            className='dw-ap-input-shell min-h-11 w-full min-w-0 px-3 py-2 font-mono text-base text-[var(--dw-text)] placeholder:text-[var(--dw-muted)]/60 disabled:opacity-60 sm:text-sm'
                           />
-                          {isNameValid ? (
-                            <Check
-                              size={16}
-                              strokeWidth={2.25}
-                              aria-hidden
-                              className='dw-ap-pop pointer-events-none absolute right-2.5 text-[var(--success)]'
-                            />
-                          ) : null}
                         </div>
-                        <span className='flex min-w-0 items-center border-t border-[var(--dw-rule)] bg-[var(--dw-tint)] px-3 py-1.5 font-mono text-xs break-words text-[var(--dw-muted)] sm:shrink-0 sm:border-t-0 sm:border-l sm:py-0'>
-                          @{displayDomain}
-                        </span>
+                        <p id='alias-tester-hint' className='text-[11px] leading-snug text-[var(--dw-muted)]'>
+                          {t('alias.founderHint', { alias: previewFullAlias })}
+                        </p>
                       </div>
-                      <p id='alias-claim-name-hint' className='text-xs leading-snug text-[var(--dw-muted)]'>
-                        {t('alias.claimNameHint')}
-                      </p>
-                    </div>
-                  </div>
+                    ) : null}
 
-                  <div className='dw-ap-callout dw-ap-callout--info flex flex-col gap-1.5 text-xs leading-snug text-[var(--dw-muted)]'>
-                    <p>{t(isTesterAuthHost ? 'alias.publishScope' : 'alias.claimScopeNote')}</p>
-                    {isTesterAuthHost ? (
-                      <p
-                        className='border-t border-[var(--dw-rule)] pt-1.5 text-[var(--dw-muted)]'
-                        data-testid='alias-nostr-publication'
+                    {isTesterAuthHost && receiverUnavailable ? (
+                      <div
+                        className='flex min-w-0 flex-col gap-2 text-xs leading-relaxed text-[var(--dw-muted)]'
+                        data-testid='alias-lightning-required'
                       >
-                        {t('alias.nostrPublication')}
+                        {!optedIn && publicAvailable ? (
+                          <>
+                            <p>{t('alias.noLightning')}</p>
+                            <EnableLightning network={operatorNetwork} pubkey={wallet.pubkey} />
+                          </>
+                        ) : (
+                          <p role='status' className='dw-ap-callout dw-ap-callout--info'>
+                            {receiver.status === 'loading'
+                              ? t('alias.checkingLightning')
+                              : t('alias.lightningUnavailable')}
+                          </p>
+                        )}
+                      </div>
+                    ) : null}
+                    {claimError ? (
+                      <div
+                        role='alert'
+                        data-testid='alias-claim-error'
+                        className='dw-ap-callout dw-ap-callout--danger flex items-start gap-2'
+                      >
+                        <ShieldAlert size={15} strokeWidth={1.75} aria-hidden className='mt-0.5 shrink-0' />
+                        <span>{claimError}</span>
+                      </div>
+                    ) : null}
+
+                    {claiming ? (
+                      <p
+                        role='status'
+                        aria-live='polite'
+                        className='dw-ap-callout dw-ap-callout--info flex items-center gap-2 font-mono text-xs text-[var(--dw-muted)]'
+                      >
+                        <span
+                          aria-hidden
+                          className='size-1.5 shrink-0 rounded-full bg-[var(--dw-signal)] motion-safe:animate-pulse'
+                        />
+                        <span>{t('alias.claimPending')}</span>
                       </p>
                     ) : null}
-                  </div>
 
-                  {previewFullAlias && (claimStep === 'confirm' || isPreviewHost) ? (
-                    <div
-                      ref={claimConfirmRef}
-                      tabIndex={-1}
-                      data-testid='alias-claim-confirm-card'
-                      className='dw-ap-plate dw-ap-enter flex flex-col gap-2.5 p-3.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)]'
-                    >
-                      <div className='min-w-0'>
-                        <span className='dw-ap-eyebrow'>{t('alias.claimPreviewHeading')}</span>
-                        <p
-                          data-testid='alias-claim-preview-value'
-                          className='mt-0.5 font-mono text-base font-semibold break-words text-[var(--dw-text)]'
-                        >
-                          {previewFullAlias}
-                        </p>
-                      </div>
-                      {isTesterAuthHost ? (
-                        <div className='dw-ap-card divide-y divide-[var(--dw-rule)] overflow-hidden'>
-                          <div className='flex items-start gap-2.5 p-2.5'>
-                            <span
-                              aria-hidden
-                              className='flex size-8 shrink-0 items-center justify-center rounded-lg border border-[var(--dw-rule)] bg-[var(--dw-tint)] text-[var(--dw-muted)]'
-                            >
-                              <Orbit size={15} strokeWidth={1.75} />
-                            </span>
-                            <div className='min-w-0 flex-1'>
-                              <span className='text-xs font-semibold text-[var(--dw-text)]'>
-                                Arkade · Bitcoin mainnet
-                              </span>
-                              <p
-                                className='mt-0.5 font-mono text-xs break-all text-[var(--dw-muted)] select-all'
-                                data-testid='alias-reviewed-address'
-                              >
-                                {reviewed?.arkAddress}
-                              </p>
-                            </div>
-                          </div>
-                          <div className='flex items-start gap-2.5 p-2.5'>
-                            <span
-                              aria-hidden
-                              className='flex size-8 shrink-0 items-center justify-center rounded-lg border border-[var(--dw-rule)] bg-[var(--dw-tint)] text-[var(--dw-muted)]'
-                            >
-                              <Bitcoin size={15} strokeWidth={1.75} />
-                            </span>
-                            <div className='min-w-0 flex-1'>
-                              <span className='text-xs font-semibold text-[var(--dw-text)]'>Bitcoin · On-chain</span>
-                              <p
-                                className='mt-0.5 font-mono text-xs break-all text-[var(--dw-muted)] select-all'
-                                data-testid='alias-reviewed-btc'
-                              >
-                                {reviewed?.onchainAddress}
-                              </p>
-                            </div>
-                          </div>
-                          {reviewed?.bolt12 ? (
-                            <div className='flex items-start gap-2.5 p-2.5'>
-                              <span
-                                aria-hidden
-                                className='flex size-8 shrink-0 items-center justify-center rounded-lg border border-[var(--dw-rule)] bg-[var(--dw-tint)] text-[var(--dw-muted)]'
-                              >
-                                <Zap size={15} strokeWidth={1.75} />
-                              </span>
-                              <div className='min-w-0 flex-1 text-xs break-all' data-testid='alias-reviewed-bolt12'>
-                                <strong className='text-[var(--dw-text)]'>BOLT 12</strong>
-                                <p className='mt-0.5 font-mono text-[var(--dw-muted)] select-all'>{reviewed.bolt12}</p>
-                                <p className='mt-1 text-[var(--dw-muted)]'>{t('alias.offerHint')}</p>
-                              </div>
-                            </div>
-                          ) : null}
-                          <div className='flex items-start gap-2.5 p-2.5'>
-                            <span
-                              aria-hidden
-                              className='flex size-8 shrink-0 items-center justify-center rounded-lg border border-[var(--dw-rule)] bg-[var(--dw-tint)] text-[var(--dw-muted)]'
-                            >
-                              <Zap size={15} strokeWidth={1.75} />
-                            </span>
-                            <div className='min-w-0 flex-1'>
-                              {reviewed?.lightningAddress ? (
-                                <div className='text-xs break-all' data-testid='alias-reviewed-external'>
-                                  <strong className='text-[var(--dw-text)]'>
-                                    Lightning · {reviewed.lightningAddress}
-                                  </strong>
-                                  <p className='mt-0.5 text-[var(--dw-muted)]'>{t('alias.externalHint')}</p>
-                                </div>
-                              ) : reviewed?.lnurl ? (
-                                <>
-                                  <span className='text-xs font-semibold text-[var(--dw-text)]'>
-                                    Lightning · {previewFullAlias}
-                                  </span>
-                                  <p
-                                    className='mt-0.5 font-mono text-xs break-all text-[var(--dw-muted)] select-all'
-                                    data-testid='alias-reviewed-ln'
-                                  >
-                                    {reviewed.lnurl}
-                                  </p>
-                                </>
-                              ) : (
-                                <span className='text-xs text-[var(--dw-muted)]'>{t('alias.noLightning')}</span>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      ) : !isPreviewHost && !founder ? (
-                        <p className='text-xs leading-relaxed text-[var(--dw-muted)]'>
-                          {t('alias.claimConfirmHint', { alias: previewFullAlias })}
-                        </p>
-                      ) : null}
-                    </div>
-                  ) : null}
-
-                  {isTesterAuthHost && founder && claimStep === 'confirm' ? (
-                    <div
-                      data-testid='alias-tester-auth'
-                      className='dw-ap-callout dw-ap-callout--founders dw-ap-enter flex flex-col gap-2.5 p-3.5'
-                    >
-                      <div className='flex flex-col gap-1.5'>
-                        <div className='flex items-center gap-1.5'>
-                          <KeyRound
-                            size={14}
-                            strokeWidth={1.75}
-                            aria-hidden
-                            className='shrink-0 text-[var(--dw-founders)]'
-                          />
-                          <label htmlFor='alias-tester-code' className='dw-ap-eyebrow text-[var(--dw-text)]'>
-                            {t('alias.founderCode')}
-                          </label>
-                        </div>
-                        <input
-                          ref={founderCodeInputRef}
-                          id='alias-tester-code'
-                          type='password'
-                          autoComplete='off'
-                          autoCorrect='off'
-                          autoCapitalize='none'
-                          spellCheck={false}
-                          disabled={claiming}
-                          aria-describedby='alias-tester-hint'
-                          data-testid='alias-tester-code-input'
-                          onChange={() => {
-                            setClaimError('')
-                          }}
-                          className='min-h-11 w-full min-w-0 rounded-xl border border-[var(--dw-rule-strong)] bg-[var(--dw-surface)] px-3 py-2.5 font-mono text-base text-[var(--dw-text)] placeholder:text-[var(--dw-muted)]/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] disabled:opacity-60 sm:text-sm'
-                        />
-                      </div>
-                      <p id='alias-tester-hint' className='text-xs leading-snug text-[var(--dw-muted)]'>
-                        {t('alias.founderHint', { alias: previewFullAlias })}
-                      </p>
-                    </div>
-                  ) : null}
-
-                  {isTesterAuthHost && claimStep === 'input' ? (
-                    <LightningChoice value={offer} onChange={setOffer} disabled={claiming} />
-                  ) : null}
-                  {isTesterAuthHost && receiverUnavailable ? (
-                    <div
-                      className='flex min-w-0 flex-col gap-2 text-xs leading-relaxed text-[var(--dw-muted)]'
-                      data-testid='alias-lightning-required'
-                    >
-                      {!optedIn && publicAvailable ? (
-                        <>
-                          <p>{t('alias.noLightning')}</p>
-                          <EnableLightning network={operatorNetwork} pubkey={wallet.pubkey} />
-                        </>
-                      ) : (
-                        <p role='status' className='dw-ap-callout dw-ap-callout--info'>
-                          {receiver.status === 'loading'
-                            ? t('alias.checkingLightning')
-                            : t('alias.lightningUnavailable')}
-                        </p>
-                      )}
-                    </div>
-                  ) : null}
-                  {claimError ? (
-                    <div
-                      role='alert'
-                      data-testid='alias-claim-error'
-                      className='dw-ap-callout dw-ap-callout--danger flex items-start gap-2'
-                    >
-                      <ShieldAlert size={15} strokeWidth={1.75} aria-hidden className='mt-0.5 shrink-0' />
-                      <span>{claimError}</span>
-                    </div>
-                  ) : null}
-
-                  {claiming ? (
-                    <p
-                      role='status'
-                      aria-live='polite'
-                      className='dw-ap-callout dw-ap-callout--info flex items-center gap-2 font-mono text-xs text-[var(--dw-muted)]'
-                    >
-                      <span
-                        aria-hidden
-                        className='size-1.5 shrink-0 rounded-full bg-[var(--dw-signal)] motion-safe:animate-pulse'
-                      />
-                      <span>{t('alias.claimPending')}</span>
-                    </p>
-                  ) : null}
-
-                  {isPreviewHost ? (
-                    <Button
-                      label={t('alias.claimConfirmAction')}
-                      disabled
-                      testId='alias-confirm-claim'
-                      onClick={handleConfirmClaim}
-                    />
-                  ) : claimStep === 'confirm' ? (
-                    <div className='flex flex-col gap-1.5'>
+                    {isPreviewHost ? (
                       <Button
-                        className='dw-ap-btn-shine'
                         label={t('alias.claimConfirmAction')}
-                        disabled={claiming || (isTesterAuthHost && receiverUnavailable)}
-                        loading={claiming}
+                        disabled
                         testId='alias-confirm-claim'
                         onClick={handleConfirmClaim}
                       />
+                    ) : claimStep === 'confirm' ? (
+                      <div className='flex flex-col gap-1.5'>
+                        <Button
+                          className='dw-ap-btn-shine'
+                          label={t('alias.claimConfirmAction')}
+                          disabled={claiming || (isTesterAuthHost && receiverUnavailable)}
+                          loading={claiming}
+                          testId='alias-confirm-claim'
+                          onClick={handleConfirmClaim}
+                        />
+                        <Button
+                          label={t('alias.claimEditAction')}
+                          secondary
+                          disabled={claiming}
+                          testId='alias-edit-claim'
+                          onClick={() => {
+                            pendingInputFocusRef.current = true
+                            clearFounderCode()
+                            setClaimStep('input')
+                            setClaimError('')
+                          }}
+                        />
+                      </div>
+                    ) : (
                       <Button
-                        label={t('alias.claimEditAction')}
-                        secondary
-                        disabled={claiming}
-                        testId='alias-edit-claim'
-                        onClick={() => {
-                          pendingInputFocusRef.current = true
-                          clearFounderCode()
-                          setClaimStep('input')
-                          setClaimError('')
-                        }}
+                        className='dw-ap-btn-shine'
+                        label={t('alias.claimPreviewAction')}
+                        disabled={invalidOffer || !isNameValid || claiming || (isTesterAuthHost && receiverUnavailable)}
+                        testId='alias-review-claim'
+                        onClick={handleReviewClaim}
                       />
+                    )}
+
+                    <div className='dw-ap-footnote flex flex-col gap-1.5'>
+                      <p>{t(isTesterAuthHost ? 'alias.publishScope' : 'alias.claimScopeNote')}</p>
+                      {isTesterAuthHost ? (
+                        <p data-testid='alias-nostr-publication'>{t('alias.nostrPublication')}</p>
+                      ) : null}
                     </div>
-                  ) : (
-                    <Button
-                      className='dw-ap-btn-shine'
-                      label={t('alias.claimPreviewAction')}
-                      disabled={invalidOffer || !isNameValid || claiming || (isTesterAuthHost && receiverUnavailable)}
-                      testId='alias-review-claim'
-                      onClick={handleReviewClaim}
-                    />
-                  )}
-                </div>
-              )}
-            </div>
-          ) : (
-            <div
-              id='alias-panel-keys'
-              role='tabpanel'
-              aria-labelledby='alias-tab-keys'
-              data-testid='alias-keys-panel'
-              className='dw-ap-enter flex flex-col gap-3'
-            >
-              <section
-                aria-label={t('alias.keysAction')}
-                data-testid={hasSavedKeyField ? 'alias-saved-keys' : undefined}
-                className='dw-ap-plate overflow-hidden'
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div
+                id='alias-panel-keys'
+                role='tabpanel'
+                aria-labelledby='alias-tab-keys'
+                data-testid='alias-keys-panel'
+                className='dw-ap-enter flex flex-col gap-3'
               >
-                <div className='flex items-center justify-between gap-3 px-4 py-3'>
-                  {alias ? (
-                    <h3 className='min-w-0 font-mono text-sm font-semibold break-all text-[var(--dw-text)]'>{alias}</h3>
-                  ) : (
-                    <p className='text-xs leading-snug text-[var(--dw-muted)]'>{t('alias.keysPrivacyNotice')}</p>
-                  )}
-                  <span className='shrink-0 rounded-full border border-[var(--dw-rule)] bg-[var(--dw-tint)] px-2.5 py-1 font-mono text-[11px] font-medium tabular-nums text-[var(--dw-muted)]'>
-                    {savedKeyCount}/3
-                  </span>
-                </div>
-                {KEY_FIELDS.map((field) => {
-                  const value = savedKeys[field]
-                  const FieldIcon = keyIcons[field]
-                  return (
-                    <div key={field} className='flex items-start gap-3 border-t border-[var(--dw-rule)] px-4 py-3'>
-                      <span
-                        aria-hidden
-                        className='flex size-9 shrink-0 items-center justify-center rounded-xl border border-[var(--dw-rule)] bg-[var(--dw-tint)] text-[var(--dw-muted)]'
-                      >
-                        <FieldIcon size={16} strokeWidth={1.75} />
-                      </span>
-                      <div className='min-w-0 flex-1'>
-                        <div className='flex items-center gap-2'>
-                          <p className='text-sm font-medium text-[var(--dw-text)]'>{keyLabels[field]}</p>
+                <section
+                  aria-label={t('alias.keysAction')}
+                  data-testid={hasSavedKeyField ? 'alias-saved-keys' : undefined}
+                  className='dw-ap-plate dw-ap-plate--engraved overflow-hidden'
+                >
+                  <div className='flex items-start justify-between gap-3 px-4 py-3.5'>
+                    <div className='flex min-w-0 flex-1 flex-col gap-1'>
+                      {alias ? (
+                        <h3 className='min-w-0 font-mono text-base font-semibold tracking-[-0.015em] break-all text-[var(--dw-text)]'>
+                          {alias}
+                        </h3>
+                      ) : (
+                        <p className='text-xs leading-snug text-[var(--dw-muted)]'>{t('alias.keysPrivacyNotice')}</p>
+                      )}
+                      {hasSavedKeyField ? (
+                        <span className='inline-flex items-center gap-1.5 text-xs font-medium text-[var(--success)]'>
+                          <Check size={13} strokeWidth={2.25} aria-hidden className='shrink-0' />
+                          <span>{t('alias.keysLocalBadge')}</span>
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className='flex shrink-0 flex-col items-end gap-1.5 pt-0.5'>
+                      <div className='dw-ap-meter' aria-hidden='true'>
+                        {KEY_FIELDS.map((field) => (
                           <span
-                            aria-hidden
-                            className={
-                              value
-                                ? 'size-1.5 shrink-0 rounded-full bg-[var(--success)]'
-                                : 'size-1.5 shrink-0 rounded-full border border-[var(--dw-rule-strong)]'
-                            }
+                            key={field}
+                            className={`dw-ap-meter__bar${savedKeys[field] ? ' dw-ap-meter__bar--on' : ''}`}
                           />
+                        ))}
+                      </div>
+                      <span className='font-mono text-[11px] leading-none font-medium tabular-nums text-[var(--dw-muted)]'>
+                        {savedKeyCount}/3
+                      </span>
+                    </div>
+                  </div>
+                  {KEY_FIELDS.map((field) => {
+                    const value = savedKeys[field]
+                    const FieldIcon = keyIcons[field]
+                    return (
+                      <div key={field} className='border-t border-[var(--dw-rule)] px-4 py-3'>
+                        <div className='flex items-center justify-between gap-3'>
+                          <div className='flex min-w-0 flex-1 items-center gap-3'>
+                            <span
+                              aria-hidden
+                              className='flex size-9 shrink-0 items-center justify-center rounded-xl border border-[var(--dw-rule)] bg-[var(--dw-tint)] text-[var(--dw-muted)]'
+                            >
+                              <FieldIcon size={16} strokeWidth={1.75} />
+                            </span>
+                            <div className='min-w-0 flex-1'>
+                              <div className='flex items-center gap-2'>
+                                <p className='text-sm font-medium text-[var(--dw-text)]'>{keyLabels[field]}</p>
+                                <span
+                                  aria-hidden
+                                  className={
+                                    value
+                                      ? 'size-1.5 shrink-0 rounded-full bg-[var(--success)]'
+                                      : 'size-1.5 shrink-0 rounded-full border border-[var(--dw-rule-strong)]'
+                                  }
+                                />
+                              </div>
+                              {!value ? (
+                                <p className='mt-0.5 text-xs text-[var(--dw-muted)]'>{t('ownAlias.notSet')}</p>
+                              ) : null}
+                            </div>
+                          </div>
+                          {value ? (
+                            <button
+                              type='button'
+                              aria-label={t('alias.keysCopyAria', { label: keyFieldLabel(field) })}
+                              data-testid={`alias-copy-${field}`}
+                              onClick={() => handleCopyPublicValue(field, value)}
+                              className={`inline-flex size-11 shrink-0 items-center justify-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] motion-reduce:transition-none ${
+                                copiedField === field
+                                  ? 'border-[var(--success)]/45 bg-[var(--success)]/10 text-[var(--success)]'
+                                  : 'border-[var(--dw-rule)] bg-[var(--dw-tint)] text-[var(--dw-text)] hover:border-[var(--dw-rule-strong)] hover:bg-[var(--dw-surface-hover)]'
+                              }`}
+                            >
+                              {copiedField === field ? (
+                                <Check size={17} strokeWidth={2.2} aria-hidden className='dw-ap-pop' />
+                              ) : (
+                                <Copy size={17} strokeWidth={1.75} aria-hidden />
+                              )}
+                            </button>
+                          ) : null}
                         </div>
                         {value ? (
-                          <details key={value} className='dw-ap-key-details mt-1.5'>
+                          <details key={value} className='dw-ap-key-details mt-2'>
                             <summary className='dw-ap-key-summary'>
                               <span className='truncate'>
                                 {value.slice(0, 10)}…{value.slice(-8)}
@@ -1565,377 +1663,361 @@ export default function AliasPanel() {
                               {value}
                             </p>
                           </details>
-                        ) : (
-                          <p className='mt-1 text-xs text-[var(--dw-muted)]'>{t('ownAlias.notSet')}</p>
-                        )}
+                        ) : null}
                       </div>
-                      {!!value && (
+                    )
+                  })}
+                </section>
+                <details
+                  className='dw-ap-disclosure'
+                  data-testid='alias-rail-options'
+                  hidden={!alias || !isEligibleRailsContext(network) || hasNetworkMismatch}
+                >
+                  <summary className='dw-ap-disclosure__summary'>
+                    <span className='dw-ap-disclosure__icon' aria-hidden>
+                      <SlidersHorizontal size={15} strokeWidth={1.75} />
+                    </span>
+                    <span className='min-w-0'>{t('alias.railsTitle')}</span>
+                    <ChevronDown size={16} strokeWidth={1.75} aria-hidden className='dw-ap-disclosure__chevron' />
+                  </summary>
+                  <div ref={railsSectionRef} className='px-3 pt-1 pb-3 text-xs'>
+                    <AliasRails
+                      candidates={managementCandidates}
+                      initialAlias={railsTarget}
+                      onSelection={setSelectedName}
+                      wallet={svcWallet}
+                      arkAddress={current?.ark}
+                      network={network}
+                      hasNetworkMismatch={hasNetworkMismatch}
+                      isScopeValid={isActiveWalletScopeValid}
+                      scopeKey={scopeKey}
+                      savedPublicKeys={savedKeys}
+                      savedLightningAddress={savedKeys.lightningAddress}
+                      onBusyChange={handleRailsBusyChange}
+                      onPublished={() => {
+                        setPublicationVersion((version) => version + 1)
+                        const reload = refresh ?? retry
+                        void reload?.()
+                      }}
+                    />
+                  </div>
+                </details>
+                <NostrAliasCheck
+                  key={JSON.stringify([scopeKey, publicationVersion, KEY_FIELDS.map((field) => savedKeys[field])])}
+                  aliases={aliases}
+                  saved={savedKeys}
+                />
+                <details className='dw-ap-disclosure' data-testid='alias-advanced'>
+                  <summary className='dw-ap-disclosure__summary'>
+                    <span className='dw-ap-disclosure__icon' aria-hidden>
+                      <Settings2 size={15} strokeWidth={1.75} />
+                    </span>
+                    <span className='min-w-0'>{t('alias.advancedKeys')}</span>
+                    <ChevronDown size={16} strokeWidth={1.75} aria-hidden className='dw-ap-disclosure__chevron' />
+                  </summary>
+                  <div className='flex flex-col gap-3 px-3 pt-1 pb-3 text-xs'>
+                    {canLink ? (
+                      <button
+                        type='button'
+                        className='group inline-flex min-h-11 w-full items-center gap-2.5 rounded-xl border border-[var(--dw-rule-strong)] bg-[var(--dw-surface)] px-3 py-2 text-left text-sm font-semibold text-[var(--dw-text)] transition-colors hover:bg-[var(--dw-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] disabled:opacity-50 motion-reduce:transition-none'
+                        disabled={railsBusy}
+                        onClick={() => {
+                          handleClose()
+                          setLinkOpen(true)
+                        }}
+                      >
+                        <span
+                          aria-hidden
+                          className='flex size-8 shrink-0 items-center justify-center rounded-lg border border-[var(--dw-rule)] bg-[var(--dw-tint)] text-[var(--dw-muted)]'
+                        >
+                          <Link2 size={15} strokeWidth={1.75} />
+                        </span>
+                        <span className='min-w-0 flex-1'>{t('linkWallet.title')}</span>
+                        <ChevronRight
+                          size={16}
+                          strokeWidth={1.75}
+                          aria-hidden
+                          className='shrink-0 text-[var(--dw-muted)] transition-transform duration-150 motion-safe:group-hover:translate-x-0.5 motion-reduce:transition-none'
+                        />
+                      </button>
+                    ) : null}
+                    <p className='dw-ap-callout dw-ap-callout--info text-[var(--dw-muted)]'>
+                      {t('alias.keysPrivacyNotice')}
+                    </p>
+
+                    <div
+                      data-testid='alias-keys-scope'
+                      className='dw-ap-well flex flex-col items-start gap-0.5 px-3 py-2'
+                    >
+                      <span className='dw-ap-eyebrow shrink-0'>{t('alias.keysScopeLabel')}</span>
+                      <span className='min-w-0 font-mono text-xs break-words text-[var(--dw-text)]'>
+                        {walletId && network ? (
+                          <>
+                            {alias ? `${alias} · ` : ''}
+                            {network} · <span className='whitespace-nowrap'>{shortPublicScopeId(walletId)}</span>
+                          </>
+                        ) : (
+                          '—'
+                        )}
+                      </span>
+                    </div>
+
+                    {hasNetworkMismatch ? (
+                      <div
+                        role='alert'
+                        data-testid='alias-keys-network-mismatch'
+                        className='dw-ap-callout dw-ap-callout--danger flex items-start gap-2'
+                      >
+                        <ShieldAlert size={15} strokeWidth={1.75} aria-hidden className='mt-0.5 shrink-0' />
+                        <span>{t('alias.keysNetworkMismatch')}</span>
+                      </div>
+                    ) : !hasScope || walletResetDetected ? (
+                      <div
+                        role='note'
+                        data-testid='alias-keys-scope-missing'
+                        className='dw-ap-callout dw-ap-callout--info text-[var(--dw-muted)]'
+                      >
+                        {t('alias.keysScopeMissing')}
+                      </div>
+                    ) : null}
+
+                    {keysReadError ? (
+                      <div
+                        role='alert'
+                        data-testid='alias-keys-read-error'
+                        className='dw-ap-callout dw-ap-callout--danger flex flex-col gap-2'
+                      >
+                        <span className='flex items-start gap-2'>
+                          <ShieldAlert size={15} strokeWidth={1.75} aria-hidden className='mt-0.5 shrink-0' />
+                          <span>{t('alias.keysReadError')}</span>
+                        </span>
                         <button
                           type='button'
-                          aria-label={t('alias.keysCopyAria', { label: keyFieldLabel(field) })}
-                          data-testid={`alias-copy-${field}`}
-                          onClick={() => handleCopyPublicValue(field, value)}
-                          className={`inline-flex size-11 shrink-0 items-center justify-center rounded-xl border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] motion-reduce:transition-none ${
-                            copiedField === field
-                              ? 'border-[var(--success)]/45 bg-[var(--success)]/10 text-[var(--success)]'
-                              : 'border-[var(--dw-rule)] bg-[var(--dw-tint)] text-[var(--dw-text)] hover:border-[var(--dw-rule-strong)] hover:bg-[var(--dw-surface-hover)]'
-                          }`}
+                          data-testid='alias-retry-read-keys'
+                          onClick={loadScopedKeys}
+                          className='inline-flex min-h-11 items-center self-start rounded-full border border-[var(--dw-rule-strong)] bg-[var(--dw-surface)] px-4 font-mono text-[11px] font-medium tracking-[0.06em] text-[var(--dw-text)] uppercase transition-colors hover:bg-[var(--dw-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] motion-reduce:transition-none'
                         >
-                          {copiedField === field ? (
-                            <Check size={17} strokeWidth={2.2} aria-hidden className='dw-ap-pop' />
-                          ) : (
-                            <Copy size={17} strokeWidth={1.75} aria-hidden />
-                          )}
+                          {t('common.tryAgain')}
                         </button>
+                      </div>
+                    ) : null}
+
+                    <div className='flex flex-col gap-2.5'>
+                      {network === 'bitcoin' && (
+                        <LightningChoice
+                          value={offer}
+                          onChange={(next) => {
+                            setOffer(next)
+                            setKeysFeedback('')
+                            setShowBlinkGuide(false)
+                          }}
+                          disabled={!canPersistKeys}
+                        />
                       )}
-                    </div>
-                  )
-                })}
-                {hasSavedKeyField ? (
-                  <div className='flex items-center gap-2 border-t border-[var(--dw-rule)] bg-[var(--dw-tint)]/60 px-4 py-2.5 text-xs text-[var(--dw-muted)]'>
-                    <Check size={14} strokeWidth={2} aria-hidden className='shrink-0 text-[var(--success)]' />
-                    <span>{t('alias.keysLocalBadge')}</span>
-                  </div>
-                ) : null}
-              </section>
-              <details
-                className='dw-ap-disclosure'
-                data-testid='alias-rail-options'
-                hidden={!alias || !isEligibleRailsContext(network) || hasNetworkMismatch}
-              >
-                <summary className='dw-ap-disclosure__summary'>
-                  <span className='dw-ap-disclosure__icon' aria-hidden>
-                    <SlidersHorizontal size={15} strokeWidth={1.75} />
-                  </span>
-                  <span className='min-w-0'>{t('alias.railsTitle')}</span>
-                  <ChevronDown size={16} strokeWidth={1.75} aria-hidden className='dw-ap-disclosure__chevron' />
-                </summary>
-                <div ref={railsSectionRef} className='px-3 pt-1 pb-3 text-xs'>
-                  <AliasRails
-                    candidates={managementCandidates}
-                    initialAlias={railsTarget}
-                    onSelection={setSelectedName}
-                    wallet={svcWallet}
-                    arkAddress={current?.ark}
-                    network={network}
-                    hasNetworkMismatch={hasNetworkMismatch}
-                    isScopeValid={isActiveWalletScopeValid}
-                    scopeKey={scopeKey}
-                    savedPublicKeys={savedKeys}
-                    savedLightningAddress={savedKeys.lightningAddress}
-                    onBusyChange={handleRailsBusyChange}
-                    onPublished={() => {
-                      setPublicationVersion((version) => version + 1)
-                      const reload = refresh ?? retry
-                      void reload?.()
-                    }}
-                  />
-                </div>
-              </details>
-              <NostrAliasCheck
-                key={JSON.stringify([scopeKey, publicationVersion, KEY_FIELDS.map((field) => savedKeys[field])])}
-                aliases={aliases}
-                saved={savedKeys}
-              />
-              <details className='dw-ap-disclosure' data-testid='alias-advanced'>
-                <summary className='dw-ap-disclosure__summary'>
-                  <span className='dw-ap-disclosure__icon' aria-hidden>
-                    <Settings2 size={15} strokeWidth={1.75} />
-                  </span>
-                  <span className='min-w-0'>{t('alias.advancedKeys')}</span>
-                  <ChevronDown size={16} strokeWidth={1.75} aria-hidden className='dw-ap-disclosure__chevron' />
-                </summary>
-                <div className='flex flex-col gap-3 px-3 pt-1 pb-3 text-xs'>
-                  {canLink ? (
-                    <button
-                      type='button'
-                      className='group inline-flex min-h-11 w-full items-center gap-2.5 rounded-xl border border-[var(--dw-rule-strong)] bg-[var(--dw-surface)] px-3 py-2 text-left text-sm font-semibold text-[var(--dw-text)] transition-colors hover:bg-[var(--dw-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] disabled:opacity-50 motion-reduce:transition-none'
-                      disabled={railsBusy}
-                      onClick={() => {
-                        handleClose()
-                        setLinkOpen(true)
-                      }}
-                    >
-                      <span
-                        aria-hidden
-                        className='flex size-8 shrink-0 items-center justify-center rounded-lg border border-[var(--dw-rule)] bg-[var(--dw-tint)] text-[var(--dw-muted)]'
-                      >
-                        <Link2 size={15} strokeWidth={1.75} />
-                      </span>
-                      <span className='min-w-0 flex-1'>{t('linkWallet.title')}</span>
-                      <ChevronRight
-                        size={16}
-                        strokeWidth={1.75}
-                        aria-hidden
-                        className='shrink-0 text-[var(--dw-muted)] transition-transform duration-150 motion-safe:group-hover:translate-x-0.5 motion-reduce:transition-none'
-                      />
-                    </button>
-                  ) : null}
-                  <p className='dw-ap-callout dw-ap-callout--info text-[var(--dw-muted)]'>
-                    {t('alias.keysPrivacyNotice')}
-                  </p>
-
-                  <div
-                    data-testid='alias-keys-scope'
-                    className='dw-ap-well flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2'
-                  >
-                    <span className='dw-ap-eyebrow shrink-0'>{t('alias.keysScopeLabel')}</span>
-                    <span className='min-w-0 font-mono text-xs break-words text-[var(--dw-text)] sm:text-right'>
-                      {walletId && network ? (
-                        <>
-                          {alias ? `${alias} · ` : ''}
-                          {network} · <span className='whitespace-nowrap'>{shortPublicScopeId(walletId)}</span>
-                        </>
-                      ) : (
-                        '—'
-                      )}
-                    </span>
-                  </div>
-
-                  {hasNetworkMismatch ? (
-                    <div
-                      role='alert'
-                      data-testid='alias-keys-network-mismatch'
-                      className='dw-ap-callout dw-ap-callout--danger flex items-start gap-2'
-                    >
-                      <ShieldAlert size={15} strokeWidth={1.75} aria-hidden className='mt-0.5 shrink-0' />
-                      <span>{t('alias.keysNetworkMismatch')}</span>
-                    </div>
-                  ) : !hasScope || walletResetDetected ? (
-                    <div
-                      role='note'
-                      data-testid='alias-keys-scope-missing'
-                      className='dw-ap-callout dw-ap-callout--info text-[var(--dw-muted)]'
-                    >
-                      {t('alias.keysScopeMissing')}
-                    </div>
-                  ) : null}
-
-                  {keysReadError ? (
-                    <div
-                      role='alert'
-                      data-testid='alias-keys-read-error'
-                      className='dw-ap-callout dw-ap-callout--danger flex flex-col gap-2'
-                    >
-                      <span className='flex items-start gap-2'>
-                        <ShieldAlert size={15} strokeWidth={1.75} aria-hidden className='mt-0.5 shrink-0' />
-                        <span>{t('alias.keysReadError')}</span>
-                      </span>
-                      <button
-                        type='button'
-                        data-testid='alias-retry-read-keys'
-                        onClick={loadScopedKeys}
-                        className='inline-flex min-h-11 items-center self-start rounded-full border border-[var(--dw-rule-strong)] bg-[var(--dw-surface)] px-4 font-mono text-[11px] font-medium tracking-[0.06em] text-[var(--dw-text)] uppercase transition-colors hover:bg-[var(--dw-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] motion-reduce:transition-none'
-                      >
-                        {t('common.tryAgain')}
-                      </button>
-                    </div>
-                  ) : null}
-
-                  <div className='flex flex-col gap-2.5'>
-                    {network === 'bitcoin' && (
-                      <LightningChoice
-                        value={offer}
-                        onChange={(next) => {
-                          setOffer(next)
-                          setKeysFeedback('')
-                          setShowBlinkGuide(false)
-                        }}
-                        disabled={!canPersistKeys}
-                      />
-                    )}
-                    <details ref={manualKeysRef} data-testid='alias-manual-keys' className='dw-ap-disclosure'>
-                      <summary className='dw-ap-disclosure__summary'>
-                        <span className='dw-ap-disclosure__icon' aria-hidden>
-                          <KeyRound size={15} strokeWidth={1.75} />
-                        </span>
-                        <span className='min-w-0'>{t('alias.manualKeyOptions')}</span>
-                        <ChevronDown size={16} strokeWidth={1.75} aria-hidden className='dw-ap-disclosure__chevron' />
-                      </summary>
-                      <div className='flex flex-col gap-3 px-3 pt-1 pb-3'>
-                        {alias ? (
-                          <p className='text-xs leading-relaxed text-[var(--dw-muted)]'>
-                            <span className='font-mono font-semibold break-words text-[var(--dw-text)]'>{alias}</span> ·{' '}
-                            {t('alias.keyChecks')}
+                      <details ref={manualKeysRef} data-testid='alias-manual-keys' className='dw-ap-disclosure'>
+                        <summary className='dw-ap-disclosure__summary'>
+                          <span className='dw-ap-disclosure__icon' aria-hidden>
+                            <KeyRound size={15} strokeWidth={1.75} />
+                          </span>
+                          <span className='min-w-0'>{t('alias.manualKeyOptions')}</span>
+                          <ChevronDown size={16} strokeWidth={1.75} aria-hidden className='dw-ap-disclosure__chevron' />
+                        </summary>
+                        <div className='flex flex-col gap-3 px-0.5 pt-1 pb-2'>
+                          {alias ? (
+                            <p className='text-xs leading-relaxed text-[var(--dw-muted)]'>
+                              <span className='font-mono font-semibold break-words text-[var(--dw-text)]'>{alias}</span>{' '}
+                              · {t('alias.keyChecks')}
+                            </p>
+                          ) : null}
+                          <p className='dw-ap-callout dw-ap-callout--danger flex items-start gap-2 font-medium'>
+                            <ShieldAlert size={15} strokeWidth={1.75} aria-hidden className='mt-0.5 shrink-0' />
+                            <span>{t('alias.keysNeverPrivate')}</span>
                           </p>
-                        ) : null}
-                        <p className='dw-ap-callout dw-ap-callout--danger flex items-start gap-2 font-medium'>
-                          <ShieldAlert size={15} strokeWidth={1.75} aria-hidden className='mt-0.5 shrink-0' />
-                          <span>{t('alias.keysNeverPrivate')}</span>
-                        </p>
 
-                        {KEY_FIELDS.map((field) => {
-                          const label = keyFieldLabel(field)
-                          const errorText = keyErrors[field]
-                          const inputId = `alias-key-${field}`
-                          const errorId = `alias-key-error-${field}`
-                          const isIdentityField = field === 'identityPubkey'
-                          const helpId = isIdentityField ? 'alias-key-identity-help' : undefined
-                          const describedBy = [errorText ? errorId : null, helpId, 'alias-keys-format-hint']
-                            .filter(Boolean)
-                            .join(' ')
-                          const placeholder = isIdentityField ? '02…' : '03…'
+                          <div className='divide-y divide-[var(--dw-rule)]'>
+                            {KEY_FIELDS.map((field) => {
+                              const label = keyFieldLabel(field)
+                              const errorText = keyErrors[field]
+                              const inputId = `alias-key-${field}`
+                              const errorId = `alias-key-error-${field}`
+                              const isIdentityField = field === 'identityPubkey'
+                              const helpId = isIdentityField ? 'alias-key-identity-help' : undefined
+                              const describedBy = [errorText ? errorId : null, helpId, 'alias-keys-format-hint']
+                                .filter(Boolean)
+                                .join(' ')
+                              const placeholder = isIdentityField ? '02…' : '03…'
+                              const trimmed = draftKeys[field].trim()
+                              const validKey = Boolean(trimmed && validateCompressedPubkey(trimmed).ok)
 
-                          return (
-                            <div
-                              key={field}
-                              className='flex flex-col gap-1.5 rounded-xl border border-[var(--dw-rule)] bg-[var(--dw-surface)] p-3'
-                            >
-                              <div className='flex flex-wrap items-center justify-between gap-2'>
-                                <label htmlFor={inputId} className='dw-ap-eyebrow min-w-0 flex-1'>
-                                  {label}
-                                </label>
-                                <div className='flex shrink-0 items-center gap-2'>
-                                  <span
-                                    aria-hidden
-                                    className='font-mono text-[11px] tabular-nums text-[var(--dw-muted)]'
-                                  >
-                                    {draftKeys[field].trim().length}/66
-                                  </span>
-                                  {draftKeys[field] ? (
-                                    <button
-                                      type='button'
-                                      data-testid={`alias-remove-${field}`}
-                                      aria-label={`${t('alias.keysRemoveAction')} ${label}`}
-                                      onClick={() => handleRemoveKeyDraft(field)}
-                                      className='inline-flex min-h-11 items-center rounded-full border border-[var(--danger)]/35 bg-[var(--danger)]/8 px-3 font-mono text-[10px] font-medium tracking-[0.08em] text-[var(--danger)] uppercase transition-colors hover:bg-[var(--danger)]/14 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] motion-reduce:transition-none'
+                              return (
+                                <div key={field} className='flex flex-col gap-1.5 py-3 first:pt-1 last:pb-1'>
+                                  <div className='flex flex-wrap items-center justify-between gap-2'>
+                                    <label htmlFor={inputId} className='dw-ap-eyebrow min-w-0 flex-1'>
+                                      {label}
+                                    </label>
+                                    <div className='flex shrink-0 items-center gap-2'>
+                                      {validKey ? (
+                                        <span
+                                          aria-hidden
+                                          className='inline-flex items-center gap-1 rounded-full border border-[var(--success)]/35 bg-[var(--success)]/10 px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums text-[var(--success)]'
+                                        >
+                                          <Check size={12} strokeWidth={2.5} />
+                                          <span>66/66</span>
+                                        </span>
+                                      ) : (
+                                        <span
+                                          aria-hidden
+                                          className='font-mono text-[11px] tabular-nums text-[var(--dw-muted)]'
+                                        >
+                                          {trimmed.length}/66
+                                        </span>
+                                      )}
+                                      {draftKeys[field] ? (
+                                        <button
+                                          type='button'
+                                          data-testid={`alias-remove-${field}`}
+                                          aria-label={`${t('alias.keysRemoveAction')} ${label}`}
+                                          onClick={() => handleRemoveKeyDraft(field)}
+                                          className='inline-flex min-h-11 items-center rounded-full border border-[var(--danger)]/35 bg-[var(--danger)]/8 px-3.5 text-xs font-medium text-[var(--danger)] transition-colors hover:bg-[var(--danger)]/14 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] motion-reduce:transition-none'
+                                        >
+                                          {t('alias.keysRemoveAction')}
+                                        </button>
+                                      ) : null}
+                                    </div>
+                                  </div>
+                                  <input
+                                    id={inputId}
+                                    type='text'
+                                    autoComplete='off'
+                                    autoCorrect='off'
+                                    autoCapitalize='none'
+                                    spellCheck={false}
+                                    placeholder={placeholder}
+                                    value={draftKeys[field]}
+                                    aria-invalid={Boolean(errorText)}
+                                    aria-describedby={describedBy}
+                                    data-testid={`alias-input-${field}`}
+                                    onChange={(event) => handleKeyInputChange(field, event.target.value)}
+                                    className={`dw-ap-input-shell${validKey ? ' dw-ap-input-shell--valid' : ''} min-h-11 w-full min-w-0 px-3 py-2 font-mono text-base text-[var(--dw-text)] placeholder:text-[var(--dw-muted)]/60 sm:text-xs`}
+                                  />
+                                  {isIdentityField ? (
+                                    <p
+                                      id={helpId}
+                                      data-testid='alias-identity-key-help'
+                                      className='text-xs leading-snug text-[var(--dw-muted)]'
                                     >
-                                      {t('alias.keysRemoveAction')}
-                                    </button>
+                                      {t('alias.keysIdentityHelp')}
+                                    </p>
+                                  ) : null}
+                                  {errorText ? (
+                                    <p
+                                      id={errorId}
+                                      role='alert'
+                                      data-testid={`alias-error-${field}`}
+                                      className='dw-ap-callout dw-ap-callout--danger mt-0.5 text-xs'
+                                    >
+                                      {errorText}
+                                    </p>
                                   ) : null}
                                 </div>
-                              </div>
-                              <input
-                                id={inputId}
-                                type='text'
-                                autoComplete='off'
-                                autoCorrect='off'
-                                autoCapitalize='none'
-                                spellCheck={false}
-                                placeholder={placeholder}
-                                value={draftKeys[field]}
-                                aria-invalid={Boolean(errorText)}
-                                aria-describedby={describedBy}
-                                data-testid={`alias-input-${field}`}
-                                onChange={(event) => handleKeyInputChange(field, event.target.value)}
-                                className='min-h-11 w-full min-w-0 rounded-xl border border-[var(--dw-rule-strong)] bg-[var(--dw-plate-bg)] px-3 py-2 font-mono text-base text-[var(--dw-text)] placeholder:text-[var(--dw-muted)]/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] sm:text-xs'
-                              />
-                              {isIdentityField ? (
-                                <p
-                                  id={helpId}
-                                  data-testid='alias-identity-key-help'
-                                  className='text-xs leading-snug text-[var(--dw-muted)]'
-                                >
-                                  {t('alias.keysIdentityHelp')}
-                                </p>
-                              ) : null}
-                              {errorText ? (
-                                <p
-                                  id={errorId}
-                                  role='alert'
-                                  data-testid={`alias-error-${field}`}
-                                  className='dw-ap-callout dw-ap-callout--danger mt-0.5 text-xs'
-                                >
-                                  {errorText}
-                                </p>
-                              ) : null}
-                            </div>
-                          )
-                        })}
-                        <p id='alias-keys-format-hint' className='text-xs leading-snug text-[var(--dw-muted)]'>
-                          {t('alias.keysFormatHint')}
-                        </p>
-                      </div>
-                    </details>
-                  </div>
-
-                  {isDirty && canPersistKeys ? (
-                    <p role='status' className='flex items-center gap-2 font-mono text-[11px] text-[var(--dw-muted)]'>
-                      <span aria-hidden className='size-1.5 shrink-0 rounded-full bg-[var(--warning)]' />
-                      <span>{t('alias.keysUnsavedHint')}</span>
-                    </p>
-                  ) : null}
-
-                  {keysStorageError ? (
-                    <div
-                      role='alert'
-                      data-testid='alias-keys-storage-error'
-                      className='dw-ap-callout dw-ap-callout--danger flex items-start gap-2'
-                    >
-                      <ShieldAlert size={15} strokeWidth={1.75} aria-hidden className='mt-0.5 shrink-0' />
-                      <span>{t('alias.keysStorageError')}</span>
-                    </div>
-                  ) : null}
-
-                  {keysFeedback ? (
-                    <div
-                      role='status'
-                      aria-live='polite'
-                      data-testid='alias-keys-feedback'
-                      className={`dw-ap-callout flex flex-col gap-2 ${
-                        hasAnySavedKey(savedKeys) ? 'dw-ap-callout--success' : 'dw-ap-callout--info'
-                      }`}
-                    >
-                      <p className='font-mono text-xs'>{keysFeedback}</p>
-                      {showBlinkGuide &&
-                      isEligibleRailsContext(network) &&
-                      !hasNetworkMismatch &&
-                      managementCandidates.length > 0 ? (
-                        <div className='flex flex-col gap-2 border-t border-[var(--dw-rule)] pt-2'>
-                          <p className='leading-snug text-[var(--dw-muted)]'>{t('alias.keysBlinkGuide')}</p>
-                          <button
-                            type='button'
-                            data-testid='alias-go-to-rails'
-                            onClick={scrollToRails}
-                            className='inline-flex min-h-11 items-center gap-1.5 self-start rounded-full border border-[var(--dw-rule-strong)] bg-[var(--dw-surface)] px-4 py-2 text-xs font-semibold text-[var(--dw-text)] transition-colors hover:bg-[var(--dw-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] motion-reduce:transition-none'
-                          >
-                            <span>{t('alias.keysGoToRails')}</span>
-                            <ChevronRight size={14} strokeWidth={2} aria-hidden />
-                          </button>
+                              )
+                            })}
+                          </div>
+                          <p id='alias-keys-format-hint' className='text-xs leading-snug text-[var(--dw-muted)]'>
+                            {t('alias.keysFormatHint')}
+                          </p>
                         </div>
+                      </details>
+                    </div>
+
+                    {isDirty && canPersistKeys ? (
+                      <p role='status' className='flex items-center gap-2 font-mono text-[11px] text-[var(--dw-muted)]'>
+                        <span aria-hidden className='size-1.5 shrink-0 rounded-full bg-[var(--warning)]' />
+                        <span>{t('alias.keysUnsavedHint')}</span>
+                      </p>
+                    ) : null}
+
+                    {keysStorageError ? (
+                      <div
+                        role='alert'
+                        data-testid='alias-keys-storage-error'
+                        className='dw-ap-callout dw-ap-callout--danger flex items-start gap-2'
+                      >
+                        <ShieldAlert size={15} strokeWidth={1.75} aria-hidden className='mt-0.5 shrink-0' />
+                        <span>{t('alias.keysStorageError')}</span>
+                      </div>
+                    ) : null}
+
+                    {keysFeedback ? (
+                      <div
+                        role='status'
+                        aria-live='polite'
+                        data-testid='alias-keys-feedback'
+                        className={`dw-ap-callout flex flex-col gap-2 ${
+                          hasAnySavedKey(savedKeys) ? 'dw-ap-callout--success' : 'dw-ap-callout--info'
+                        }`}
+                      >
+                        <p className='font-mono text-xs'>{keysFeedback}</p>
+                        {showBlinkGuide &&
+                        isEligibleRailsContext(network) &&
+                        !hasNetworkMismatch &&
+                        managementCandidates.length > 0 ? (
+                          <div className='flex flex-col gap-2 border-t border-[var(--dw-rule)] pt-2'>
+                            <p className='leading-snug text-[var(--dw-muted)]'>{t('alias.keysBlinkGuide')}</p>
+                            <button
+                              type='button'
+                              data-testid='alias-go-to-rails'
+                              onClick={scrollToRails}
+                              className='inline-flex min-h-11 items-center gap-1.5 self-start rounded-full border border-[var(--dw-rule-strong)] bg-[var(--dw-surface)] px-4 py-2 text-xs font-semibold text-[var(--dw-text)] transition-colors hover:bg-[var(--dw-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] motion-reduce:transition-none'
+                            >
+                              <span>{t('alias.keysGoToRails')}</span>
+                              <ChevronRight size={14} strokeWidth={2} aria-hidden />
+                            </button>
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : null}
+
+                    <div className='flex flex-col gap-1.5'>
+                      <Button
+                        className='dw-ap-btn-shine'
+                        label={t('alias.keysSaveAction')}
+                        disabled={!canPersistKeys || invalidOffer}
+                        testId='alias-save-keys'
+                        onClick={() => handleSaveKeys()}
+                      />
+                      {alias && isDirty && KEY_FIELDS.some((field) => draftKeys[field].trim()) ? (
+                        <Button
+                          label={t('alias.keysReview', { alias })}
+                          disabled={!canPersistKeys || invalidOffer}
+                          testId='alias-review-keys'
+                          onClick={() => handleSaveKeys(true)}
+                        />
+                      ) : null}
+                      {alias && !isDirty && !showBlinkGuide ? (
+                        <button
+                          type='button'
+                          className='inline-flex min-h-11 w-full items-center justify-center rounded-full px-3 text-sm font-medium text-[var(--dw-action-text)] underline underline-offset-4 transition-colors hover:bg-[var(--dw-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] motion-reduce:transition-none'
+                          onClick={scrollToRails}
+                        >
+                          {t('alias.keysGoToRails')}
+                        </button>
+                      ) : null}
+                      {hasAnySavedKey(savedKeys) ? (
+                        <Button
+                          label={t('alias.keysClearAllAction')}
+                          secondary
+                          disabled={!canPersistKeys}
+                          testId='alias-clear-keys'
+                          onClick={handleClearSavedKeys}
+                        />
                       ) : null}
                     </div>
-                  ) : null}
-
-                  <div className='flex flex-col gap-1.5'>
-                    <Button
-                      className='dw-ap-btn-shine'
-                      label={t('alias.keysSaveAction')}
-                      disabled={!canPersistKeys || invalidOffer}
-                      testId='alias-save-keys'
-                      onClick={() => handleSaveKeys()}
-                    />
-                    {alias && isDirty && KEY_FIELDS.some((field) => draftKeys[field].trim()) ? (
-                      <Button
-                        label={t('alias.keysReview', { alias })}
-                        disabled={!canPersistKeys || invalidOffer}
-                        testId='alias-review-keys'
-                        onClick={() => handleSaveKeys(true)}
-                      />
-                    ) : null}
-                    {alias && !isDirty && !showBlinkGuide ? (
-                      <button
-                        type='button'
-                        className='inline-flex min-h-11 w-full items-center justify-center rounded-full px-3 text-sm font-medium text-[var(--dw-action-text)] underline underline-offset-4 transition-colors hover:bg-[var(--dw-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] motion-reduce:transition-none'
-                        onClick={scrollToRails}
-                      >
-                        {t('alias.keysGoToRails')}
-                      </button>
-                    ) : null}
-                    {hasAnySavedKey(savedKeys) ? (
-                      <Button
-                        label={t('alias.keysClearAllAction')}
-                        secondary
-                        disabled={!canPersistKeys}
-                        testId='alias-clear-keys'
-                        onClick={handleClearSavedKeys}
-                      />
-                    ) : null}
                   </div>
-                </div>
-              </details>
-            </div>
-          )}
+                </details>
+              </div>
+            )}
+          </div>
         </div>
       </SheetModal>
     </>
