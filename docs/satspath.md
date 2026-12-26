@@ -120,6 +120,8 @@ An identity key must match the signed profile. An operator key must match the op
 
 **Verified public keys** shows the per-alias Nostr author, the signed profile identity and the active wallet's compressed public key. These keys serve different purposes. The wallet checks the NIP-05 author against both signatures, the signed alias, active methods and destinations. It also matches the wallet key and current SDK addresses, including the registry digest of the Arkade address even when Arkade is disabled. Enabled Arkade routes also require the matching DNS proof. An external Lightning address must match the signed profile and registry. The unified QR then carries only the SatsPath alias and optional sats. A compatible payer resolves the current published rails, including any external Lightning destination. Wallet-specific payment addresses are never appended. Choose a separate rail to leave alias mode.
 
+In **Receive → Arkade address**, both hosted domains are listed after DNSSEC verification. With Lightning configured, names without a matching Lightning callback appear as read-only Arkade entries. If only some names verify, use **Try again** on the SatsPath card. QR key requirements are under **Public keys → Manual key settings**.
+
 Receive labels the verified Lightning address and lets you copy it by tapping the name. In the Arkade format the deposit address and the alias have separate copy actions. Tapping the QR copies the encoded payment request. A different device may require local activation of Arkade Lightning. The wallet tries the other verified names if the first callback fails to match the active receiver.
 
 ## Choose payment rails for an alias

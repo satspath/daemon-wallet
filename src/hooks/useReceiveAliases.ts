@@ -138,7 +138,7 @@ function useVerifiedAliases(addresses: (string | undefined)[], network: string |
         publish?.()
         setState((prev) =>
           prev?.key === key && prev.entries.length
-            ? prev
+            ? { ...prev, issue: 'Timeout' }
             : {
                 key,
                 entries: [],
@@ -201,7 +201,7 @@ function useVerifiedAliases(addresses: (string | undefined)[], network: string |
         )
         if (!isCurrent()) return
         const entries = publish()
-        if (!entries.length) {
+        if (entries.length < matches.length) {
           const error = attempts.find((item) => item.status === 'rejected')
           setState({ key, entries, matched, management, issue: error ? failureCode(error.reason) : 'DNS-Mismatch' })
         }

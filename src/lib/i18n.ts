@@ -189,8 +189,9 @@ export const translations = {
       keysNetworkMismatch: 'Connected operator network does not match this wallet. Saving is paused.',
       keysNeverPrivate: 'Never enter private keys, nsec values, or recovery phrases.',
       keysOperatorLabel: 'Arkade operator public key (optional)',
-      keysPrivacyNotice:
-        'Public keys are saved on this device for this wallet and network. Publishing a Lightning receiver requires a separate signature.',
+      partialVerification: 'Some aliases could not be verified.',
+      arkVerifiedOnly: 'Verified for Arkade only',
+      keysPrivacyNotice: 'Saved locally for this wallet and network. Publishing requires a separate signature.',
       keysReadError: 'Could not read saved keys. Saving is paused to avoid overwriting them.',
       keysRemoveAction: 'Remove',
       keysBlinkGuide:
@@ -1778,8 +1779,9 @@ export const translations = {
       keysNetworkMismatch: 'La red del operador conectado no coincide con esta wallet. El guardado está en pausa.',
       keysNeverPrivate: 'Nunca ingreses claves privadas, valores nsec ni frases de recuperación.',
       keysOperatorLabel: 'Clave pública del operador Arkade (opcional)',
-      keysPrivacyNotice:
-        'Las claves públicas se guardan en este dispositivo para esta wallet y red. Para publicar un receptor Lightning tenés que firmar el cambio por separado.',
+      partialVerification: 'No se pudieron verificar todos los alias.',
+      arkVerifiedOnly: 'Verificado solo para Arkade',
+      keysPrivacyNotice: 'Guardado local para esta wallet y red. Publicar requiere otra firma.',
       keysReadError: 'No se pudieron leer las claves guardadas. El guardado está en pausa para evitar sobrescribirlas.',
       keysRemoveAction: 'Quitar',
       keysBlinkGuide:
@@ -3391,8 +3393,9 @@ export const translations = {
       keysNetworkMismatch: 'A rede do operador conectado não coincide com esta carteira. O salvamento está pausado.',
       keysNeverPrivate: 'Nunca insira chaves privadas, valores nsec ou frases de recuperação.',
       keysOperatorLabel: 'Chave pública do operador Arkade (opcional)',
-      keysPrivacyNotice:
-        'As chaves públicas são salvas neste dispositivo para esta carteira e rede. Para publicar um receptor Lightning, assine a alteração separadamente.',
+      partialVerification: 'Alguns aliases não foram verificados.',
+      arkVerifiedOnly: 'Verificado somente para Arkade',
+      keysPrivacyNotice: 'Salvo localmente para esta carteira e rede. Publicar exige outra assinatura.',
       keysReadError: 'Não foi possível ler as chaves salvas. O salvamento está pausado para evitar sobrescrevê-las.',
       keysRemoveAction: 'Remover',
       keysBlinkGuide:

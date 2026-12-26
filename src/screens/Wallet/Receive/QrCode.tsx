@@ -1179,6 +1179,21 @@ export default function ReceiveQRCode() {
                 </button>
               </div>
             ) : null}
+            {/* An Ark proof alone does not authorize sharing the alias for Lightning. */}
+            {showingQr && !selected && !generating && shown === 'ark' && lnurlConfigured
+              ? receiveAliases
+                  .filter((name) => !verifiedLightning.includes(name) && name !== copyValue)
+                  .map((name) => (
+                    <div
+                      key={name}
+                      className='w-full max-w-85 rounded-xl border border-border px-3 py-2'
+                      data-testid='receive-ark-only'
+                    >
+                      <p className='text-xs text-muted-foreground'>{t('alias.arkVerifiedOnly')}</p>
+                      <p className='font-mono text-xs font-semibold wrap-anywhere'>{name}</p>
+                    </div>
+                  ))
+              : null}
             {showingQr && !selected && !generating && (shown === 'ark' || shown === 'full' || shown === 'lnaddress')
               ? receiveAliases
                   .filter(

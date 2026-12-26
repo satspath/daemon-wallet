@@ -428,3 +428,20 @@ it('keeps the management refresh callback reference stable across rerenders with
   await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
   expect(result.current.refresh).toBe(initialRefresh)
 })
+
+it('recovers both daemon aliases after a partial lookup without trusting directory matches', async () => {
+  const names = ['alice@satspath.com', 'bob@satspath.com', 'eve@satspath.com', alias, 'bob@daemon.satspath.com']
+  vi.stubGlobal('fetch', list(names.map((alias) => ({ alias, digest }))))
+  let available = false
+  vi.mocked(resolveDisplayAlias).mockImplementation(async (name) => {
+    if (!available && name.endsWith('@daemon.satspath.com')) throw { code: 'DnsUnavailable' }
+    return { ...proof(), alias: name }
+  })
+  const { result } = renderHook(() => useReceiveAliases(address, 'bitcoin'))
+  await waitFor(() => expect(result.current.issue).toBe('DnsUnavailable'))
+  expect(result.current.aliases).toEqual(names.slice(0, 3))
+  available = true
+  act(() => result.current.retry())
+  await waitFor(() => expect(result.current.aliases).toEqual(names))
+  expect(result.current.issue).toBeUndefined()
+})
