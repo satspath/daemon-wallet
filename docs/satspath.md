@@ -1,5 +1,7 @@
 # SatsPath alias payments
 
+> **Documentation index:** [Daemon Wallet Architecture](./daemon-architecture.md) (visual overview, three-worker disambiguation, Mermaid flow diagrams, Does vs. Does NOT matrix) · [Endpoints & Edge Routing Reference](./daemon-endpoints.md) (Cloudflare Worker routes, auth, rate limits, payloads, Durable Objects) · [Editable System Diagram](./daemon-wallet-architecture.mmd) (standalone English Mermaid source).
+
 Open **Send → Pay with SatsPath** for a BTC payment. Enter an alias such as `chelo@example.com` and choose an amount or **Max**. There is no manual payment-method selector, verification-method selector, or public key entry in **Pay with SatsPath**. The sheet is unavailable for asset transfers, designated currency accounts, and external app payment intents.
 
 A typed amount is the exact number of whole sats the recipient should receive. **Max** uses your spendable balance as the total, including fees. Tapping **Max** alone makes no network requests. Editing the amount switches back to an exact payment.
@@ -25,6 +27,17 @@ On the production Bitcoin wallet, when standalone passkey aliases are unavailabl
 These are eligibility checks only; not every route is guaranteed to be available for every alias. Route availability depends on the proofs and records published for the alias, DNSSEC/CORS/DNS-over-HTTPS reachability, account permissions, compatible solvers, HTTPS ASP limits, and spendable wallet balance. The wallet has no Lightning solver discovery on testnet. The wallet maps Bitcoin mainnet (`bitcoin`) to the [browser SDK](https://github.com/satspath/satspath-sdk/blob/main/docs/SDK_QUICKSTART.md) network `mainnet` and requires results labeled `bitcoin`. The SDK's separate non-payable mainnet inspection API never authorizes a payment. Direct payments outside SatsPath retain the wallet's usual network support.
 
 ## Required recipient checks
+
+```mermaid
+flowchart LR
+    IN["Send: alias + amount or Max"] --> CHK["20s checks: NIP-05, kind 30078, signed profile, dual DoH DNSSEC"]
+    CHK -->|"Missing, stale, or mismatch"| BLK["Block payment"]
+    CHK -->|"Valid proofs"| PIN["Check local origin pin"]
+    PIN -->|"Changed key or older seq"| BLK
+    PIN -->|"Pin matches"| RT["Quote eligible routes (Arkade, Lightning w/ consent, On-chain)"]
+    RT --> REV["Review lowest-fee route, total, expiry (max 60s)"]
+    REV -->|"Continue + Tap to Sign"| SIGN["Recheck proofs, save pin, fund"]
+```
 
 The wallet checks the selected SatsPath route before showing the review and repeats the checks at signing, including for **Max** and scanned requests. A fresh NIP-05 lookup, signed kind 30078 event, current signed payment profile and independent DNSSEC evidence are all required. The domain sees the alias and Nostr relays see the subscription. Missing proofs, ambiguous methods, a changed event during review or an expired quote stop the payment. Each check has a 20-second deadline.
 
@@ -92,7 +105,18 @@ Change first-paint colors in the startup CSS in `index.html`, the config provide
 
 ## Claim and receive on the mainnet pilot
 
-[Wallet, payments and daemon overview in Spanish](./daemon-wallet-architecture.svg) · [Editable technical diagram in Mermaid](./daemon-wallet-architecture.mmd)
+[Daemon Wallet Architecture](./daemon-architecture.md) · [Endpoints & Edge Routing Reference](./daemon-endpoints.md) · [Editable system diagram (Mermaid)](./daemon-wallet-architecture.mmd)
+
+```mermaid
+flowchart LR
+    W["Mainnet Wallet (Arkade, BTC, LN)"] -->|"POST /api/aliases/register or /founders"| DO["Worker + Durable Object"]
+    DO --> DNS["Split DNSSEC records (Arkade, btc companion, or sp-profile-hash)"]
+    DO --> LN["LUD-16 /.well-known/lnurlp/:name"]
+    DO --> N["Async Nostr kind 0 + 30078, then NIP-05"]
+    DNS --> RX["Home & Receive dual-DoH DNSSEC check (max 512 directory entries)"]
+    LN --> RX
+    N --> RX
+```
 
 On Bitcoin mainnet, the pilot wallet shows **SatsPath Founders** above **Claim alias** when the wallet and operator networks match. With passkey alias registration enabled, the welcome screen also offers **SatsPath Founders**. This shortcut opens the alias registration form with `@satspath.com` selected and an empty access code. Ordinary registration still defaults to `@daemon.satspath.com`.
 
@@ -106,7 +130,7 @@ Use [the HTTPS wallet](https://daemon.satspath.com) for both types of claim. Loc
 In the records below, `<domain>` is the selected domain. The wallet rechecks wallet scope, network, operator, addresses and receiver, then requires a matching publication receipt. Wait 45 seconds after a timeout and retry with the same alias and destinations. A different destination is rejected. A removed published record requires operator intervention.
 
 - **Arkade** uses a BIP-353 record with `bitcoin:?ark=<address>` at `<name>.user._bitcoin-payment.<domain>`.
-  With `ARK_DNS_SPLIT` active for an alias, that record moves to `<name>.user._bitcoin-payment.ark.<domain>` so wallets such as Phoenix can continue with LNURL. The wallet tries the standard name first, then this one. See [the rollout steps](lightning-delegation.md#registro-separado-de-arkade-compatibilidad-con-phoenix).
+  With `ARK_DNS_SPLIT` active for an alias, split Arkade records move to the consolidated `ark.satspath.com` zone (`<name>.user._bitcoin-payment.ark.satspath.com` for Founders and `<name>.user._bitcoin-payment.daemon.ark.satspath.com` for Daemon) so wallets such as Phoenix can continue with LNURL. Legacy `<name>.user._bitcoin-payment.ark.daemon.satspath.com` is kept as a read-only fallback only and is never written by the authoritative publisher. The wallet tries the standard name first, then the split Ark name. See [the rollout steps](lightning-delegation.md#separate-arkade-dns-record-phoenix-compatibility), [endpoints reference](./daemon-endpoints.md), and [architecture overview](./daemon-architecture.md).
 - **Bitcoin** uses a separate single-instruction TXT with `bitcoin:<address>` at `<name>.user._bitcoin-payment.btc.<domain>`. For this pilot only, the wallet verifies that exact DNSSEC name and keeps the user’s original alias in the receipt. The existing profile for `chello` is separate. External BIP-353 clients would need to know the companion Bitcoin name.
 - **Lightning Address** uses [LUD-16](https://github.com/lnurl/luds/blob/luds/16.md) discovery at `https://<domain>/.well-known/lnurlp/<name>`. The pilot checks the stable provider link against the on-chain destination at registration and discovery. It advertises the pilot identifier and retains the Arkade callback. The provider domain is visible to clients. The wallet uses the verified alias for the unified address when the callback matches its own receiver. While verification is pending, the wallet offers a payment link without displaying a different Lightning name. Lightning Address discovery alone does not satisfy the signed-profile requirement in **Pay with SatsPath**.
 
@@ -254,7 +278,7 @@ The private Worker serves `/api/aliases/v2/*` only on `https://daemon.satspath.c
 4. Confirm that the Worker route covers the v2 prefix and that cache rules respect `no-store`. Keep WAF protection active and verify the API returns JSON rather than an HTML challenge. Exclude request bodies and credentials from traces. POST requests require the exact wallet origin and accept no query string. Registration, login and updates require JSON of at most 16 KiB.
 5. Run `node --test server/aliases/v2.test.mjs` in the wallet checkout. Test `GET /api/aliases/v2/available` without parameters for HTTP 400 JSON, then check a test alias with a passkey through registration, lookup, login and update before enabling the UI. Confirm old alias routes still work.
 
-**Release constraints.** The adapter rejects protected names and existing legacy rows. The legacy writer cannot see new v2 claims. Before accepting live claims, pause competing legacy registrations or make both writers use a common reservation mechanism. The API stores and returns routes. New Lightning destinations are refused until [Lightning delegation](lightning-delegation.md#despliegue) is connected and enabled, which also serves LUD-16. Publishing BIP-353 and signed Nostr profiles remains a separate integration. The [production workflow](../server/deploy/README.md#automatic-worker-release) deploys the Worker before the wallet only when the release is enabled.
+**Release constraints.** The adapter rejects protected names and existing legacy rows. The legacy writer cannot see new v2 claims. Before accepting live claims, pause competing legacy registrations or make both writers use a common reservation mechanism. The API stores and returns routes. New Lightning destinations are refused until [Lightning delegation](lightning-delegation.md#deployment) is connected and enabled, which also serves LUD-16. Publishing BIP-353 and signed Nostr profiles remains a separate integration. The [production workflow](../server/deploy/README.md#automatic-worker-release) deploys the Worker before the wallet only when the release is enabled.
 
 For the wallet document, review HTTPS redirects and certificate coverage before enabling HSTS on the wallet host. Start with a short lifetime and leave subdomains and preload out of the initial rollout. A suitable Permissions Policy for the wallet is `camera=(self), publickey-credentials-create=(self), publickey-credentials-get=(self), microphone=(), geolocation=()`. Test QR scanning, passkeys and embedded providers first. Apply at the edge or coordinate changes to the [pinned header files](../server/deploy/README.md) and the Worker asset header allowlist.
 
@@ -274,9 +298,9 @@ For the managed edge worker apply `server/aliases/bolt12.patch` after `worker.pa
 
 Deploy the worker changes before enabling the wallet UI. The wallet reads and updates `/api/aliases/rails`. The worker queues each change. It publishes a signed profile commitment for eligible Lightning aliases and a non-payment marker for other disabled records. It also updates the directory and refreshes Nostr. Existing eligible aliases with an old disabled marker migrate through a new revision when the alarm runs. Opening the alias settings schedules the alarm if needed. Allow for DNS cache expiry. Lightning discovery reads the active methods from the alias registry. Private DNS installations also require the updated `server/aliases/authority.py` and the existing `publisher.patch` integration.
 
-Passkey-controlled (v2) aliases use a separate resolver with an approved provider list. See [Lightning Address delegation](./lightning-delegation.md) (Spanish).
+Passkey-controlled (v2) aliases use a separate resolver with an approved provider list. See [Lightning Address delegation](./lightning-delegation.md).
 
-An alias can also publish a rotating on-chain address of the owner's wallet, a BOLT12 offer, or both, in one BIP-321 URI at its standard BIP-353 name. It is off by default and needs the separate Ark record. See [BIP-353 on-chain](./bip353.md) (Spanish).
+An alias can also publish a rotating on-chain address of the owner's wallet, a BOLT12 offer, or both, in one BIP-321 URI at its standard BIP-353 name. It is off by default and needs the separate Ark record. See [BIP-353 on-chain](./bip353.md).
 
 ### In-person alias QR
 
