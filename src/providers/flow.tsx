@@ -49,6 +49,7 @@ export interface PendingLnReceive {
 }
 
 export interface RecvInfo {
+  requestedAlias?: string
   boardingAddr: string
   /** The Ark address shown on Receive: the Executor renewal contract on a registered static wallet. */
   offchainAddr: string

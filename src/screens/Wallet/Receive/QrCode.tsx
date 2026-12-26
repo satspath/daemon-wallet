@@ -441,6 +441,12 @@ export default function ReceiveQRCode() {
     setQrAlias(undefined)
     setPrimary(undefined)
   }, [svcWallet, ownAddresses?.offchainAddr, operatorInfo.network, isAssetReceive, satoshis])
+  useEffect(() => {
+    const name = recvInfo.requestedAlias
+    if (!name || !receiveAliases.includes(name) || !addressesCurrent) return
+    setQrAlias(name)
+    setRecvInfo((prev) => ({ ...prev, requestedAlias: undefined }))
+  }, [recvInfo.requestedAlias, receiveAliases, addressesCurrent, setRecvInfo])
   const unifiedReady =
     !isLightningAlias ||
     (qrReady && published?.alias === unifiedAddress && published.rails.lightning && !published.lightningAddress)
@@ -1164,7 +1170,7 @@ export default function ReceiveQRCode() {
                 </div>
               </>
             )}
-            {showingQr && !generating && aliasPending ? (
+            {showingQr && !generating && (aliasPending || pendingNames?.length) ? (
               <div role='status' className='max-w-85 px-3 text-center text-xs text-muted-foreground'>
                 {pendingNames?.map((name) => (
                   <p key={name} className='font-mono break-all'>

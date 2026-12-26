@@ -13,9 +13,10 @@ import {
   useState,
   type KeyboardEvent,
 } from 'react'
-import { FlowContext } from '../providers/flow'
+import { NavigationContext, Pages } from '../providers/navigation'
+import { emptyRecvInfo, FlowContext } from '../providers/flow'
 import FoundersButton from './FoundersButton'
-import { Check, Copy, KeyRound, ShieldAlert, X } from 'lucide-react'
+import { Check, Copy, QrCode, KeyRound, ShieldAlert, X } from 'lucide-react'
 import NostrAliasCheck from './NostrAliasCheck'
 import AliasRails from './AliasRails'
 import { isEligibleRailsContext, isValidBlinkAddress } from '../lib/aliasRails'
@@ -98,7 +99,8 @@ export default function AliasPanel() {
   const { wallet, svcWallet, executorSettled, executorSettledCount } = useContext(WalletContext)
   const { operatorInfo } = useContext(OperatorContext)
 
-  const { initInfo, setInitInfo } = useContext(FlowContext)
+  const { navigate } = useContext(NavigationContext)
+  const { initInfo, setInitInfo, setRecvInfo } = useContext(FlowContext)
   const [isOpen, setIsOpen] = useState(false)
   const [activeTab, setActiveTab] = useState<AliasTab>('claim')
   const [railsTarget, setRailsTarget] = useState<string>()
@@ -160,7 +162,7 @@ export default function AliasPanel() {
   const [keysReadError, setKeysReadError] = useState(false)
   const [walletResetDetected, setWalletResetDetected] = useState(false)
   const [keysFeedback, setKeysFeedback] = useState('')
-  const [copiedField, setCopiedField] = useState<LocalPublicKeyField | 'btcAlias' | null>(null)
+  const [copiedField, setCopiedField] = useState<LocalPublicKeyField | 'btcAlias' | `alias:${string}` | null>(null)
 
   const canPersistKeys = hasScope && !keysReadError && !walletResetDetected
 
@@ -219,6 +221,7 @@ export default function AliasPanel() {
     managementCandidates = [],
     arkDisabledAliases = [],
     pending,
+    checkingDirectory,
     pendingNames,
     issue,
     retry,
@@ -447,6 +450,8 @@ export default function AliasPanel() {
   }, [])
 
   const scrollToRails = () => {
+    const disclosure = railsSectionRef.current?.closest('details')
+    if (disclosure) disclosure.open = true
     const target = railsSectionRef.current?.querySelector('section')
     target?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
     target?.focus({ preventScroll: true })
@@ -721,7 +726,7 @@ export default function AliasPanel() {
     setKeysFeedback(t('alias.keysClearedFeedback'))
   }
 
-  const handleCopySavedKey = async (field: LocalPublicKeyField | 'btcAlias', value: string) => {
+  const handleCopyPublicValue = async (field: LocalPublicKeyField | 'btcAlias' | `alias:${string}`, value: string) => {
     const copied = await copyToClipboard(value)
     if (!copied) {
       toast(t('common.failedToCopy'))
@@ -743,11 +748,11 @@ export default function AliasPanel() {
     bolt12 !== savedKeys.bolt12 ||
     lightningAddress !== savedKeys.lightningAddress ||
     KEY_FIELDS.some((field) => draftKeys[field].trim().toLowerCase() !== (savedKeys[field] ?? '').toLowerCase())
-  const savedKeyEntries = KEY_FIELDS.flatMap((field) => {
-    const value = savedKeys[field]
-    return value ? [{ field, value }] : []
-  })
-
+  const keyLabels = {
+    identityPubkey: t('alias.shortIdentity'),
+    lightningReceiverPubkey: 'Lightning',
+    arkadeOperatorPubkey: t('alias.shortOperator'),
+  }
   return (
     <>
       <section
@@ -763,14 +768,39 @@ export default function AliasPanel() {
             <div className='min-w-0 flex-1'>
               <h2 className='dw-section__title'>SatsPath</h2>
               {aliases.length > 0 ? (
-                aliases.map((alias) => (
-                  <p
-                    key={alias}
-                    className='font-mono text-xs font-semibold break-all select-all'
-                    data-testid='alias-home-value'
-                  >
-                    {alias}
-                  </p>
+                aliases.map((name) => (
+                  <div key={name} className='mt-2'>
+                    <p className='font-mono text-sm font-semibold break-all select-all' data-testid='alias-home-value'>
+                      {name}
+                    </p>
+                    <p className='flex items-center gap-1 text-xs text-muted-foreground'>
+                      <Check size={14} aria-hidden />
+                      {t('alias.arkVerifiedOnly')}
+                    </p>
+                    <div className='mt-2 flex flex-wrap gap-2'>
+                      <button
+                        type='button'
+                        aria-label={t('alias.copyReceiveAlias') + ' ' + name}
+                        className='inline-flex min-h-11 items-center gap-2 rounded-full border border-border px-3 text-xs font-medium hover:bg-muted/60'
+                        onClick={() => handleCopyPublicValue(`alias:${name}`, name)}
+                      >
+                        <Copy size={14} aria-hidden />
+                        {copiedField === `alias:${name}` ? t('common.copied') : t('common.copy')}
+                      </button>
+                      <button
+                        type='button'
+                        aria-label={t('satspath.qrTitle') + ' ' + name}
+                        className='inline-flex min-h-11 items-center gap-2 rounded-full border border-border px-3 text-xs font-medium hover:bg-muted/60'
+                        onClick={() => {
+                          setRecvInfo({ ...emptyRecvInfo, requestedAlias: name })
+                          navigate(Pages.ReceiveQRCode)
+                        }}
+                      >
+                        <QrCode size={15} aria-hidden />
+                        QR
+                      </button>
+                    </div>
+                  </div>
                 ))
               ) : (
                 <div role='status' className='mt-1 text-[13px] leading-snug text-muted-foreground lg:text-sm'>
@@ -786,6 +816,8 @@ export default function AliasPanel() {
                         {t('common.tryAgain')}
                       </button>
                     </>
+                  ) : checkingDirectory ? (
+                    t('alias.lookingUp')
                   ) : (
                     t('alias.cardDescription')
                   )}
@@ -794,9 +826,14 @@ export default function AliasPanel() {
             </div>
           </div>
 
-          {aliases.length > 0 && issue ? (
+          {aliases.length > 0 && (issue || pendingNames?.length) ? (
             <div role='status' className='text-xs text-muted-foreground'>
-              {t('alias.partialVerification')}{' '}
+              {pendingNames?.map((name) => (
+                <p key={name} className='font-mono break-all'>
+                  {name}
+                </p>
+              ))}
+              {issue ? t('alias.partialVerification') : t('alias.receiveAliasPending')}{' '}
               <button type='button' className='min-h-10 underline' onClick={retry}>
                 {t('common.tryAgain')}
               </button>
@@ -922,7 +959,7 @@ export default function AliasPanel() {
                   : 'relative min-h-11 px-2 text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--brand-focus)]'
               }
             >
-              {t('alias.tabKeys')}
+              {t('alias.keysAction')}
               {activeTab === 'keys' ? (
                 <span aria-hidden className='absolute inset-x-0 -bottom-px h-0.5 bg-[var(--brand-red)]' />
               ) : null}
@@ -1029,7 +1066,7 @@ export default function AliasPanel() {
                                 <button
                                   type='button'
                                   data-testid='alias-claim-btc-copy'
-                                  onClick={() => void handleCopySavedKey('btcAlias', btcAlias)}
+                                  onClick={() => void handleCopyPublicValue('btcAlias', btcAlias)}
                                   className='inline-flex min-h-9 shrink-0 items-center gap-1 rounded-[8px] border border-border bg-card px-2 font-mono text-[10px] text-foreground uppercase hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)]'
                                 >
                                   {copiedField === 'btcAlias' ? (
@@ -1278,324 +1315,337 @@ export default function AliasPanel() {
               data-testid='alias-keys-panel'
               className='flex flex-col gap-3'
             >
-              {canLink ? (
-                <button
-                  type='button'
-                  className='min-h-11 rounded-full border border-border bg-background px-3 py-2 text-sm font-semibold disabled:opacity-50'
-                  disabled={railsBusy}
-                  onClick={() => {
-                    handleClose()
-                    setLinkOpen(true)
-                  }}
-                >
-                  {t('linkWallet.title')}
-                </button>
-              ) : null}
+              <section
+                aria-label={t('alias.keysAction')}
+                data-testid={KEY_FIELDS.some((field) => savedKeys[field]) ? 'alias-saved-keys' : undefined}
+                className='rounded-xl border border-border bg-background px-4'
+              >
+                <div className='py-3'>
+                  {alias ? (
+                    <h3 className='font-mono text-sm font-semibold break-all'>{alias}</h3>
+                  ) : (
+                    <p className='text-xs text-muted-foreground'>{t('alias.keysPrivacyNotice')}</p>
+                  )}
+                </div>
+                {KEY_FIELDS.map((field) => {
+                  const value = savedKeys[field]
+                  return (
+                    <div key={field} className='flex items-start gap-2 border-t border-border py-3'>
+                      <div className='min-w-0 flex-1'>
+                        <p className='text-sm font-medium'>{keyLabels[field]}</p>
+                        {value ? (
+                          <details key={value} className='mt-1'>
+                            <summary className='cursor-pointer font-mono text-xs text-muted-foreground'>
+                              {value.slice(0, 10)}…{value.slice(-8)}
+                            </summary>
+                            <p
+                              className='mt-2 font-mono text-xs break-all select-all'
+                              data-testid={`alias-saved-${field}`}
+                            >
+                              {value}
+                            </p>
+                          </details>
+                        ) : (
+                          <p className='mt-1 text-xs text-muted-foreground'>{t('ownAlias.notSet')}</p>
+                        )}
+                      </div>
+                      {!!value && (
+                        <button
+                          type='button'
+                          aria-label={t('alias.keysCopyAria', { label: keyFieldLabel(field) })}
+                          data-testid={`alias-copy-${field}`}
+                          onClick={() => handleCopyPublicValue(field, value)}
+                          className='inline-flex size-11 items-center justify-center rounded-xl bg-muted/60 hover:bg-muted focus-visible:outline-2 focus-visible:outline-[var(--brand-focus)]'
+                        >
+                          {copiedField === field ? <Check size={17} aria-hidden /> : <Copy size={17} aria-hidden />}
+                        </button>
+                      )}
+                    </div>
+                  )
+                })}
+                {KEY_FIELDS.some((field) => savedKeys[field]) && (
+                  <p className='border-t border-border py-3 text-xs text-muted-foreground'>
+                    {t('alias.keysLocalBadge')}
+                  </p>
+                )}
+              </section>
+              <details
+                className='rounded-xl border border-border px-3 text-xs'
+                data-testid='alias-rail-options'
+                hidden={!managementCandidates.length || !isEligibleRailsContext(network) || hasNetworkMismatch}
+              >
+                <summary className='min-h-11 cursor-pointer py-3 font-semibold'>{t('alias.railsTitle')}</summary>
+                <div ref={railsSectionRef}>
+                  <AliasRails
+                    candidates={managementCandidates}
+                    initialAlias={railsTarget}
+                    onSelection={setSelectedName}
+                    wallet={svcWallet}
+                    arkAddress={current?.ark}
+                    network={network}
+                    hasNetworkMismatch={hasNetworkMismatch}
+                    isScopeValid={isActiveWalletScopeValid}
+                    scopeKey={scopeKey}
+                    savedPublicKeys={savedKeys}
+                    savedLightningAddress={savedKeys.lightningAddress}
+                    onBusyChange={handleRailsBusyChange}
+                    onPublished={() => {
+                      setPublicationVersion((version) => version + 1)
+                      const reload = refresh ?? retry
+                      void reload?.()
+                    }}
+                  />
+                </div>
+              </details>
               <NostrAliasCheck
                 key={JSON.stringify([scopeKey, publicationVersion, KEY_FIELDS.map((field) => savedKeys[field])])}
                 aliases={aliases}
                 saved={savedKeys}
               />
-              <div ref={railsSectionRef}>
-                <AliasRails
-                  candidates={managementCandidates}
-                  initialAlias={railsTarget}
-                  onSelection={setSelectedName}
-                  wallet={svcWallet}
-                  arkAddress={current?.ark}
-                  network={network}
-                  hasNetworkMismatch={hasNetworkMismatch}
-                  isScopeValid={isActiveWalletScopeValid}
-                  scopeKey={scopeKey}
-                  savedPublicKeys={savedKeys}
-                  savedLightningAddress={savedKeys.lightningAddress}
-                  onBusyChange={handleRailsBusyChange}
-                  onPublished={() => {
-                    setPublicationVersion((version) => version + 1)
-                    const reload = refresh ?? retry
-                    void reload?.()
-                  }}
-                />
-              </div>
-              <div className='flex flex-col gap-1 rounded-[10px] border border-border bg-background px-3 py-2'>
-                <p className='text-xs leading-snug text-muted-foreground'>{t('alias.keysPrivacyNotice')}</p>
-              </div>
-
-              <div
-                data-testid='alias-keys-scope'
-                className='grid grid-cols-6 items-center gap-2 rounded-[10px] border border-border bg-background px-3 py-1.5'
-              >
-                <span className='col-span-2 font-mono text-[10px] tracking-[0.12em] text-muted-foreground uppercase'>
-                  {t('alias.keysScopeLabel')}
-                </span>
-                <span className='col-span-4 text-right font-mono text-xs break-all text-foreground'>
-                  {walletId && network
-                    ? `${alias ? alias + ' · ' : ''}${network} · ${shortPublicScopeId(walletId)}`
-                    : '—'}
-                </span>
-              </div>
-
-              {hasNetworkMismatch ? (
-                <div
-                  role='alert'
-                  data-testid='alias-keys-network-mismatch'
-                  className='rounded-[10px] border border-[var(--brand-red-text)]/35 bg-background px-3 py-2.5 text-xs leading-relaxed text-[var(--brand-red-text)]'
-                >
-                  {t('alias.keysNetworkMismatch')}
-                </div>
-              ) : !hasScope || walletResetDetected ? (
-                <div
-                  role='note'
-                  data-testid='alias-keys-scope-missing'
-                  className='rounded-[10px] border border-border bg-background px-3 py-2.5 text-xs leading-relaxed text-muted-foreground'
-                >
-                  {t('alias.keysScopeMissing')}
-                </div>
-              ) : null}
-
-              {keysReadError ? (
-                <div
-                  role='alert'
-                  data-testid='alias-keys-read-error'
-                  className='flex flex-col gap-2 rounded-[10px] border border-[var(--brand-red-text)]/35 bg-background px-3 py-2.5 text-xs leading-relaxed text-[var(--brand-red-text)]'
-                >
-                  <span>{t('alias.keysReadError')}</span>
-                  <button
-                    type='button'
-                    data-testid='alias-retry-read-keys'
-                    onClick={loadScopedKeys}
-                    className='self-start rounded-[8px] border border-border bg-card px-2.5 py-1.5 font-mono text-[10px] tracking-[0.08em] text-foreground uppercase focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)]'
-                  >
-                    {t('common.tryAgain')}
-                  </button>
-                </div>
-              ) : null}
-
-              <div className='flex flex-col gap-2.5'>
-                {network === 'bitcoin' && (
-                  <LightningChoice
-                    value={offer}
-                    onChange={(next) => {
-                      setOffer(next)
-                      setKeysFeedback('')
-                      setShowBlinkGuide(false)
-                    }}
-                    disabled={!canPersistKeys}
-                  />
-                )}
-                <details data-testid='alias-manual-keys'>
-                  <summary className='cursor-pointer font-semibold'>{t('alias.manualKeyOptions')}</summary>
-                  {alias ? (
-                    <p className='text-sm font-medium break-all'>
-                      {alias} · {t('alias.keyChecks')}
-                    </p>
+              <details className='rounded-xl border border-border px-3 text-xs' data-testid='alias-advanced'>
+                <summary className='min-h-11 cursor-pointer py-3 font-semibold'>{t('alias.advancedKeys')}</summary>
+                <div className='flex flex-col gap-3 pb-3'>
+                  {canLink ? (
+                    <button
+                      type='button'
+                      className='min-h-11 rounded-full border border-border bg-background px-3 py-2 text-sm font-semibold disabled:opacity-50'
+                      disabled={railsBusy}
+                      onClick={() => {
+                        handleClose()
+                        setLinkOpen(true)
+                      }}
+                    >
+                      {t('linkWallet.title')}
+                    </button>
                   ) : null}
-                  <p className='text-xs font-medium leading-snug text-[var(--brand-red-text)]'>
-                    {t('alias.keysNeverPrivate')}
-                  </p>
+                  <div className='flex flex-col gap-1 rounded-[10px] border border-border bg-background px-3 py-2'>
+                    <p className='text-xs leading-snug text-muted-foreground'>{t('alias.keysPrivacyNotice')}</p>
+                  </div>
 
-                  {KEY_FIELDS.map((field) => {
-                    const label = keyFieldLabel(field)
-                    const errorText = keyErrors[field]
-                    const inputId = `alias-key-${field}`
-                    const errorId = `alias-key-error-${field}`
-                    const isIdentityField = field === 'identityPubkey'
-                    const helpId = isIdentityField ? 'alias-key-identity-help' : undefined
-                    const describedBy = [errorText ? errorId : null, helpId, 'alias-keys-format-hint']
-                      .filter(Boolean)
-                      .join(' ')
-                    const placeholder = isIdentityField ? '02…' : '03…'
+                  <div
+                    data-testid='alias-keys-scope'
+                    className='grid grid-cols-6 items-center gap-2 rounded-[10px] border border-border bg-background px-3 py-1.5'
+                  >
+                    <span className='col-span-2 font-mono text-[10px] tracking-[0.12em] text-muted-foreground uppercase'>
+                      {t('alias.keysScopeLabel')}
+                    </span>
+                    <span className='col-span-4 text-right font-mono text-xs break-all text-foreground'>
+                      {walletId && network
+                        ? `${alias ? alias + ' · ' : ''}${network} · ${shortPublicScopeId(walletId)}`
+                        : '—'}
+                    </span>
+                  </div>
 
-                    return (
-                      <div key={field} className='flex flex-col gap-1'>
-                        <div className='flex items-center justify-between gap-2'>
-                          <label
-                            htmlFor={inputId}
-                            className='font-mono text-[10px] tracking-[0.1em] text-muted-foreground uppercase'
-                          >
-                            {label}
-                          </label>
-                          {draftKeys[field] ? (
-                            <button
-                              type='button'
-                              data-testid={`alias-remove-${field}`}
-                              aria-label={`${t('alias.keysRemoveAction')} ${label}`}
-                              onClick={() => handleRemoveKeyDraft(field)}
-                              className='rounded-[6px] px-1.5 py-0.5 font-mono text-[10px] tracking-[0.08em] text-[var(--brand-red-text)] uppercase focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)]'
-                            >
-                              {t('alias.keysRemoveAction')}
-                            </button>
-                          ) : null}
-                        </div>
-                        <input
-                          id={inputId}
-                          type='text'
-                          autoComplete='off'
-                          autoCorrect='off'
-                          autoCapitalize='none'
-                          spellCheck={false}
-                          placeholder={placeholder}
-                          value={draftKeys[field]}
-                          aria-invalid={Boolean(errorText)}
-                          aria-describedby={describedBy}
-                          data-testid={`alias-input-${field}`}
-                          onChange={(event) => handleKeyInputChange(field, event.target.value)}
-                          className='w-full min-w-0 rounded-[10px] border border-border bg-background px-3 py-2 font-mono text-base text-foreground placeholder:text-muted-foreground/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] sm:text-xs'
-                        />
-                        {isIdentityField ? (
-                          <p
-                            id={helpId}
-                            data-testid='alias-identity-key-help'
-                            className='text-xs leading-snug text-muted-foreground'
-                          >
-                            {t('alias.keysIdentityHelp')}
-                          </p>
-                        ) : null}
-                        {errorText ? (
-                          <p
-                            id={errorId}
-                            role='alert'
-                            data-testid={`alias-error-${field}`}
-                            className='text-xs leading-relaxed text-[var(--brand-red-text)]'
-                          >
-                            {errorText}
-                          </p>
-                        ) : null}
-                      </div>
-                    )
-                  })}
-                  <p id='alias-keys-format-hint' className='text-xs text-muted-foreground'>
-                    {t('alias.keysFormatHint')}
-                  </p>
-                </details>
-              </div>
+                  {hasNetworkMismatch ? (
+                    <div
+                      role='alert'
+                      data-testid='alias-keys-network-mismatch'
+                      className='rounded-[10px] border border-[var(--brand-red-text)]/35 bg-background px-3 py-2.5 text-xs leading-relaxed text-[var(--brand-red-text)]'
+                    >
+                      {t('alias.keysNetworkMismatch')}
+                    </div>
+                  ) : !hasScope || walletResetDetected ? (
+                    <div
+                      role='note'
+                      data-testid='alias-keys-scope-missing'
+                      className='rounded-[10px] border border-border bg-background px-3 py-2.5 text-xs leading-relaxed text-muted-foreground'
+                    >
+                      {t('alias.keysScopeMissing')}
+                    </div>
+                  ) : null}
 
-              {isDirty && canPersistKeys ? (
-                <p role='status' className='font-mono text-[11px] text-muted-foreground'>
-                  {t('alias.keysUnsavedHint')}
-                </p>
-              ) : null}
-
-              {keysStorageError ? (
-                <div
-                  role='alert'
-                  data-testid='alias-keys-storage-error'
-                  className='rounded-[10px] border border-[var(--brand-red-text)]/35 bg-background px-3 py-2.5 text-xs leading-relaxed text-[var(--brand-red-text)]'
-                >
-                  {t('alias.keysStorageError')}
-                </div>
-              ) : null}
-
-              {keysFeedback ? (
-                <div
-                  role='status'
-                  aria-live='polite'
-                  data-testid='alias-keys-feedback'
-                  className='flex flex-col gap-2 rounded-[10px] border border-border bg-background px-3 py-2.5 text-xs text-foreground'
-                >
-                  <p className='font-mono'>{keysFeedback}</p>
-                  {showBlinkGuide &&
-                  isEligibleRailsContext(network) &&
-                  !hasNetworkMismatch &&
-                  managementCandidates.length > 0 ? (
-                    <div className='flex flex-col gap-1.5'>
-                      <p className='leading-snug text-muted-foreground'>{t('alias.keysBlinkGuide')}</p>
+                  {keysReadError ? (
+                    <div
+                      role='alert'
+                      data-testid='alias-keys-read-error'
+                      className='flex flex-col gap-2 rounded-[10px] border border-[var(--brand-red-text)]/35 bg-background px-3 py-2.5 text-xs leading-relaxed text-[var(--brand-red-text)]'
+                    >
+                      <span>{t('alias.keysReadError')}</span>
                       <button
                         type='button'
-                        data-testid='alias-go-to-rails'
-                        onClick={scrollToRails}
-                        className='self-start rounded-[8px] border border-border bg-card px-2.5 py-2 text-xs font-semibold text-foreground hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)]'
+                        data-testid='alias-retry-read-keys'
+                        onClick={loadScopedKeys}
+                        className='self-start rounded-[8px] border border-border bg-card px-2.5 py-1.5 font-mono text-[10px] tracking-[0.08em] text-foreground uppercase focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)]'
                       >
-                        {t('alias.keysGoToRails')}
+                        {t('common.tryAgain')}
                       </button>
                     </div>
                   ) : null}
-                </div>
-              ) : null}
 
-              <div className='flex flex-col gap-1.5'>
-                <Button
-                  label={t('alias.keysSaveAction')}
-                  disabled={!canPersistKeys || invalidOffer}
-                  testId='alias-save-keys'
-                  onClick={() => handleSaveKeys()}
-                />
-                {alias && isDirty && KEY_FIELDS.some((field) => draftKeys[field].trim()) ? (
-                  <Button
-                    label={t('alias.keysReview', { alias })}
-                    disabled={!canPersistKeys || invalidOffer}
-                    testId='alias-review-keys'
-                    onClick={() => handleSaveKeys(true)}
-                  />
-                ) : null}
-                {alias && !isDirty && !showBlinkGuide ? (
-                  <button type='button' className='text-sm underline' onClick={scrollToRails}>
-                    {t('alias.keysGoToRails')}
-                  </button>
-                ) : null}
-                {hasAnySavedKey(savedKeys) ? (
-                  <Button
-                    label={t('alias.keysClearAllAction')}
-                    secondary
-                    disabled={!canPersistKeys}
-                    testId='alias-clear-keys'
-                    onClick={handleClearSavedKeys}
-                  />
-                ) : null}
-              </div>
+                  <div className='flex flex-col gap-2.5'>
+                    {network === 'bitcoin' && (
+                      <LightningChoice
+                        value={offer}
+                        onChange={(next) => {
+                          setOffer(next)
+                          setKeysFeedback('')
+                          setShowBlinkGuide(false)
+                        }}
+                        disabled={!canPersistKeys}
+                      />
+                    )}
+                    <details data-testid='alias-manual-keys'>
+                      <summary className='cursor-pointer font-semibold'>{t('alias.manualKeyOptions')}</summary>
+                      {alias ? (
+                        <p className='text-sm font-medium break-all'>
+                          {alias} · {t('alias.keyChecks')}
+                        </p>
+                      ) : null}
+                      <p className='text-xs font-medium leading-snug text-[var(--brand-red-text)]'>
+                        {t('alias.keysNeverPrivate')}
+                      </p>
 
-              {savedKeyEntries.length > 0 ? (
-                <section
-                  aria-label={t('alias.keysSavedHeading')}
-                  data-testid='alias-saved-keys'
-                  className='flex flex-col gap-2.5 rounded-[12px] border border-border bg-background p-3.5'
-                >
-                  <div className='flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2'>
-                    <h3 className='font-heading text-xs font-semibold text-foreground'>
-                      {t('alias.keysSavedHeading')}
-                    </h3>
-                    <span className='rounded-[6px] border border-border px-2 py-0.5 font-mono text-[10px] tracking-[0.08em] text-muted-foreground uppercase'>
-                      {t('alias.keysLocalBadge')}
-                    </span>
-                  </div>
-                  <p className='text-xs leading-relaxed text-muted-foreground'>{t('alias.keysShareNote')}</p>
-                  <div className='flex flex-col divide-y divide-border'>
-                    {savedKeyEntries.map(({ field, value }) => {
-                      const label = keyFieldLabel(field)
-                      const isCopied = copiedField === field
-                      return (
-                        <div key={field} className='flex flex-col gap-1.5 py-2.5 first:pt-1 last:pb-0'>
-                          <div className='flex items-center justify-between gap-2'>
-                            <span className='font-mono text-[10px] tracking-[0.1em] text-muted-foreground uppercase'>
-                              {label}
-                            </span>
-                            <button
-                              type='button'
-                              aria-label={t('alias.keysCopyAria', { label })}
-                              data-testid={`alias-copy-${field}`}
-                              onClick={() => handleCopySavedKey(field, value)}
-                              className='inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-[8px] border border-border bg-card px-2.5 font-mono text-[10px] tracking-[0.08em] text-foreground uppercase hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)]'
-                            >
-                              {isCopied ? (
-                                <Check size={12} strokeWidth={1.75} aria-hidden />
-                              ) : (
-                                <Copy size={12} strokeWidth={1.75} aria-hidden />
-                              )}
-                              <span>{isCopied ? t('alias.keysCopied') : t('common.copy')}</span>
-                            </button>
+                      {KEY_FIELDS.map((field) => {
+                        const label = keyFieldLabel(field)
+                        const errorText = keyErrors[field]
+                        const inputId = `alias-key-${field}`
+                        const errorId = `alias-key-error-${field}`
+                        const isIdentityField = field === 'identityPubkey'
+                        const helpId = isIdentityField ? 'alias-key-identity-help' : undefined
+                        const describedBy = [errorText ? errorId : null, helpId, 'alias-keys-format-hint']
+                          .filter(Boolean)
+                          .join(' ')
+                        const placeholder = isIdentityField ? '02…' : '03…'
+
+                        return (
+                          <div key={field} className='flex flex-col gap-1'>
+                            <div className='flex items-center justify-between gap-2'>
+                              <label
+                                htmlFor={inputId}
+                                className='font-mono text-[10px] tracking-[0.1em] text-muted-foreground uppercase'
+                              >
+                                {label}
+                              </label>
+                              {draftKeys[field] ? (
+                                <button
+                                  type='button'
+                                  data-testid={`alias-remove-${field}`}
+                                  aria-label={`${t('alias.keysRemoveAction')} ${label}`}
+                                  onClick={() => handleRemoveKeyDraft(field)}
+                                  className='rounded-[6px] px-1.5 py-0.5 font-mono text-[10px] tracking-[0.08em] text-[var(--brand-red-text)] uppercase focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)]'
+                                >
+                                  {t('alias.keysRemoveAction')}
+                                </button>
+                              ) : null}
+                            </div>
+                            <input
+                              id={inputId}
+                              type='text'
+                              autoComplete='off'
+                              autoCorrect='off'
+                              autoCapitalize='none'
+                              spellCheck={false}
+                              placeholder={placeholder}
+                              value={draftKeys[field]}
+                              aria-invalid={Boolean(errorText)}
+                              aria-describedby={describedBy}
+                              data-testid={`alias-input-${field}`}
+                              onChange={(event) => handleKeyInputChange(field, event.target.value)}
+                              className='w-full min-w-0 rounded-[10px] border border-border bg-background px-3 py-2 font-mono text-base text-foreground placeholder:text-muted-foreground/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] sm:text-xs'
+                            />
+                            {isIdentityField ? (
+                              <p
+                                id={helpId}
+                                data-testid='alias-identity-key-help'
+                                className='text-xs leading-snug text-muted-foreground'
+                              >
+                                {t('alias.keysIdentityHelp')}
+                              </p>
+                            ) : null}
+                            {errorText ? (
+                              <p
+                                id={errorId}
+                                role='alert'
+                                data-testid={`alias-error-${field}`}
+                                className='text-xs leading-relaxed text-[var(--brand-red-text)]'
+                              >
+                                {errorText}
+                              </p>
+                            ) : null}
                           </div>
-                          <p
-                            data-testid={`alias-saved-${field}`}
-                            className='font-mono text-xs break-all text-foreground select-all'
-                          >
-                            {value}
-                          </p>
-                        </div>
-                      )
-                    })}
+                        )
+                      })}
+                      <p id='alias-keys-format-hint' className='text-xs text-muted-foreground'>
+                        {t('alias.keysFormatHint')}
+                      </p>
+                    </details>
                   </div>
-                </section>
-              ) : null}
+
+                  {isDirty && canPersistKeys ? (
+                    <p role='status' className='font-mono text-[11px] text-muted-foreground'>
+                      {t('alias.keysUnsavedHint')}
+                    </p>
+                  ) : null}
+
+                  {keysStorageError ? (
+                    <div
+                      role='alert'
+                      data-testid='alias-keys-storage-error'
+                      className='rounded-[10px] border border-[var(--brand-red-text)]/35 bg-background px-3 py-2.5 text-xs leading-relaxed text-[var(--brand-red-text)]'
+                    >
+                      {t('alias.keysStorageError')}
+                    </div>
+                  ) : null}
+
+                  {keysFeedback ? (
+                    <div
+                      role='status'
+                      aria-live='polite'
+                      data-testid='alias-keys-feedback'
+                      className='flex flex-col gap-2 rounded-[10px] border border-border bg-background px-3 py-2.5 text-xs text-foreground'
+                    >
+                      <p className='font-mono'>{keysFeedback}</p>
+                      {showBlinkGuide &&
+                      isEligibleRailsContext(network) &&
+                      !hasNetworkMismatch &&
+                      managementCandidates.length > 0 ? (
+                        <div className='flex flex-col gap-1.5'>
+                          <p className='leading-snug text-muted-foreground'>{t('alias.keysBlinkGuide')}</p>
+                          <button
+                            type='button'
+                            data-testid='alias-go-to-rails'
+                            onClick={scrollToRails}
+                            className='self-start rounded-[8px] border border-border bg-card px-2.5 py-2 text-xs font-semibold text-foreground hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)]'
+                          >
+                            {t('alias.keysGoToRails')}
+                          </button>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
+
+                  <div className='flex flex-col gap-1.5'>
+                    <Button
+                      label={t('alias.keysSaveAction')}
+                      disabled={!canPersistKeys || invalidOffer}
+                      testId='alias-save-keys'
+                      onClick={() => handleSaveKeys()}
+                    />
+                    {alias && isDirty && KEY_FIELDS.some((field) => draftKeys[field].trim()) ? (
+                      <Button
+                        label={t('alias.keysReview', { alias })}
+                        disabled={!canPersistKeys || invalidOffer}
+                        testId='alias-review-keys'
+                        onClick={() => handleSaveKeys(true)}
+                      />
+                    ) : null}
+                    {alias && !isDirty && !showBlinkGuide ? (
+                      <button type='button' className='text-sm underline' onClick={scrollToRails}>
+                        {t('alias.keysGoToRails')}
+                      </button>
+                    ) : null}
+                    {hasAnySavedKey(savedKeys) ? (
+                      <Button
+                        label={t('alias.keysClearAllAction')}
+                        secondary
+                        disabled={!canPersistKeys}
+                        testId='alias-clear-keys'
+                        onClick={handleClearSavedKeys}
+                      />
+                    ) : null}
+                  </div>
+                </div>
+              </details>
             </div>
           )}
         </div>

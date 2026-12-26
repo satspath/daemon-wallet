@@ -151,6 +151,7 @@ for (const founder of [false, true])
             pubkey: event.pubkey,
           })
           await expect(id('alias-input-lightningReceiverPubkey')).toBeHidden()
+          await id('alias-rail-options').locator(':scope > summary').click()
           await id('alias-auto-keys').click()
           const detected = {
             identityPubkey: JSON.parse(event.content).profile.identity_pubkey,
@@ -160,6 +161,7 @@ for (const founder of [false, true])
           await expect(id('alias-auto-keys')).toHaveCount(0)
           await publishDue(storage, async () => 'confirmed')
           expect(JSON.parse(storage.get('publication').events[0].content).satspath_public_keys).toEqual(detected)
+          await id('alias-advanced').locator(':scope > summary').click()
           await id('alias-manual-keys').locator('summary').click()
           const fields = ['identityPubkey', 'lightningReceiverPubkey', 'arkadeOperatorPubkey']
           const values = [

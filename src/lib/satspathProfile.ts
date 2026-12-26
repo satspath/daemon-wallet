@@ -315,18 +315,32 @@ const resolveArkRecord = async (
   resolve: (name: string) => Promise<unknown>,
   isCurrent: () => boolean,
   display = false,
+  directoryMatch = false,
 ): Promise<{ readonly raw: unknown; readonly recordAlias: string }> => {
   const separate = arkRecordAlias(canonicalAlias)
+  // Hosted Daemon directory entries publish Ark separately. Avoid spending the
+  // display timeout on a missing primary TXT. Payment lookups stay primary-first.
+  const legacy = legacyArkRecordAlias(canonicalAlias)
+  const splitFirst = display && directoryMatch && separate && legacy
+  if (splitFirst) {
+    try {
+      return { raw: await resolve(separate), recordAlias: separate }
+    } catch (error) {
+      if (!isCurrent()) throw error
+    }
+  }
   try {
     const raw = await resolve(canonicalAlias)
     if (!separate || !needsSplitLookup(raw, display) || !isCurrent()) return { raw, recordAlias: canonicalAlias }
   } catch (error) {
     if (!separate || !isCurrent()) throw error
   }
+  if (splitFirst) {
+    return { raw: await resolve(legacy), recordAlias: legacy }
+  }
   try {
     return { raw: await resolve(separate), recordAlias: separate }
   } catch (error) {
-    const legacy = legacyArkRecordAlias(canonicalAlias)
     if (!legacy || !isCurrent()) throw error
     return { raw: await resolve(legacy), recordAlias: legacy }
   }
@@ -381,7 +395,7 @@ const paymentSdk = () =>
       })
 
 // Display-only lookup. An exact DNSSEC match does not authorize a send.
-export async function resolveDisplayAlias(alias: string, isCurrent: () => boolean) {
+export async function resolveDisplayAlias(alias: string, isCurrent: () => boolean, directoryMatch = false) {
   // Avoid a second download and module transfer on iOS: Safari enforces
   // document CSP even for a module already compiled by the worker.
   const sdk =
@@ -399,6 +413,7 @@ export async function resolveDisplayAlias(alias: string, isCurrent: () => boolea
       (name) => (resolver ? resolver.resolve_alias_async(name) : isolatedVerification('alias', name)),
       isCurrent,
       true,
+      directoryMatch,
     )
     if (!isCurrent()) return null
     const [user, domain] = recordAlias.split('@')

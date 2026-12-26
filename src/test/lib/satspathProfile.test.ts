@@ -327,6 +327,10 @@ describe('discoverSatspathProfile', () => {
       })
     const found = { alias, address: 'example-address', expiresAt: NOW + 300 }
 
+    bip353ResolveMock.mockResolvedValueOnce(record('daemon.ark.satspath.com'))
+    expect(await resolveDisplayAlias(alias, () => true, true)).toEqual(found)
+    expect(bip353ResolveMock.mock.calls).toEqual([['alice@daemon.ark.satspath.com']])
+    bip353ResolveMock.mockClear()
     bip353ResolveMock.mockResolvedValueOnce(record('daemon.satspath.com'))
     expect(await resolveDisplayAlias(alias, () => true)).toEqual(found)
     expect(bip353ResolveMock.mock.calls).toEqual([[alias]])

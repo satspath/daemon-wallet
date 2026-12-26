@@ -8,9 +8,15 @@ pnpm exec playwright test -c playwright.alias.config.ts
 
 The tests mount AliasPanel with a synthetic wallet. Playwright intercepts the hosted origin and passes registrations to the sibling Worker in memory. Arkade, provider discovery, DNS and storage use fixtures. No live invite, payment or DNS publication is needed.
 
-Both public and founder claims accept a Lightning Address or the bech32 LNURL-pay for its HTTPS /.well-known/lnurlp/user endpoint. Arbitrary provider URLs cannot be represented by the hosted Lightning Address field. Arkade activation is still required for the underlying receiver. The tests check the alias payment metadata, reject a wrong founder code, and verify two successive publications of all three keys. Local saves leave the registry alone. Under Public keys, save the edits, select the alias in Payment rails, review the old and new values, check the publication box and publish. The wallet signs the full set. Omitting a previously published key removes it from the next card. Existing public copies may persist.
+Both public and founder claims accept a Lightning Address or the bech32 LNURL-pay for its HTTPS /.well-known/lnurlp/user endpoint. Arbitrary provider URLs cannot be represented by the hosted Lightning Address field. Arkade activation is still required for the underlying receiver. The tests check the alias payment metadata, reject a wrong founder code, and verify two successive publications of all three keys. Local saves leave the registry alone. Under Public keys, select the alias in Payment rails, open Advanced settings → Manual key settings, save the edits, then return to Payment rails and review the old and new values, check the publication box and publish. The wallet signs the full set. Omitting a previously published key removes it from the next card. Existing public copies may persist.
 
 The test uses a generated Ark owner and mock discovery. It checks rejection of a modified request, committed Worker state, signed Nostr card contents and persistence of local edits after reload. DNS writes and relay acknowledgements are simulated. The hosted profile signer and payment destinations are independent of these declared keys.
+
+## Display and verification
+
+Home and Settings → My identity show confirmed Arkade aliases separately from names awaiting verification. Directory matches for managed Daemon names check the split Ark TXT under `daemon.ark.satspath.com` first. A name needs a current DNSSEC proof matching the wallet address to enable the home actions. Opening QR requests that name in Receive, where the user still approves relay verification. The display lookup never authorizes a payment.
+
+Public keys shows three local values for the selected scope. Expand a shortened value to inspect it or copy the complete key with its copy button. Use Payment rails to detect and review keys for publication and Verify via Nostr to check the signed card.
 
 ## Checking a publication
 

@@ -1,3 +1,4 @@
+import AliasPanel from '../../components/AliasPanel'
 import Header from './Header'
 import { options } from '../../providers/options'
 import Content from '../../components/Content'
@@ -23,6 +24,10 @@ export default function SettingsMenu() {
       <Content>
         <Padded>
           <FlexCol gap='1.5rem' className='settings-page sp-settings'>
+            <section className='settings-section'>
+              <h2 className='settings-section-label'>{t('alias.myIdentity')}</h2>
+              <AliasPanel />
+            </section>
             <section className='settings-section'>
               <p className='settings-section-label'>{t('settings.general')}</p>
               <Menu rows={displayRows} styled />

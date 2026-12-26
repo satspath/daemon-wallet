@@ -224,6 +224,9 @@ describe('AliasPanel', () => {
     saveWalletToStorage({ pubkey: IDENTITY_PUBKEY, network: 'bitcoin', nextRollover: 0 })
     renderPanel()
     fireEvent.click(screen.getByTestId('alias-open-keys'))
+    const advanced = screen.getByTestId('alias-advanced')
+    expect(advanced).not.toHaveAttribute('open')
+    fireEvent.click(advanced.querySelector('summary')!)
     const link = await screen.findByRole('button', { name: 'Link another wallet' })
     expect(screen.getByTestId('alias-keys-panel')).toContainElement(link)
     expect(screen.getByTestId('alias-panel')).not.toContainElement(link)
@@ -544,6 +547,14 @@ describe('AliasPanel', () => {
     expect(screen.getByTestId('alias-saved-lightningReceiverPubkey')).toHaveTextContent(RECEIVER_PUBKEY)
     expect(screen.getByTestId('alias-saved-arkadeOperatorPubkey')).toHaveTextContent(OPERATOR_PUBKEY)
 
+    const value = screen.getByTestId('alias-saved-identityPubkey')
+    const details = value.closest('details')!
+    expect(details).not.toHaveAttribute('open')
+    expect(details.querySelector('summary')).toHaveTextContent(
+      IDENTITY_PUBKEY.slice(0, 10) + '…' + IDENTITY_PUBKEY.slice(-8),
+    )
+    fireEvent.click(details.querySelector('summary')!)
+    expect(details).toHaveAttribute('open')
     // Individual copy button copies the full valid key.
     fireEvent.click(screen.getByTestId('alias-copy-identityPubkey'))
     await waitFor(() => {

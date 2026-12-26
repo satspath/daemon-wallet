@@ -39,7 +39,7 @@ it('displays a verified match only for the current address and never sends that 
     expect.objectContaining({ mode: 'same-origin', credentials: 'omit', redirect: 'error' }),
   )
   expect(JSON.stringify(vi.mocked(fetch).mock.calls)).not.toContain(address)
-  expect(resolveDisplayAlias).toHaveBeenCalledWith(alias, expect.any(Function))
+  expect(resolveDisplayAlias).toHaveBeenCalledWith(alias, expect.any(Function), true)
   rerender('')
   expect(result.current).toMatchObject({ aliases: [], pending: false, checkingDirectory: false })
 })
@@ -183,7 +183,7 @@ it('selects only the matching wallet when both domains have the same label', asy
   const { result } = renderHook(() => useReceiveAliases(address, 'bitcoin'))
   await waitFor(() => expect(result.current.aliases).toEqual([founder]))
   expect(resolveDisplayAlias).toHaveBeenCalledTimes(1)
-  expect(resolveDisplayAlias).toHaveBeenCalledWith(founder, expect.any(Function))
+  expect(resolveDisplayAlias).toHaveBeenCalledWith(founder, expect.any(Function), true)
 })
 
 it('batches repeated historical destinations, labels both names and leaves the original transaction untouched', async () => {
@@ -313,7 +313,7 @@ it('exposes management candidates separately from verified aliases when Ark TXT 
   })
   await waitFor(() => expect(result.current.aliases).toEqual([sibling]))
   expect(result.current.pending).toBe(false)
-  expect(result.current.pendingNames).toEqual([])
+  expect(result.current.pendingNames).toEqual([alias])
   expect(result.current.managementCandidates).toEqual([alias, sibling])
 
   // Switching away clears management candidates immediately.
@@ -375,7 +375,7 @@ it('handles mixed active and arkDisabled siblings without verifying or reporting
   expect(result.current.managementCandidates).toEqual([alias, disabled])
   expect(result.current.arkDisabledAliases).toEqual([disabled])
   expect(resolveDisplayAlias).toHaveBeenCalledTimes(1)
-  expect(resolveDisplayAlias).toHaveBeenCalledWith(alias, expect.any(Function))
+  expect(resolveDisplayAlias).toHaveBeenCalledWith(alias, expect.any(Function), true)
 
   // On refresh after reactivation, both aliases are verified.
   fetchMock.mockResolvedValueOnce(
@@ -444,4 +444,17 @@ it('recovers both daemon aliases after a partial lookup without trusting directo
   act(() => result.current.retry())
   await waitFor(() => expect(result.current.aliases).toEqual(names))
   expect(result.current.issue).toBeUndefined()
+})
+
+it('retains only the pending name when the same wallet loses directory connectivity', async () => {
+  const { result, rerender } = renderHook((addr: string) => useReceiveAliases(addr, 'bitcoin'), {
+    initialProps: address,
+  })
+  await waitFor(() => expect(result.current.aliases).toEqual([alias]))
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')))
+  act(() => result.current.retry())
+  await waitFor(() => expect(result.current.issue).toBe('Directory'))
+  expect(result.current).toMatchObject({ aliases: [], pendingNames: [alias], managementCandidates: [] })
+  rerender('')
+  expect(result.current.pendingNames).toEqual([])
 })

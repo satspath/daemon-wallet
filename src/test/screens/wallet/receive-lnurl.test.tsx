@@ -422,6 +422,29 @@ describe('Receive screen, rail composition', () => {
     expect(receiveLightning).not.toHaveBeenCalled()
   })
 
+  it('opens the requested verified alias from home without consenting to a relay lookup', async () => {
+    const alias = 'alice@daemon.satspath.com'
+    const names = vi.spyOn(aliasHooks, 'useReceiveAliases').mockReturnValue({
+      aliases: [alias],
+      managementCandidates: [alias],
+      pending: false,
+      checkingDirectory: false,
+      pendingNames: [],
+      retry: vi.fn(),
+    })
+    const check = vi.spyOn(qrHooks, 'useAliasQr').mockReturnValue(undefined)
+    try {
+      serve({ modes: ['self'], addresses: [namedAddress('alice')] })
+      renderReceive(0, {}, { requestedAlias: alias }, false, {}, 'bitcoin')
+      const sheet = within(await screen.findByTestId('sheet-modal'))
+      expect(sheet.getByRole('button', { name: alias })).toHaveAttribute('aria-pressed', 'true')
+      expect(check.mock.calls.every(([name]) => !name)).toBe(true)
+    } finally {
+      names.mockRestore()
+      check.mockRestore()
+    }
+  })
+
   it('keeps the signed identity QR separate from payment QRs and requires an explicit signature per alias', async () => {
     const alias = 'alice@satspath.com'
     const second = 'alice@daemon.satspath.com'

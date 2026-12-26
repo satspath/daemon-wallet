@@ -90,7 +90,7 @@ async function candidates(addresses: string[], signal: AbortSignal): Promise<Mat
 }
 
 async function verifyAlias(alias: string, address: string, isCurrent: () => boolean): Promise<VerifiedAlias | null> {
-  const proof = await resolveDisplayAlias(alias, isCurrent)
+  const proof = await resolveDisplayAlias(alias, isCurrent, true)
   if (!isCurrent() || !proof || proof.alias !== alias || proof.address !== address || !proof.expiresAt) return null
   return { alias, address, expiresAtMs: proof.expiresAt * 1000 }
 }
@@ -112,7 +112,10 @@ function useVerifiedAliases(addresses: (string | undefined)[], network: string |
   const [attempt, setAttempt] = useState(0)
   const refresh = useCallback(() => setAttempt((n) => n + 1), [])
   useEffect(() => {
-    setState(undefined)
+    // Keep names only, never payment eligibility, across same-wallet retries.
+    setState((prev) =>
+      key && prev?.key === key && prev.matched?.length ? { key, matched: prev.matched, entries: [] } : undefined,
+    )
     if (!key) return
     const targets = key.split('\n')
     let current: AbortController | undefined
@@ -211,7 +214,13 @@ function useVerifiedAliases(addresses: (string | undefined)[], network: string |
           delay = entries.length === matches.length ? refresh : Math.min(delay, refresh)
         }
       } catch {
-        if (isCurrent()) setState({ key, entries: [], issue: 'Directory' })
+        if (isCurrent())
+          setState((prev) => ({
+            key,
+            entries: [],
+            matched: prev?.key === key ? prev.matched : undefined,
+            issue: 'Directory',
+          }))
       } finally {
         if (isCurrent()) {
           window.clearTimeout(timeout)
@@ -261,7 +270,9 @@ function useVerifiedAliases(addresses: (string | undefined)[], network: string |
     aliases,
     pending: !!current && !current.unlisted && aliases.size === 0,
     checkingDirectory: !!key && !current,
-    pendingNames: aliases.size === 0 ? (current?.matched ?? []) : [],
+    pendingNames: (current?.matched ?? []).filter(
+      (name) => !current?.entries.some((entry) => entry.alias === name && entry.expiresAtMs > Date.now()),
+    ),
     // Management candidates stay separate from verified aliases so rail toggles work even without an active Ark TXT.
     ...(!progressive
       ? {
