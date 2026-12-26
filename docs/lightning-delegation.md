@@ -151,11 +151,16 @@ Rollout order:
 
 1. Deploy the wallet and `dns.mjs` so the DNS relay accepts `ark.satspath.com`, `daemon.ark.satspath.com`, and legacy `ark.daemon.satspath.com` before moving any record.
 2. Wait for open wallets to refresh; older builds will not find moved Arkade records.
+
+In **Cloudflare DNS mode** (default, when `DNS_PUBLISHER` is unset or `cloudflare`):
+
 3. Copy `replace.mjs` into the private Worker. Audit everything in the private repo that reads or publishes the standard name (especially `publish.mjs` with `mustExist`, new registrations, and retries), and call `replaceDns(env, row, row, dns)` after registration.
 4. Enable `ARK_DNS_SPLIT` for a single alias and run `replaceDns(env, row, row, dns)` inside its Durable Object with no other pending operation (idempotent).
-5. Wait 5 minutes (TTL `300`). Confirm Phoenix accepts the typed alias and another SatsPath wallet can still pay it over Arkade before widening the list or switching to `on` (Cloudflare mode only).
+5. Wait 5 minutes (TTL `300`). Confirm Phoenix accepts the typed alias and another SatsPath wallet can still pay it over Arkade before widening the list or switching to `on`.
 
-Rollback: remove the alias from `ARK_DNS_SPLIT` and re-run step 4 to restore the standard name. Keep the updated `replace.mjs` deployed until rollback completes because the older version does not recognize the split Ark names.
+In **`DNS_PUBLISHER=authoritative` mode**, steps 3–5 do **not** migrate an alias: `replaceDns` delegates to `replaceHosted` (`server/aliases/replace.mjs`, `server/aliases/authoritative.mjs`), which sets `mustExist: true` and therefore requires the split record to already exist in the authoritative `ark.satspath.com` zone, while `authority.py` rejects a legacy Ark record (`bitcoin:?ark=…`) at the standard name (`check_standard`). Follow the [5-zone cutover sequence](../server/deploy/README.md#private-dns-5-zone-cutover-sequence) and [pre-populated split-record prerequisites](../scripts/dnssec-lab/README.md#five-zone-rehearsal-and-rollback) instead.
+
+Rollback (Cloudflare DNS mode): check the standard name `<name>.user._bitcoin-payment.<domain>` **first** and keep `ARK_DNS_SPLIT` active until any owner-published BIP-353 record at the standard name is removed or addressed. Once the standard name is clear, remove the alias from `ARK_DNS_SPLIT` and re-run step 4 to restore the standard name. Turning off `ARK_DNS_SPLIT` while an owner BIP-353 record remains causes `replaceDns` to reject rollback with `ambiguous DNS` (`server/aliases/replace.mjs`), and can cause subsequent DNS updates for that alias to fail too. Keep the updated `replace.mjs` deployed until rollback completes because the older version does not recognize the split Ark names.
 
 Limits: third-party wallets reading Arkade from the standard BIP-353 name will no longer find it. `v2` passkey aliases do not publish Arkade TXT records.
 

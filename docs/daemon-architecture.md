@@ -21,7 +21,7 @@ Daemon Wallet involves **three completely separate "workers"**. They execute in 
 
 | Worker | Runtime & Location | Primary Responsibilities | Key Material Held | Network & Communication |
 | --- | --- | --- | --- | --- |
-| **Cloudflare Edge Worker** (`satspath-daemon-host`) | Cloudflare Workers edge (private base repo + public patches in `server/aliases/` and `server/deploy/`) | Serves UI assets (via VPS origin proxy with `env.ASSETS` fallback), injects CSP from bundled `_headers`, runs alias APIs (v1, v2, BIP-353), Durable Objects, DNS relay, hosted Lightning invoice attestation, DNS publication, and Nostr publication. | Per-alias Nostr profile keys (`nostr-key` in `AliasRoutes`), encrypted BIP-353 descriptors (`BIP353_KEY`), Worker secrets (`FOUNDERS_CODE`, DNS tokens, `ORIGIN_KEY`). **Never holds user wallet spending keys.** | Public HTTPS (`daemon.satspath.com`, `satspath.com`), VPS origin (`daemon-origin.satspath.com`), DoH, `arkade.money` / `blink.sv`, Esplora, Nostr relays, authoritative DNS service binding (`DNS_AUTHORITY`). |
+| **Cloudflare Edge Worker** (`satspath-daemon-host`) | Cloudflare Workers edge (private base repo + public patches in `server/aliases/` and `server/deploy/`) | Serves UI assets (via VPS origin proxy with `env.ASSETS` fallback), injects CSP from bundled `_headers`, runs alias APIs (v1, v2, BIP-353), Durable Objects, DNS relay, hosted Lightning invoice attestation, DNS publication, and Nostr publication. | Per-alias Nostr profile keys (`nostr-key` in `AliasRoutes`), encrypted BIP-353 descriptors (`BIP353_KEY`), Worker secrets (`FOUNDERS_CODE`, DNS tokens, `ORIGIN_KEY`). **Never holds user wallet spending keys.** | Public HTTPS (`daemon.satspath.com`, `satspath.com`), VPS origin (`daemon-origin.satspath.com`), DoH, `arkade.money` / `blink.sv` / public HTTPS LUD-16 providers, Esplora, Nostr relays, authoritative DNS service binding (`DNS_AUTHORITY`). |
 | **Browser Arkade Service Worker** (`src/wallet-service-worker.ts` → `/wallet-service-worker.mjs`) | Browser Service Worker scope (built separately via `pnpm build:worker`; unhashed filename) | Hosts `@arkade-os/sdk` `ServiceWorkerWallet` `MessageBus`, `WalletMessageHandler`, IndexedDB repositories (wallet, contract, intent), and `ElectrumOnchainProvider`. Signs Arkade/on-chain transactions and executes sends/settlements. **Zero offline fetch caching** (fetch handlers are commented out). | Unlocked wallet `identity` passed from the main thread to sign Arkade and transaction intents. | `operatorUrl` (`arkd`), `executorUrl`, `ElectrumWS`. **Never calls the Cloudflare Alias Worker.** |
 | **Browser Isolated SatsPath WASM Verifier** (`src/satspathVerifier.worker.ts` → `/satspath-compiler.js`) | Browser Web Worker with `Content-Security-Policy: default-src 'none'; script-src 'wasm-unsafe-eval'` | Dual-mode single-shot worker: (1) pure WASM compiler (`satspath-wasm-compiler-v1`) returning a compiled `WebAssembly.Module` for main-thread instantiation; (2) isolated verifier (`satspath-verifier-v1`) running SHA-256-pinned `@satspath/wasm` for `prepare`, `profile`, `verifiedProfileBytes`, and `alias`. Required on WebKit/iOS where document CSP blocks precompiled WASM instantiation on the main thread. | **None.** Processes only public DNS/operator/profile inputs. | **Zero direct network access** (`default-src 'none'`). Receives transferred bytes and allowlisted packet-relay replies strictly via `postMessage` from the main thread. |
 
@@ -105,7 +105,7 @@ flowchart TB
     BTC["Bitcoin Network (boarding, exits)"]
     ELEC["ElectrumWS"]
     SOLVERS["Lightning Swap Solvers (Nostr rendezvous)"]
-    LNPROV["Arkade Money / Blink (BOLT11 / LUD-16)"]
+    LNPROV["Arkade Money / Blink / Public HTTPS LUD-16 (BOLT11 / LNURL)"]
     ESPLORA["Esplora APIs (mempool.space, blockstream.info)"]
   end
 
@@ -121,7 +121,7 @@ flowchart TB
   DOH -->|"Dual DNSSEC proofs"| VERIFY
   NOSTR -->|"Signed profile events"| VERIFY
   DO1 <-->|"Invoice attestation & binding"| LNPROV
-  CFW -->|"Blink delegation probe (no socket IP pin)"| LNPROV
+  CFW -->|"LUD-16 / Blink delegation probes (no socket IP pin)"| LNPROV
   DO3 -->|"Gap-limit scan & rotation"| ESPLORA
   ASW <--> ARKD
   ASW <--> ELEC
@@ -289,7 +289,7 @@ flowchart TB
 
 ### 1. Alias Registration, Split DNSSEC Publication & Automatic Nostr Publication
 
-Mainnet pilot wallets register `@daemon.satspath.com` publicly via `/api/aliases/register` or `@satspath.com` via `/api/aliases/founders` (Basic Auth with Founders code). Both require Arkade, Bitcoin boarding, and Arkade Money LNURL routes (plus optional mutually exclusive reusable `bolt12` or external Blink `lightningAddress`).
+Mainnet pilot wallets register `@daemon.satspath.com` publicly via `/api/aliases/register` or `@satspath.com` via `/api/aliases/founders` (Basic Auth with Founders code). Both require Arkade, Bitcoin boarding, and Arkade Money LNURL routes (plus optional mutually exclusive reusable `bolt12` or external public HTTPS LUD-16 `lightningAddress` validated via `externalPayment`; Blink-only applies strictly to v2 Lightning delegation, `/api/aliases/rails` external Lightning updates, and hosted `/api/aliases/invoice` attestation).
 
 ```mermaid
 sequenceDiagram
@@ -319,13 +319,13 @@ sequenceDiagram
 
 ### 2. Send via SatsPath (`Pay with SatsPath`)
 
-Nothing is fetched while typing. When the user presses **Find lowest-fee route** (or **Compare routes & request invoice** with explicit Lightning consent), the wallet vetoes disabled rails, resolves proofs over dual DoH and Nostr, quotes eligible rails concurrently, caps review validity at 60 seconds, and revalidates everything before signing locally.
+Nothing is fetched while typing. When the user presses **Find lowest-fee route** (or **Compare routes & request invoice** with explicit Lightning consent), `selectSatspathRoute` vetoes disabled rails, resolves DNSSEC proofs and the well-known signed profile (requesting `/api/aliases/invoice` if Lightning is eligible and consented), and quotes eligible rails concurrently. Then `verifyRecipient` runs fresh NIP-05, kind `30078`, destination-binding, and stored local origin-pin checks before showing the review screen (capped at 60 seconds) — so a stored identity mismatch stops payment before review and signing, though route selection may already have requested a hosted invoice. Verification and pin checks run again before signing locally.
 
 ```mermaid
 sequenceDiagram
   autonumber
   actor User as User
-  participant PWA as React PWA (satspathAuto.ts)
+  participant PWA as React PWA (SatspathSheet + satspathAuto.ts)
   participant CFW as Worker (satspath-daemon-host)
   participant DoH as Google & Cloudflare DoH
   participant Nostr as NIP-05 & Nostr Relays
@@ -333,16 +333,15 @@ sequenceDiagram
   participant ASW as Arkade Service Worker
 
   User->>PWA: Enter alias + amount (or Max), give LN consent if eligible
+  Note over PWA,ASW: Stage 1 - selectSatspathRoute (veto, proofs, optional invoice, quotes)
   opt Hosted alias on eligible network
     PWA->>CFW: GET /api/aliases/rails?alias=... (3s budget, aborts if pending)
     CFW-->>PWA: Active rails veto flags & revision
   end
-  par Dual DoH & profile verification
+  par Dual DoH
     PWA->>DoH: TXT queries (Google GET + Cloudflare POST, 1.6s timeout)
     DoH-->>PWA: DNSSEC answers (fallback: 30s POST /api/aliases/dns)
-  and Nostr & signed profile
-    PWA->>Nostr: Fresh NIP-05 + kind 30078 signed card
-    Nostr-->>PWA: Author identity & event
+  and Well-known signed profile
     PWA->>CFW: GET /.well-known/satspath/:name (sp-profile-hash match, max 8 KiB)
     CFW-->>PWA: Canonical signed payment profile
   end
@@ -350,14 +349,19 @@ sequenceDiagram
   WASM-->>PWA: Verified destinations (no spending keys)
   opt Lightning eligible & consented (hosted alias)
     PWA->>CFW: POST /api/aliases/invoice (profileHash, amountSats, challenge)
-    CFW-->>PWA: Attested BOLT11 (60s-100s TTL, exact sats, Blink metadata hash)
+    CFW-->>PWA: Attested BOLT11 (60s-100s TTL, exact sats, Blink metadata hash when Blink)
   end
   PWA->>ASW: Quote Arkade (zero-fee), On-chain & Lightning concurrently
   ASW-->>PWA: RouteQuotes
   Note over PWA,WASM: chooseLowestFeePreview breaks ties ark, lightning, onchain (Max retries up to 4x)
+  Note over PWA,Nostr: Stage 2 - verifyRecipient (review, 20s timeout) after route quotation
+  PWA->>Nostr: Fresh NIP-05 + kind 30078 signed card
+  Nostr-->>PWA: Author identity & event
+  PWA->>PWA: Check destination bindings & stored local origin-pin (plus owner pin in owner-preview)
+  Note over PWA,User: Identity mismatch stops payment before review & signing (hosted invoice may already be requested)
   PWA-->>User: Show review screen (recipient, fee, total, identity, capped at 60s)
   User->>PWA: Confirm payment
-  PWA->>DoH: Fresh revalidation (NIP-05, DNSSEC, profile, bindings, expiry)
+  PWA->>DoH: Fresh revalidation via verifyRecipient (NIP-05, kind 30078, DNSSEC, profile, bindings, expiry)
   PWA->>PWA: Check/update TOFU pin (and owner pin in owner-preview) under Web Lock
   PWA->>ASW: Sign & execute payment locally
   ASW-->>PWA: Payment submitted
@@ -441,7 +445,7 @@ sequenceDiagram
 | **Vite Alias Mock (`plugins/vite-plugin-alias-mock.ts`)** | **Local Dev Only** | `apply: 'serve'` in-memory store (`localhost`). No DNSSEC WASM, no real DNS/Nostr, no rate limit, no v1 ownership checks, real mainnet Blink/Esplora probes, and **`LIGHTNING_DELEGATION` defaults ON** (opposite of Worker). |
 | **Docker image (`Dockerfile`, `docker-publish.yml`)** | **Limited / Manual Only** | Manual `workflow_dispatch` only. Runs non-root Nginx and substitutes `__VITE_*__` placeholders at startup — **does not** expose `VITE_ALIAS_V2` or `VITE_BIP353` build args and skips `pnpm csp:check`. |
 | **Pages Basic Auth (`functions/_middleware.ts`)** | **Pages-Only (Not Production Path)** | Optional `timingSafeEqual` Basic Auth for Cloudflare Pages previews. Production `daemon.satspath.com` runs behind `satspath-daemon-host` + VPS Caddy, not Pages. |
-| **Non-Blink external LN providers, raw new `lnurl`, multisig/script-path BIP-322, `satspath-id:` Lightning binding, offline SW fetch caching, `ARK_DNS_SPLIT=on` with authoritative DNS, `unifiedDns`/`splitDns` on Cloudflare DNS** | **Not Supported** | Rejected or disabled by design across client and server checks. |
+| **Non-Blink external LN providers (v2 Lightning delegation, `/api/aliases/rails` external Lightning updates, and hosted `/api/aliases/invoice` attestation), raw new `lnurl`, multisig/script-path BIP-322, `satspath-id:` Lightning binding, offline SW fetch caching, `ARK_DNS_SPLIT=on` with authoritative DNS, `unifiedDns`/`splitDns` on Cloudflare DNS** | **Not Supported** | Rejected or disabled by design across client and server checks. v1 registration (`/api/aliases/register`, `/api/aliases/founders`) and v1 `/.well-known/lnurlp/:name` support general public HTTPS LUD-16 providers via `externalPayment`. |
 
 ---
 

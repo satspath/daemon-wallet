@@ -30,12 +30,11 @@ These are eligibility checks only; not every route is guaranteed to be available
 
 ```mermaid
 flowchart LR
-    IN["Send: alias + amount or Max"] --> CHK["20s checks: NIP-05, kind 30078, signed profile, dual DoH DNSSEC"]
-    CHK -->|"Missing, stale, or mismatch"| BLK["Block payment"]
-    CHK -->|"Valid proofs"| PIN["Check local origin pin"]
-    PIN -->|"Changed key or older seq"| BLK
-    PIN -->|"Pin matches"| RT["Quote eligible routes (Arkade, Lightning w/ consent, On-chain)"]
-    RT --> REV["Review lowest-fee route, total, expiry (max 60s)"]
+    IN["Send: alias + amount or Max"] --> RT["selectSatspathRoute: rail veto, dual DoH DNSSEC, signed profile, quote routes (may request hosted invoice w/ consent)"]
+    RT -->|"No valid route or proof"| BLK["Block payment"]
+    RT -->|"Route quoted"| PIN["verifyRecipient (20s): fresh NIP-05, kind 30078, bindings, local origin pin"]
+    PIN -->|"Missing, stale, changed key, or older seq"| BLK
+    PIN -->|"Valid & pin matches"| REV["Review lowest-fee route, total, expiry (max 60s)"]
     REV -->|"Continue + Tap to Sign"| SIGN["Recheck proofs, save pin, fund"]
 ```
 
