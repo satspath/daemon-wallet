@@ -1,3 +1,4 @@
+import { walletOwnerSigner } from '../../../lib/ownerIdentity'
 import { readAllTransactionActivityMetadata, saveTransactionActivityMetadata } from '../../../lib/storage'
 import { activitiesToTxs } from '../../../lib/activityHistory'
 import TransactionsList from '../../../components/TransactionsList'
@@ -632,6 +633,61 @@ describe('SendForm SatsPath integration', () => {
     collaborativeExitMock.mockClear()
     consoleErrorMock.mockClear()
     consoleLogMock.mockClear()
+  })
+
+  it('does not import, price or forward an identity code in the issuance release', async () => {
+    const { getSendInfo } = renderStatefulSendForm({
+      network: 'bitcoin',
+      initialSendInfo: { ...emptySendInfo, recipient: 'satspath-id:1:alex@satspath.com:1234567890:fixture' },
+    })
+    expect(await screen.findByText(/identity QR is for future verification/)).toBeVisible()
+    expect(screen.queryByTestId('satspath-alias')).toBeNull()
+    expect(prepareMock).not.toHaveBeenCalled()
+    expect(brantaVerifyMock).not.toHaveBeenCalled()
+    expect(getSendInfo().satspath).toBeUndefined()
+    expect(getSendInfo().lnUrl).toBeUndefined()
+  })
+
+  it('opens the identity exchange without leaking a scanned code, trusting it or pricing a payment', async ({
+    onTestFinished,
+  }) => {
+    vi.stubEnv('MODE', 'owner-preview')
+    onTestFinished(() => {
+      vi.unstubAllEnvs()
+    })
+    const alias = 'alex@satspath.com'
+    const signer = walletOwnerSigner(crypto.getRandomValues(new Uint8Array(32)), PIN)
+    const wallet = {
+      ...makeMockWallet(),
+      identity: { ...makeMockWallet().identity, compressedPublicKey: async () => hex.decode(PIN) },
+      getAddress: async () => mainnetArkDestination,
+      getBoardingAddress: async () => MAINNET_ADDR,
+    }
+    const { text, proof } = await signer.issue(
+      wallet,
+      { alias, directoryKey: PIN, ark: mainnetArkDestination, bitcoin: MAINNET_ADDR, expiresAt: futureSec() },
+      new AbortController().signal,
+    )
+    const { getSendInfo } = renderStatefulSendForm({
+      network: 'bitcoin',
+      initialSendInfo: { ...emptySendInfo, recipient: text },
+    })
+    expect(await screen.findByLabelText('Paste identity code')).toHaveValue(text)
+    expect(getSheet().getByTestId('satspath-alias')).toHaveValue(alias)
+    expect(getSheet().getByText(proof.fingerprint.slice(0, -10) + ' ···· ····')).toBeVisible()
+    const button = getSheet().getByRole('button', { name: 'Verify and save identity' })
+    expect(button).toBeDisabled()
+    fireEvent.click(getSheet().getByRole('checkbox'))
+    expect(button).toBeDisabled()
+    fireEvent.change(getSheet().getByLabelText(/final two groups/), { target: { value: proof.fingerprint.slice(-9) } })
+    expect(button).toBeDisabled()
+    fireEvent.click(getSheet().getByRole('checkbox'))
+    expect(button).toBeEnabled()
+    expect(brantaVerifyMock).not.toHaveBeenCalled()
+    expect(prepareMock).not.toHaveBeenCalled()
+    expect(getSendInfo().satspath).toBeUndefined()
+    expect(getSendInfo().lnUrl).toBeUndefined()
+    expect(Object.keys(localStorage).some((k) => k.startsWith('satspath.owner.'))).toBe(false)
   })
 
   it.each(['alex@satspath.com', 'lightning:Alex@Satspath.com', '₿alex@satspath.com'])(

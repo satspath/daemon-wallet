@@ -5,6 +5,7 @@ import { useContext, useEffect, useRef, useState } from 'react'
 import EnableLightning from '../../../components/EnableLightning'
 import Button from '../../../components/Button'
 import Padded from '../../../components/Padded'
+import { IssueOwnerContact } from '../../../components/OwnerContact'
 import QrCode from '../../../components/QrCode'
 import { FlowContext, emptyRecvInfo } from '../../../providers/flow'
 import { NavigationContext, Pages } from '../../../providers/navigation'
@@ -77,7 +78,7 @@ import { decodeCashInput } from '../../../lib/arkadeCash'
 import Scanner from '../../../components/Scanner'
 import { CashContext } from '../../../providers/cash'
 import ButtonsOnBottom from '@/components/ButtonsOnBottom'
-import { Check, ChevronDown, Copy, ScanLine, Share, X, Zap } from 'lucide-react'
+import { Check, ChevronDown, Copy, ScanLine, Share, ShieldCheck, X, Zap } from 'lucide-react'
 import '../../sections.css'
 
 const railLogo = (rail: LnurlTokenRail, ring: string) => (
@@ -145,6 +146,7 @@ export default function ReceiveQRCode() {
     isVerifiedAsset,
     setCacheEntry,
     svcWallet,
+    issueOwnerContact,
     wallet,
     executorSettled,
     executorSettledCount,
@@ -198,6 +200,7 @@ export default function ReceiveQRCode() {
   const [qrAmount, setQrAmount] = useState('')
   const aliasSats = qrAmount === '' ? undefined : qrSats(qrAmount)
   const [aliasFormat, setAliasFormat] = useState<string>('SatsPath')
+  const [ownerAlias, setOwnerAlias] = useState<string>()
   const [qrAlias, setQrAlias] = useState<string>()
   const [formatsOpen, setFormatsOpen] = useState(false)
   const [assetsOpen, setAssetsOpen] = useState(false)
@@ -947,6 +950,15 @@ export default function ReceiveQRCode() {
       },
     })
   }
+  const canIssueOwner = showingQr && !generating && operatorInfo.network === 'bitcoin' && !!receiveAliases.length
+  if (canIssueOwner && issueOwnerContact) {
+    qrActions.push({
+      id: 'receive-identity-qr',
+      icon: <ShieldCheck size={24} />,
+      title: t('satspath.ownerQr'),
+      onClick: () => setOwnerAlias(receiveAliases[0]),
+    })
+  }
   const qrLogo = isAssetReceive
     ? undefined
     : shown === 'token' && activeToken
@@ -1279,6 +1291,27 @@ export default function ReceiveQRCode() {
               {copied === lnQr ? <Check size={16} className='shrink-0' /> : <Copy size={16} className='shrink-0' />}
             </button>
             <Button label={t('common.close')} onClick={() => setLnQr(undefined)} secondary />
+          </div>
+        </SheetModal>
+      ) : null}
+      {canIssueOwner && ownerAlias && receiveAliases.includes(ownerAlias) && issueOwnerContact && svcWallet ? (
+        <SheetModal isOpen ariaLabel={t('satspath.ownerQr')} onClose={() => setOwnerAlias(undefined)}>
+          <div className='sp-sheet mx-auto flex w-full max-w-sm flex-col gap-3 text-center' data-vaul-no-drag>
+            <h2 className='sp-sheet-title'>{t('satspath.ownerQr')}</h2>
+            <select
+              className='input font-mono'
+              aria-label={t('satspath.aliasLabel')}
+              value={ownerAlias}
+              onChange={(e) => setOwnerAlias(e.target.value)}
+            >
+              {receiveAliases.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+            <IssueOwnerContact key={ownerAlias} alias={ownerAlias} wallet={svcWallet} issue={issueOwnerContact} />
+            <Button label={t('common.close')} onClick={() => setOwnerAlias(undefined)} secondary />
           </div>
         </SheetModal>
       ) : null}

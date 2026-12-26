@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import type { IWallet, PaymentRouter, RouteQuote } from '@arkade-os/sdk'
 import { ShieldCheck } from 'lucide-react'
+import { ImportOwnerContact } from './OwnerContact'
+import { requiresOwner } from '../lib/ownerIdentity'
+import { canonicalizeSatspathAlias } from '../lib/satspathHistory'
 import Button from './Button'
 import BrandMark from './BrandMark'
 import ErrorMessage from './Error'
@@ -38,6 +41,7 @@ interface SatspathSheetProps {
   offchainAllowed?: boolean
   operatorSigner?: string
   initialAlias?: string
+  initialOwnerText?: string
   initialAmountSats?: number
   autoReady?: boolean
   wallet: IWallet
@@ -72,6 +76,7 @@ export default function SatspathSheet({
   offchainAllowed = false,
   operatorSigner,
   initialAlias,
+  initialOwnerText,
   initialAmountSats,
   autoReady = true,
   wallet,
@@ -111,7 +116,9 @@ export default function SatspathSheet({
   const hasAnyNetworkSupport = Boolean(onchainNet || lightningNet || arkNet)
 
   const onchainEligible = Boolean(onchainAllowed && onchainNet)
-  const lightningEligible = Boolean(offchainAllowed && lightningNet)
+  const canonical = canonicalizeSatspathAlias(alias) ?? ''
+  const strict = requiresOwner(canonical, walletNetwork)
+  const lightningEligible = Boolean(offchainAllowed && lightningNet && !strict)
   const arkEligible = Boolean(offchainAllowed && arkNet && satspathOperatorOrigin(operatorUrl) && operatorSigner)
   const anyEligible = onchainEligible || lightningEligible || arkEligible
 
@@ -388,7 +395,7 @@ export default function SatspathSheet({
     }
     let verification: SatspathVerification
     try {
-      verification = await verifyRecipient(result.verification, 'review', isCurrent)
+      verification = await verifyRecipient(result.verification, 'review', isCurrent, snapshot.wallet)
     } catch (error) {
       if (isCurrent()) {
         setError(translateRecipientError(error, t))
@@ -496,6 +503,14 @@ export default function SatspathSheet({
           />
         </InputContainer>
 
+        {isOpen && strict && !selected && wallet ? (
+          <ImportOwnerContact
+            key={canonical}
+            alias={canonical}
+            wallet={wallet}
+            initial={canonical === initialAlias ? initialOwnerText : undefined}
+          />
+        ) : null}
         <InputContainer label={t(sendMax ? 'satspath.maxBudgetLabel' : 'satspath.amountLabel')}>
           <input
             id='satspath-amount'
@@ -639,9 +654,15 @@ export default function SatspathSheet({
               {selected.verification.recipient ? (
                 <div className='sp-dossier__row sp-dossier__row--stack'>
                   <dt className='sp-dossier__key'>
-                    {t(selected.verification.recipient.firstUse ? 'satspath.newIdentity' : 'satspath.knownIdentity')}
+                    {selected.verification.recipient.owner
+                      ? t('satspath.ownerVerified')
+                      : selected.verification.recipient.firstUse
+                        ? t('satspath.newIdentity')
+                        : t('satspath.knownIdentity')}
                   </dt>
-                  <dd className='sp-dossier__val'>{selected.verification.recipient.identity}</dd>
+                  <dd className='sp-dossier__val'>
+                    {selected.verification.recipient.owner?.fingerprint ?? selected.verification.recipient.identity}
+                  </dd>
                 </div>
               ) : null}
               {selected.verification.proofSource === 'dnssec' ? (

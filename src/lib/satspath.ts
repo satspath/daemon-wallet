@@ -53,7 +53,13 @@ export interface SatspathVerification {
   /** Canonical DNS name for DNSSEC proofs, or compressed identity pubkey for signed profiles. */
   readonly proofSubject: string
   readonly profileDigest?: string
-  readonly recipient?: Readonly<{ identity: string; sequence: number; eventId: string; firstUse: boolean }>
+  readonly recipient?: Readonly<{
+    identity: string
+    sequence: number
+    eventId: string
+    firstUse: boolean
+    owner?: Readonly<{ id: string; pubkey: string; fingerprint: string }>
+  }>
   readonly receiverPin?: string
   readonly operatorPin?: string
   /** Earliest expiry in Unix seconds; null only for non-expiring on-chain profiles. */

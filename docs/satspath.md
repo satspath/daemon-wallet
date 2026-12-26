@@ -34,6 +34,38 @@ Typing a hosted address, scanning its Lightning Address QR or opening a SatsPath
 
 Compare the first public key with the recipient over a separate trusted channel. On signing the wallet stores the public identity, latest sequence and event ID locally under a hash of network and canonical alias. This happens before funding, so a failed payment can still leave a pin. A changed identity, older sequence, conflicting event, corrupt record or unavailable storage or Web Locks blocks the transfer. Verify identity changes with the recipient. There is no automatic key replacement. The browser stores these pins per origin across wallets. Clearing site data or moving to a different browser loses that history. A first-use pin cannot detect a simultaneous compromise of both sources on the first lookup. The hosted service manages the Nostr profile key.
 
+## Wallet identity QR
+
+This release enables **issuance only** on Bitcoin mainnet. Payment authorization, existing pins, fees, Lightning routing and payment QRs retain the behavior described above. Scanning an identity code in Send displays an informational message without importing a contact or requesting a quote.
+
+In **Receive → Other formats → Wallet identity QR**, the recipient selects a verified alias and taps **Sign identity QR**. The wallet reads DNSSEC and the signed Nostr profile and checks every published static destination against its own current addresses. A missing proof or a different address stops issuance. This can disclose the alias to DNS resolvers, the domain and relays.
+
+The owner signs an application event using [NIP-78](https://github.com/nostr-protocol/nips/blob/master/78.md). The wallet uses HKDF-SHA256 with separate versioned contexts for the Bitcoin wallet and canonical full alias. Restoring the same wallet material restores the author. The signer is discarded on lock, reset or wallet replacement. Only the signed public proof goes into the identity QR. It is exchanged directly and never published to the hosted Worker or relays by this flow. The private signing material stays on the recipient device.
+
+The compact `satspath-id:1:` encoding binds a kind 30078 event to the alias, creation and expiry times and a SHA-256 commitment to the network, directory key and exact Bitcoin and Arkade destinations. An absent static rail is also committed. Service event renewals can advance the sequence without changing that commitment. A service-managed [NIP-05](https://github.com/nostr-protocol/nips/blob/master/05.md) directory identity still supports existing discovery clients. It cannot produce an owner's signature. A service compromise can still deny availability. A compromised payer device or malicious wallet build is outside this protection.
+
+### Strict payer preview
+
+Only the separate local Vite mode `owner-preview` enables the following flow. The default production build does not enable it. Neither QR data nor a browser setting can turn it on. Use test wallets and stop before sending funds.
+
+1. Obtain the signed identity QR from the recipient.
+2. The payer scans the identity QR in **Send**, or enters the alias and pastes the code in **Verify recipient identity**. A scan only opens the verification screen. Compare the displayed alias and six groups with the recipient in person or on an independently authenticated channel. Obtain the final two groups over that channel, enter them, check the confirmation box and save. A fingerprint provided alongside an untrusted QR cannot establish who sent it.
+3. Review the exact destination, amount and fee separately. The signature covers the alias and static destinations for 90 days. It never authorizes a payment amount, a dynamic Lightning invoice, an offer or a transfer. The wallet rechecks the signed contact, Nostr profile and exact split DNSSEC records at review and immediately before funding. A changed contact during review requires a new review.
+4. Repeat verification for a new paying wallet, a new browser or a lost local record. Renew an expired contact with a fresh code from the same wallet. Changing a destination requires new signed evidence and a new comparison. A different identity cannot replace a saved key through this flow, even after expiry. Recovery from a lost key requires a separate verified handover.
+
+Contact records contain the public author, commitment, signature and timestamp. Their storage keys include a hash of network, paying wallet public key and alias. The previous per-origin directory pin remains a separate rollback check. On signing, the wallet records the latest directory identity, sequence and event ID under a Web Lock. A failed payment can still advance this pin. Existing directory pins are never promoted to verified owners.
+
+In the preview, hosted mainnet names allow only signed static destinations. The identity signature does not authorize dynamic Lightning invoices. Other domains retain their existing behavior.
+
+### Migration of existing aliases
+
+Run `node scripts/check-owner-migration.mjs <held-alias>` with Playwright Chromium installed. This reads public records, discloses the published names to the verification services and checks for unchanged directory digests and payment refusal without a contact. It runs the strict preview locally. It never claims an alias, writes DNS, submits an invoice or sends funds. Check all 16 entries before starting. A match establishes consistency only.
+
+1. Keep the current directory, Nostr profile and [BIP-353](https://bips.dev/353/) records in place. Keep the retired alias reserved and outside this inventory.
+2. Start with one consenting owner of the 15 eligible names. Use the original wallet to create the identity QR and a separate paying wallet to compare the fingerprint. Verify both routes through review without sending funds. Stop if the current wallet lacks either published destination. Repeat individually for the remaining 14.
+3. Keep the excluded alias on hold until its actual owner participates. Leave the primary offer and every Bitcoin, Arkade and Lightning destination unchanged. There is no administrative signature or hardcoded payment exception. Existing Phoenix routing is independent of this opt-in identity exchange.
+4. Roll out the strict payer client only after recipients can share their codes. This release exposes the issuance UI ahead of enforcement. Activating strict payments requires a separate release. Do not roll back by deleting signatures or automatically trusting a directory key. Pause distribution if checks fail.
+
 ## Automatic route selection and verification
 
 **Pay with SatsPath** uses the SatsPath SDK together with real wallet quotes (`PaymentRouter` and native wallet checks) to select the lowest-fee verified route eligible for the active network, account permissions, and spendable balance.
@@ -122,7 +154,7 @@ New outgoing SatsPath payments store the canonical alias with the local transact
 
 ## Automatic Nostr publication
 
-After a confirmed registration, the service schedules publication in the Durable Object for the full alias. The wallet can close immediately. The service generates a separate signing key for each name and keeps it in that object. Only the service controls these profile identities. The wallet’s spending keys and Nostr backup identity stay separate.
+After a confirmed registration, the service schedules publication in the Durable Object for the full alias. The wallet can close immediately. The service generates a separate signing key for each name and keeps it in that object. That key signs directory profiles. The owner key used for strict payments is derived and controlled separately by each wallet.
 
 The service publishes a [kind 0 metadata event](https://github.com/nostr-protocol/nips/blob/master/01.md) with the alias, NIP-05 identifier and, when enabled, Lightning address. It also signs a SatsPath profile and publishes it in a kind 30078 event. The profile lists the confirmed payment destinations. Public relay copies can outlive the registration. The service publishes its NIP-05 mapping only after a relay returns both exact events. It retries delivery to obtain two confirmations, reusing the signed events. Profiles last 30 days and renewal starts seven days before expiration. A pending renewal keeps the last confirmed author discoverable while that profile remains valid.
 

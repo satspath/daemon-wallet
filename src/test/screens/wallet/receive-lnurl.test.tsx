@@ -422,6 +422,39 @@ describe('Receive screen, rail composition', () => {
     expect(receiveLightning).not.toHaveBeenCalled()
   })
 
+  it('keeps the signed identity QR separate from payment QRs and requires an explicit signature per alias', async () => {
+    const alias = 'alice@satspath.com'
+    const second = 'alice@daemon.satspath.com'
+    const names = vi.spyOn(aliasHooks, 'useReceiveAliases').mockReturnValue({
+      aliases: [alias, second],
+      managementCandidates: [alias, second, 'inactive@satspath.com'],
+      pending: false,
+      checkingDirectory: false,
+      pendingNames: [],
+      retry: vi.fn(),
+    })
+    const issueOwnerContact = vi.fn(async () => ({
+      text: 'satspath-id:1:fixture',
+      proof: { alias, fingerprint: 'test fingerprint' },
+    }))
+    try {
+      serve({ modes: ['self'], addresses: [namedAddress('alice')] })
+      renderReceive(0, {}, {}, false, { issueOwnerContact }, 'bitcoin')
+      fireEvent.click(within(await openFormats()).getByRole('button', { name: 'Wallet identity QR' }))
+      expect(issueOwnerContact).not.toHaveBeenCalled()
+      expect(screen.queryByRole('option', { name: 'inactive@satspath.com' })).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: 'Sign identity QR' }))
+      expect(await screen.findByText('test fingerprint')).toBeVisible()
+      expect(issueOwnerContact).toHaveBeenCalledWith(alias, expect.any(AbortSignal))
+      expect(qrValues.at(-1)).toBe('satspath-id:1:fixture')
+      fireEvent.change(screen.getByRole('combobox'), { target: { value: second } })
+      expect(screen.queryByText('test fingerprint')).toBeNull()
+      expect(issueOwnerContact).toHaveBeenCalledTimes(1)
+    } finally {
+      names.mockRestore()
+    }
+  })
+
   it('copies the exact SatsPath name from the Lightning field or the separate alias row after copying Arkade', async () => {
     const check = vi.spyOn(qrHooks, 'useAliasQr').mockImplementation((name) =>
       name
