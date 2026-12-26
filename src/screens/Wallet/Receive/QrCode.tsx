@@ -447,6 +447,10 @@ export default function ReceiveQRCode() {
     setQrAlias(name)
     setRecvInfo((prev) => ({ ...prev, requestedAlias: undefined }))
   }, [recvInfo.requestedAlias, receiveAliases, addressesCurrent, setRecvInfo])
+  const selectQrAlias = (name: string | undefined) => {
+    if (recvInfo.requestedAlias) setRecvInfo((prev) => ({ ...prev, requestedAlias: undefined }))
+    setQrAlias(name)
+  }
   const unifiedReady =
     !isLightningAlias ||
     (qrReady && published?.alias === unifiedAddress && published.rails.lightning && !published.lightningAddress)
@@ -948,7 +952,7 @@ export default function ReceiveQRCode() {
       title: t('satspath.qrTitle'),
       onClick: () => {
         setQrAmount(selected?.amount ?? '')
-        setQrAlias(
+        selectQrAlias(
           selected && qrNames.includes(selected.alias)
             ? selected.alias
             : isLightningAlias
@@ -1286,7 +1290,7 @@ export default function ReceiveQRCode() {
               selected
                 ? () => {
                     setQrAmount(selected.amount)
-                    setQrAlias(selected.alias)
+                    selectQrAlias(selected.alias)
                   }
                 : hasAmount
                   ? openAmountEntry
@@ -1357,7 +1361,7 @@ export default function ReceiveQRCode() {
                   key={name}
                   type='button'
                   aria-pressed={qrAlias === name}
-                  onClick={() => setQrAlias(name)}
+                  onClick={() => selectQrAlias(name)}
                   className='flex min-h-11 shrink-0 items-center justify-center gap-1 rounded-xl px-2 motion-safe:transition-colors focus-visible:outline-offset-[-3px] font-mono text-sm break-all aria-pressed:bg-foreground aria-pressed:text-background'
                 >
                   {qrAlias === name ? <Check size={16} className='shrink-0' aria-hidden /> : null}

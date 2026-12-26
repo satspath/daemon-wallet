@@ -527,9 +527,10 @@ describe('AliasPanel', () => {
     const view = renderPanel({ walletPubkey: IDENTITY_PUBKEY, network: 'bitcoin' })
     fireEvent.click(screen.getByTestId('alias-open-keys'))
 
-    // Invalid key blocks save and shows inline error.
+    // Invalid key blocks save and reveals the closed manual settings.
     fireEvent.change(screen.getByTestId('alias-input-identityPubkey'), { target: { value: 'a'.repeat(64) } })
     fireEvent.click(screen.getByTestId('alias-save-keys'))
+    expect(screen.getByTestId('alias-manual-keys')).toHaveAttribute('open')
     expect(screen.getByTestId('alias-error-identityPubkey')).toBeInTheDocument()
     expect(screen.queryByTestId('alias-saved-keys')).not.toBeInTheDocument()
 

@@ -324,7 +324,10 @@ const resolveArkRecord = async (
   const splitFirst = display && directoryMatch && separate && legacy
   if (splitFirst) {
     try {
-      return { raw: await resolve(separate), recordAlias: separate }
+      const raw = await resolve(separate)
+      if (!isCurrent() || displayRecord(raw, separate)) return { raw, recordAlias: separate }
+      // A missing or unusable split proof cannot authenticate the primary name.
+      // Require a separate, exact DNSSEC proof for the primary record below.
     } catch (error) {
       if (!isCurrent()) throw error
     }
@@ -394,6 +397,17 @@ const paymentSdk = () =>
         throw error
       })
 
+function displayRecord(raw: unknown, recordAlias: string) {
+  const [user, domain] = recordAlias.split('@')
+  const record = parseDnssecRecord(raw, recordAlias, user, domain, currentUnixSec())
+  const prefix = 'bitcoin:?ark='
+  if (!record) return null
+  const address = record.bitcoinUri.startsWith(prefix)
+    ? record.bitcoinUri.slice(prefix.length)
+    : unifiedDisplayArk(record.bitcoinUri)
+  return address ? { address, expiresAt: record.dnsExpiresAt } : null
+}
+
 // Display-only lookup. An exact DNSSEC match does not authorize a send.
 export async function resolveDisplayAlias(alias: string, isCurrent: () => boolean, directoryMatch = false) {
   // Avoid a second download and module transfer on iOS: Safari enforces
@@ -416,14 +430,8 @@ export async function resolveDisplayAlias(alias: string, isCurrent: () => boolea
       directoryMatch,
     )
     if (!isCurrent()) return null
-    const [user, domain] = recordAlias.split('@')
-    const record = parseDnssecRecord(raw, recordAlias, user, domain, currentUnixSec())
-    const prefix = 'bitcoin:?ark='
-    if (!record) return null
-    const address = record.bitcoinUri.startsWith(prefix)
-      ? record.bitcoinUri.slice(prefix.length)
-      : unifiedDisplayArk(record.bitcoinUri)
-    return address ? { alias, address, expiresAt: record.dnsExpiresAt } : null
+    const proof = displayRecord(raw, recordAlias)
+    return proof ? { alias, ...proof } : null
   } finally {
     if (resolver) freeQuietly(resolver)
   }

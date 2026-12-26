@@ -158,6 +158,10 @@ export default function AliasPanel() {
   const [savedKeys, setSavedKeys] = useState<LocalPublicKeys>({})
   const [draftKeys, setDraftKeys] = useState<KeyDraft>(EMPTY_DRAFT)
   const [keyErrors, setKeyErrors] = useState<KeyErrors>({})
+  const manualKeysRef = useRef<HTMLDetailsElement>(null)
+  useLayoutEffect(() => {
+    if (manualKeysRef.current && Object.keys(keyErrors).length) manualKeysRef.current.open = true
+  }, [keyErrors])
   const [keysStorageError, setKeysStorageError] = useState(false)
   const [keysReadError, setKeysReadError] = useState(false)
   const [walletResetDetected, setWalletResetDetected] = useState(false)
@@ -1372,7 +1376,7 @@ export default function AliasPanel() {
               <details
                 className='rounded-xl border border-border px-3 text-xs'
                 data-testid='alias-rail-options'
-                hidden={!managementCandidates.length || !isEligibleRailsContext(network) || hasNetworkMismatch}
+                hidden={!alias || !isEligibleRailsContext(network) || hasNetworkMismatch}
               >
                 <summary className='min-h-11 cursor-pointer py-3 font-semibold'>{t('alias.railsTitle')}</summary>
                 <div ref={railsSectionRef}>
@@ -1484,7 +1488,7 @@ export default function AliasPanel() {
                         disabled={!canPersistKeys}
                       />
                     )}
-                    <details data-testid='alias-manual-keys'>
+                    <details ref={manualKeysRef} data-testid='alias-manual-keys'>
                       <summary className='cursor-pointer font-semibold'>{t('alias.manualKeyOptions')}</summary>
                       {alias ? (
                         <p className='text-sm font-medium break-all'>
