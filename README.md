@@ -10,6 +10,10 @@ For SatsPath architecture, trust model, and protocol details, see [docs/satspath
 
 Before creating or restoring a wallet, choose English, Español or Português in the top right of the welcome screen. The app saves the language on this device. You can change it later in Settings.
 
+## Wallet identity QR (Receive)
+
+On Bitcoin mainnet, open **Receive → Other formats → Wallet identity QR**, select your verified hosted alias and tap **Sign identity QR**. Your wallet checks the public destinations against its current addresses and signs a code that expires in 90 days. Share it privately. This release only issues codes. Scanning an identity code cannot start a payment or save a contact. Existing payment QRs, Lightning routes and DNSSEC and Nostr checks remain active. See the [staged rollout](./docs/satspath.md#wallet-identity-qr).
+
 ## SatsPath alias lookup (Send)
 
 Choose **Send → Pay with SatsPath**, enter an alias and amount, and let the wallet compare eligible verified routes with real wallet quotes. No manual payment-method or public-key entry is needed in **Send**.

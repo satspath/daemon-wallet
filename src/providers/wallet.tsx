@@ -33,6 +33,8 @@ import {
 } from '../lib/storage'
 import { NavigationContext, Pages } from './navigation'
 import { canOpenWithCachedOperator, getBalance, getUnrolledVtxos, getVtxos, settleVtxos } from '../lib/operator'
+import { walletOwnerSigner } from '../lib/ownerIdentity'
+import { checkOwnerDirectory } from '../lib/recipientTrust'
 import { decodeArkAddress } from '../lib/address'
 import { resolveExits, subtractExitedAssets, type ExitRecord } from '../lib/exitHistory'
 import { OperatorContext } from './operator'
@@ -123,6 +125,7 @@ export interface ExecutorSettlement {
 const noExecutorSettlement: ExecutorSettlement = { status: 'no-executor' }
 
 export interface WalletContextProps {
+  issueOwnerContact?: (alias: string, signal: AbortSignal) => ReturnType<ReturnType<typeof walletOwnerSigner>['issue']>
   cashRecords?: CashRecord[]
   pendingCashToken?: { current?: string }
   issueCash?: (amount: number) => Promise<CashRecord>
@@ -298,6 +301,12 @@ export const WalletProvider = ({ children }: { children: ReactNode }) => {
   const [availableBalance, setAvailableBalance] = useState(0)
   const walletLoaded = true
   const [initialized, setInitialized] = useState<boolean>(false)
+  const ownerSigner = useRef<ReturnType<typeof walletOwnerSigner>>()
+  const clearOwnerSigner = () => {
+    ownerSigner.current?.destroy()
+    ownerSigner.current = undefined
+  }
+  useEffect(() => clearOwnerSigner, [])
   const [svcWallet, setSvcWallet] = useState<ServiceWorkerWallet>()
   const [dataReady, setDataReady] = useState(false)
   const [syncing, setSyncing] = useState(() => Boolean(wallet.pubkey))
@@ -458,6 +467,7 @@ export const WalletProvider = ({ children }: { children: ReactNode }) => {
   }
 
   const abortInitSession = () => {
+    clearOwnerSigner()
     initAbortRef.current?.abort('lock-reset')
     initAbortRef.current = null
     stopLnurlActivity('lock-reset')
@@ -1444,6 +1454,7 @@ export const WalletProvider = ({ children }: { children: ReactNode }) => {
       throw new Error('Either mnemonic or privateKey must be provided')
     }
 
+    clearOwnerSigner()
     initialiseNostrBackup(secret)
     updateConfig({ ...config, pubkey, walletMode })
     const didInit = await initSvcWorkerWallet({
@@ -1456,6 +1467,8 @@ export const WalletProvider = ({ children }: { children: ReactNode }) => {
       restoring: credentials.restoring,
     })
     if (!didInit) return
+    clearOwnerSigner()
+    if (network === 'bitcoin') ownerSigner.current = walletOwnerSigner(secret, pubkey)
     cashStoreRef.current = undefined
     cashStoreRef.current = encryptedSecretStorage(secret)
     const keyId = hex.encode(secret)
@@ -1477,6 +1490,16 @@ export const WalletProvider = ({ children }: { children: ReactNode }) => {
     // One write with the pubkey: a failed init leaves no unlock method on a wallet that has none.
     updateWallet((current) => ({ ...current, network, operatorUrl, pubkey, ...credentials.passkeyUnlock }))
     setInitialized(true)
+  }
+
+  const issueOwnerContact = async (alias: string, signal: AbortSignal) => {
+    const signer = ownerSigner.current
+    const session = initAbortRef.current
+    if (!initialized || !signer || !svcWallet || !session || operatorInfo.network !== 'bitcoin') throw Error()
+    const { directory } = await checkOwnerDirectory(alias, signal)
+    const result = await signer.issue(svcWallet, directory, signal)
+    if (signer !== ownerSigner.current || session.signal.aborted || signal.aborted) throw Error()
+    return result
   }
 
   const unlockWallet = async (password: string) => {
@@ -1693,6 +1716,7 @@ export const WalletProvider = ({ children }: { children: ReactNode }) => {
       value={{
         authState,
         initWallet,
+        issueOwnerContact,
         isLocked,
         initialized,
         resetWallet,

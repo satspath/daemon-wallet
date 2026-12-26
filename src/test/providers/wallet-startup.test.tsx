@@ -3,6 +3,7 @@ import { useContext } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { hex } from '@scure/base'
 import { secp256k1 } from '@noble/curves/secp256k1.js'
+import * as trust from '../../lib/recipientTrust'
 import { WalletContext, WalletProvider } from '../../providers/wallet'
 import { OperatorContext, type OperatorInfo } from '../../providers/operator'
 import { ConfigContext } from '../../providers/config'
@@ -108,6 +109,51 @@ it('starts the worker without holding the boot on contract sync', async () => {
   await startWallet()
 
   expect(mocks.setup).toHaveBeenCalledWith(expect.objectContaining({ lazyInitialization: true }))
+})
+
+it('keeps the alias signer tied to an unlocked wallet and restores its author after locking', async () => {
+  const privateKey = crypto.getRandomValues(new Uint8Array(32))
+  const publicKey = secp256k1.getPublicKey(privateKey)
+  const alias = 'test@daemon.satspath.com'
+  const signal = new AbortController().signal
+  const live = {
+    directory: {
+      alias,
+      directoryKey: hex.encode(publicKey),
+      ark: 'ark1wallet',
+      bitcoin: 'bc1wallet',
+      expiresAt: Math.floor(Date.now() / 1000) + 120,
+    },
+    pin: { identity: hex.encode(publicKey), eventId: 'a'.repeat(64), sequence: 1 },
+  }
+  const lookup = vi.spyOn(trust, 'checkOwnerDirectory').mockResolvedValue(live)
+  const service = mocks.current.service
+  service.getAddress.mockResolvedValue('ark1wallet')
+  Object.assign(service, { clear: vi.fn(async () => {}), identity: { compressedPublicKey: async () => publicKey } })
+  try {
+    await startWallet(mockConfigContextValue.config, { privateKey }, 'bitcoin')
+    const issue = wallet.issueOwnerContact!
+    const original = await issue(alias, signal)
+    expect(original.proof.pubkey).not.toBe(hex.encode(publicKey).slice(2))
+    let finish!: () => void
+    lookup.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve(live)
+        }),
+    )
+    const pending = issue(alias, signal)
+    await act(() => wallet.lockWallet())
+    finish()
+    await expect(pending).rejects.toThrow()
+    await expect(issue(alias, signal)).rejects.toThrow()
+    await act(() => wallet.initWallet({ privateKey }))
+    const restored = await wallet.issueOwnerContact!(alias, signal)
+    expect(restored.proof.pubkey).toEqual(original.proof.pubkey)
+    await act(() => wallet.lockWallet())
+  } finally {
+    lookup.mockRestore()
+  }
 })
 
 it('hydrates asset caches just once during startup and rerenders', async () => {

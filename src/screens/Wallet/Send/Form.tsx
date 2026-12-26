@@ -1,4 +1,5 @@
 import { hostedRecipient } from '../../../lib/hostedRecipient'
+import { ownerPaymentPreview, parseOwnerContact } from '../../../lib/ownerIdentity'
 import { parseSatspathQr, satspathQrPrefix, type SatspathQr } from '../../../lib/satspathQr'
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, ChevronUp, ShieldCheck } from 'lucide-react'
@@ -268,7 +269,7 @@ export default function SendForm() {
   const [contactName, setContactName] = useState('')
   const [valueSats, setValueSats] = useState(sendInfo.satspath ? sendInfo.satoshis : undefined)
   const [sendAll, setSendAll] = useState(false)
-  const [scannedQr, setScannedQr] = useState<SatspathQr>()
+  const [scannedQr, setScannedQr] = useState<SatspathQr & { ownerText?: string }>()
   const [showSatspath, setShowSatspath] = useState(false)
   const [satspathNowSec, setSatspathNowSec] = useState(() => Math.floor(Date.now() / 1000))
   const [recipientPending, setRecipientPending] = useState(false)
@@ -522,6 +523,28 @@ export default function SendForm() {
         finishParse()
         return
       }
+      if (/^satspath-id:/i.test(recipient.trim())) {
+        if (!ownerPaymentPreview()) {
+          setRecipientError(t('satspath.ownerReceiveOnly'))
+          setReadyToParse(false)
+          finishParse()
+          return
+        }
+        const ownerText = recipient.trim()
+        const proof = parseOwnerContact(ownerText)
+        if (!proof || !isNormalBtcSend || operatorInfo.network !== 'bitcoin') {
+          setRecipientError(t('satspath.ownerInvalid'))
+          setReadyToParse(false)
+          finishParse()
+          return
+        }
+        handleClearSatspath()
+        setRawScanData('')
+        setKeys(false)
+        setScannedQr({ alias: proof.alias, ownerText })
+        setShowSatspath(true)
+        return
+      }
       const hosted = hostedRecipient(recipient)
       if (hosted !== undefined || recipient.trim().toLowerCase().startsWith(satspathQrPrefix)) {
         const qr = hosted ? { alias: hosted } : parseSatspathQr(recipient)
@@ -726,6 +749,7 @@ export default function SendForm() {
     const typed = recipient.trim()
     if (
       satspath ||
+      /^satspath-id:/i.test((rawScanData || typed).trim()) ||
       hostedRecipient(typed) !== undefined ||
       typed.toLowerCase().startsWith(satspathQrPrefix) ||
       (!rawScanData && !typed)
@@ -1993,6 +2017,7 @@ export default function SendForm() {
           offchainAllowed={satspathContext.offchainAllowed}
           operatorSigner={satspathContext.operatorSigner}
           initialAlias={scannedQr?.alias}
+          initialOwnerText={scannedQr?.ownerText}
           autoReady={Boolean(receivingAddresses)}
           initialAmountSats={scannedQr ? scannedQr.sats : sendInfo.satoshis}
           wallet={svcWallet}

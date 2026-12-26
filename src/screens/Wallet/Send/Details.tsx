@@ -716,7 +716,7 @@ export default function SendDetails() {
     const current = () =>
       mounted.current && !checkApproval() && liveContextRef.current.availableBalance >= (details?.total ?? Infinity)
     try {
-      await verifyRecipient(binding, 'confirm', current)
+      await verifyRecipient(binding, 'confirm', current, svcWallet)
     } catch (error) {
       throw new SafeSatspathError(translateRecipientError(error, t))
     }
@@ -898,9 +898,15 @@ export default function SendDetails() {
                     {satspath.recipient ? (
                       <div className='sp-dossier__row sp-dossier__row--stack'>
                         <dt className='sp-dossier__key'>
-                          {t(satspath.recipient.firstUse ? 'satspath.newIdentity' : 'satspath.knownIdentity')}
+                          {satspath.recipient.owner
+                            ? t('satspath.ownerVerified')
+                            : satspath.recipient.firstUse
+                              ? t('satspath.newIdentity')
+                              : t('satspath.knownIdentity')}
                         </dt>
-                        <dd className='sp-dossier__val'>{satspath.recipient.identity}</dd>
+                        <dd className='sp-dossier__val'>
+                          {satspath.recipient.owner?.fingerprint ?? satspath.recipient.identity}
+                        </dd>
                       </div>
                     ) : null}
                     {satspath.autoFeeSats === undefined || satspath.proofSource === 'dnssec' ? (
