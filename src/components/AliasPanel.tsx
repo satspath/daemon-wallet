@@ -1,3 +1,4 @@
+import { usePrepareOwnerContacts } from '../hooks/usePrepareOwnerContacts'
 import { lightningAddressInput, lightningDraft, type LightningDraft } from '../lib/externalLightning'
 import LightningChoice from './LightningChoice'
 import { mainnetOffer } from '../lib/bolt12'
@@ -223,6 +224,7 @@ export default function AliasPanel() {
     retry,
     refresh,
   } = useReceiveAliases(current?.ark, operatorNetwork)
+  usePrepareOwnerContacts(aliases)
   const [linkOpen, setLinkOpen] = useState(false)
   const canLink = isTesterAuthHost && svcWallet && current && network === 'bitcoin' && !hasNetworkMismatch
   const receiver = useLnurlRail({

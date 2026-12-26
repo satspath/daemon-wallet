@@ -38,14 +38,24 @@ function useContactAction(wallet: IWallet) {
   return { status, run }
 }
 
-export function IssueOwnerContact({ alias, wallet, issue }: { alias: string; wallet: IWallet; issue: Issue }) {
+export function IssueOwnerContact({
+  alias,
+  wallet,
+  issue,
+  prepared,
+}: {
+  prepared: boolean
+  alias: string
+  wallet: IWallet
+  issue: Issue
+}) {
   const { t } = useTranslation()
   const { status, run } = useContactAction(wallet)
   const [contact, setContact] = useState<Awaited<ReturnType<Issue>> & { wallet: IWallet }>()
   const [copied, setCopied] = useState(false)
   return (
     <div className='flex flex-col gap-2 rounded-xl border border-[var(--sp-rule-strong)] p-3 text-sm'>
-      <p>{t('satspath.ownerShare')}</p>
+      <p>{prepared ? t('satspath.ownerReady') : t('satspath.ownerShare')}</p>
       {!ownerPaymentPreview() && <p className='text-xs text-muted-foreground'>{t('satspath.ownerReceiveOnly')}</p>}
       {status === 'done' && contact?.wallet === wallet && contact.proof.alias === alias ? (
         <>
@@ -62,7 +72,7 @@ export function IssueOwnerContact({ alias, wallet, issue }: { alias: string; wal
       ) : (
         <Button
           secondary
-          label={t('satspath.ownerCreate')}
+          label={prepared ? t('satspath.ownerShow') : t('satspath.ownerCreate')}
           disabled={status === 'busy'}
           loading={status === 'busy'}
           onClick={() =>

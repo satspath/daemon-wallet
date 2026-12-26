@@ -1,3 +1,4 @@
+import { usePrepareOwnerContacts } from '../../../hooks/usePrepareOwnerContacts'
 import { useAliasQr } from '../../../hooks/useAliasQr'
 import BrandMark from '../../../components/BrandMark'
 import { qrSats, satspathQrPrefix } from '../../../lib/satspathQr'
@@ -353,6 +354,7 @@ export default function ReceiveQRCode() {
     lnurlRail.status === 'ready' ? lnurl : '',
     checkingDirectory || aliasPending ? '' : lightningAddress,
   )
+  const preparedOwners = usePrepareOwnerContacts(receiveAliases)
   const qrNames = [...new Set([...receiveAliases, ...managementCandidates])]
   const [primary, setPrimary] = useState<{ alias: string; wallet: typeof svcWallet; address: string; amount: string }>()
   const selected =
@@ -1310,7 +1312,13 @@ export default function ReceiveQRCode() {
                 </option>
               ))}
             </select>
-            <IssueOwnerContact key={ownerAlias} alias={ownerAlias} wallet={svcWallet} issue={issueOwnerContact} />
+            <IssueOwnerContact
+              prepared={preparedOwners.includes(ownerAlias)}
+              key={ownerAlias}
+              alias={ownerAlias}
+              wallet={svcWallet}
+              issue={issueOwnerContact}
+            />
             <Button label={t('common.close')} onClick={() => setOwnerAlias(undefined)} secondary />
           </div>
         </SheetModal>
