@@ -458,12 +458,60 @@ describe('isolatedVerification verifiedProfileBytes', () => {
   })
 })
 
-describe('src/satspathVerifier.worker.ts verifiedProfileBytes', () => {
+describe('src/satspathVerifier.worker.ts', () => {
   afterEach(() => {
     vi.resetModules()
     vi.unstubAllGlobals()
     vi.doUnmock('@satspath/wasm/signed-profile')
     vi.doUnmock('@satspath/wasm/wallet')
+  })
+
+  it('resolves the consolidated and legacy Ark names only on hosted domains', async () => {
+    const bytes = makeWasmBuffer()
+    const digest = await crypto.subtle.digest('SHA-256', bytes)
+    vi.stubGlobal(
+      '__VERIFIER_SHA256__',
+      Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join(''),
+    )
+    const post = vi.fn()
+    const lookup = vi.fn().mockResolvedValue('record')
+    vi.stubGlobal('postMessage', post)
+    vi.doMock('@satspath/wasm/signed-profile', () => ({
+      initSync: vi.fn(),
+      Bip353Resolver: class {
+        resolve_alias_async = lookup
+        free = vi.fn()
+      },
+    }))
+    vi.doMock('@satspath/wasm/wallet', () => ({ createWalletAdapter: vi.fn() }))
+    const allowed = [
+      'daemon.ark.satspath.com',
+      'ark.daemon.satspath.com',
+      'ark.satspath.com',
+      'daemon.satspath.com',
+      'satspath.com',
+    ]
+    for (const domain of [
+      ...allowed,
+      'daemon.ark.satspath.com.example',
+      'daemon.ark.daemon.satspath.com',
+      'example.com',
+    ]) {
+      vi.resetModules()
+      lookup.mockClear()
+      const input = 'alice@' + domain
+      await import('../../satspathVerifier.worker')
+      await (self as unknown as { onmessage: (ev: { data: unknown }) => Promise<void> }).onmessage({
+        data: { bytes: bytes.slice(0), operation: 'alias', input },
+      })
+      if (allowed.includes(domain)) {
+        expect(lookup).toHaveBeenCalledWith(input)
+        expect(post).toHaveBeenLastCalledWith({ type: 'result', value: 'record' })
+      } else {
+        expect(lookup).not.toHaveBeenCalled()
+        expect(post).toHaveBeenLastCalledWith({ type: 'failure', code: 'worker_error' })
+      }
+    }
   })
 
   it('returns canonical_profile_json only after verify_signed_profile returns true', async () => {
