@@ -1,60 +1,87 @@
 flowchart TB
-  subgraph Device["Dispositivo · Daemon Wallet"]
-    UI["PWA React · crear, restaurar o desbloquear"]
-    SW["Service Worker de Arkade · firma local"]
-    DB[("Almacenamiento local · saldo, actividad y preferencias")]
-    VERIFY["SatsPath WASM · verifica DNSSEC y perfiles sin claves de gasto"]
-    QUOTE["PaymentRouter · compara costes y vigencia"]
-    CONFIRM["Revisar importe, destino y comisión · confirmar"]
-    RECEIVE["Recibir · QR por método o alias verificado"]
-    UI --> SW <--> DB
-    UI -->|"Enviar a un alias"| VERIFY --> QUOTE
-    UI -->|"Destino directo"| QUOTE
-    QUOTE --> CONFIRM -->|"Revalidar y firmar"| SW
+  subgraph Device["Device · Daemon Wallet (Browser PWA)"]
+    UI["React PWA (create, restore, unlock, Send, Receive)"]
+    SWAP["SwapClient (page-side, @arkade-os/swap v2)"]
+    ASW["Arkade Service Worker (/wallet-service-worker.mjs, zero offline cache)"]
+    IDB[("IndexedDB (wallet, contracts, intents)")]
+    LS[("localStorage (TOFU/owner pins, alias v2 session)")]
+    VERIFY["Isolated SatsPath WASM Worker (/satspath-compiler.js, SHA-256 pinned)"]
+    QUOTE["PaymentRouter (concurrent quotes, 60s max cap)"]
+    CONFIRM["Review amount, destination, fee & identity"]
+    RECEIVE["Receive (digest match, dual DoH, satspath-id:1: QR)"]
+    UI --> ASW
+    ASW <--> IDB
+    UI <--> LS
+    UI --> SWAP
+    SWAP --> ASW
+    UI -->|"Pay with SatsPath"| VERIFY
+    VERIFY --> QUOTE
+    UI -->|"Direct destination"| QUOTE
+    QUOTE --> CONFIRM
+    CONFIRM -->|"Revalidate & sign locally"| ASW
     UI --> RECEIVE
   end
-  subgraph Edge["Cloudflare · servicio de alias"]
-    API["Worker · API de alias · registro público o Founders con código"]
-    REG[("Durable Objects · reservas, destinos y directorio")]
-    SIGN["Publicación y renovación · clave de perfil por alias"]
-    LN["LNURL y /invoice · factura con consentimiento"]
-    V2[("v2 opcional · passkey y rutas en SQLite, publicación aparte")]
-    API --> REG --> SIGN
-    REG --> LN
+
+  subgraph Edge["Cloudflare Edge"]
+    API["Worker: satspath-daemon-host (UI proxy, CSP, APIs)"]
+    RL["Rate Limiters (TRANSFER, ALIAS_V2, DAEMON, RECEIVER)"]
+    DO1[("DO: AliasRoutes (v1 registry, nostr-key, directories)")]
+    DO2[("DO: AliasV2 (single SQLite, passkeys, nonces, audit)")]
+    DO3[("DO: AliasBip353 (per-alias SQLite, encrypted descriptors)")]
+    SIGN["Auto publication (per-alias nostr-key, 30d TTL / 7d renewal)"]
+    LN["LUD-16 /invoice attestation & Blink delegation"]
+    PROBE["Probe: daemon-release-check (WALLET binding)"]
+    API --> RL
+    API --> DO1
+    API --> DO2
+    API --> DO3
+    DO1 --> SIGN
+    DO1 --> LN
+    API -.->|"Blink probe when enabled"| LN
+    PROBE -.->|"403 cf-mitigated challenge only"| API
   end
-  subgraph Origin["Origen privado · VPS"]
-    WEB["Caddy · sirve la PWA al Worker"]
-    BRIDGE["Bridge local · registro histórico"]
-    OLD["4 instancias heredadas de satspathd"]
+
+  subgraph Origin["Private VPS Origin (daemon-origin.satspath.com)"]
+    WEB["Caddy (X-Origin-Key: /_wallet, /_previous/assets)"]
+    BRIDGE["satspath-bridge (health :9738, private release)"]
+    OLD["4 legacy satspathd instances"]
+    AUTH["authority.py (TSIG RFC 2136 + DNSSEC/NSEC checks)"]
     BRIDGE --- OLD
   end
-  subgraph Public["Identidad y descubrimiento"]
-    DNS["TXT · Arkade, Bitcoin en btc y compromiso de perfil según métodos"]
-    DOH["Google y Cloudflare · DNS sobre HTTPS"]
-    PROFILE["NIP-05 y relays Nostr · perfil público firmado"]
+
+  subgraph Public["Identity & Discovery"]
+    DNS["5-Zone DNSSEC (standard, split ark/daemon.ark, companion btc)"]
+    DOH["Google GET & Cloudflare POST DoH"]
+    PROFILE["NIP-05 & Nostr relays (kind 0, kind 30078)"]
     DNS --> DOH
   end
-  subgraph Payment["Redes y proveedores"]
-    ARK["Operador arkd · VTXO, activos y liquidación"]
-    BTC["Bitcoin · depósitos y salidas"]
-    SWAP["Solvers · swaps Lightning"]
-    PROVIDER["Arkade Money o Blink · factura BOLT11"]
+
+  subgraph Payment["Payment Networks & Providers"]
+    ARK["Operator arkd & Executor (VTXO, settlement)"]
+    BTC["Bitcoin network (boarding, exits, Esplora)"]
+    SWAPSOLV["Lightning swap solvers (Nostr rendezvous)"]
+    PROVIDER["Arkade Money or Blink (BOLT11 / LUD-16)"]
   end
-  WEB -->|"Archivos vía Worker"| UI
-  UI -->|"Registro o cambios firmados de métodos"| API
-  UI -.->|"Control de alias sin crear wallet"| V2
-  SIGN -->|"TXT por método"| DNS
-  SIGN -->|"Eventos 0 y 30078 · renovación 7 días antes de caducar"| PROFILE
-  DOH -->|"Dos pruebas coincidentes"| VERIFY
-  REG -->|"Directorio"| RECEIVE
-  VERIFY -->|"Verificación del alias"| RECEIVE
-  PROFILE -->|"Comprobar QR de alias"| RECEIVE
-  QUOTE <-->|"Factura del piloto"| LN
+
+  WEB -->|"Static assets (no-store origin)"| API
+  API -->|"Assets + bundled _headers CSP"| UI
+  UI -->|"v1, v2, BIP-353 & DNS relay APIs"| API
+  SIGN -->|"Cloudflare API (default)"| DNS
+  SIGN -.->|"DNS_AUTHORITY (authoritative)"| AUTH
+  DO3 -.->|"DNS_AUTHORITY (owner)"| AUTH
+  AUTH -->|"TSIG TCP UPDATE"| DNS
+  SIGN -->|"Kind 0 & 30078"| PROFILE
+  DOH -->|"Dual DNSSEC proofs"| VERIFY
+  DO1 -->|"Directory digests"| RECEIVE
+  VERIFY -->|"Verified destinations"| RECEIVE
+  PROFILE -->|"Verify alias & QR"| RECEIVE
+  QUOTE <-->|"Attested /invoice"| LN
   LN <--> PROVIDER
-  SW <--> ARK
-  SW <--> SWAP
+  DO3 -->|"Esplora polling & rotation"| BTC
+  ASW <--> ARK
+  SWAP <--> SWAPSOLV
   ARK <--> BTC
-  DB -.->|"Copia opcional de datos cifrados"| BACKUP["Nostr · copia de seguridad"]
+  IDB -.->|"Optional encrypted backup"| BACKUP["Nostr backup"]
 
   style Device fill:#f5f4ef,stroke:#767470,color:#18191b
   style Edge fill:#fff2f2,stroke:#af2338,color:#751023
