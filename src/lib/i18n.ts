@@ -333,6 +333,10 @@ export const translations = {
       qrBoth: 'Any wallet can scan it and pick the supported rail (Lightning, Ark, or on-chain).',
       qrOnchain: 'On-chain only',
       qrArk: 'Ark only',
+      aliasName: 'Your alias',
+      qrArkBitcoin: 'Bitcoin + Ark',
+      shareArk:
+        'For Ark, share the Ark QR or copy its payment request. The alias alone may not resolve to your Ark address.',
       newAddress: 'Next address',
       addressOf: 'Address {index} of {count}',
       copyAlias: 'Copy alias',
@@ -1938,6 +1942,10 @@ export const translations = {
       qrBoth: 'Cualquier wallet puede escanearlo y elegir el riel compatible (Lightning, Ark u onchain).',
       qrOnchain: 'Solo onchain',
       qrArk: 'Solo Ark',
+      aliasName: 'Tu alias',
+      qrArkBitcoin: 'Bitcoin + Ark',
+      shareArk:
+        'Para cobrar por Ark, compartí el QR de Ark o copiá su solicitud de pago. El alias por sí solo puede no indicar tu dirección Ark.',
       newAddress: 'Siguiente dirección',
       addressOf: 'Dirección {index} de {count}',
       copyAlias: 'Copiar alias',
@@ -3560,6 +3568,10 @@ export const translations = {
       qrBoth: 'Qualquer carteira pode escanear e escolher o trilho compatível (Lightning, Ark ou onchain).',
       qrOnchain: 'Somente onchain',
       qrArk: 'Somente Ark',
+      aliasName: 'Seu apelido',
+      qrArkBitcoin: 'Bitcoin + Ark',
+      shareArk:
+        'Para receber via Ark, compartilhe o QR do Ark ou copie a solicitação de pagamento. O apelido sozinho pode não indicar seu endereço Ark.',
       newAddress: 'Próximo endereço',
       addressOf: 'Endereço {index} de {count}',
       copyAlias: 'Copiar alias',

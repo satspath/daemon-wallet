@@ -24,6 +24,7 @@ import {
 } from '../../lib/aliasControl'
 import { isLightningActive, publicRoutes, unifiedPaymentUri, type ExternalRoutes } from '../../lib/externalAlias'
 import { passkeySigner } from '../../lib/bip353'
+import { hostedRecipient } from '../../lib/hostedRecipient'
 import { lightningAliasLnurl } from '../../lib/lightningAlias'
 import RoutesForm, { draftFromRoutes, parseDraft, type RoutesDraft } from './RoutesForm'
 import { controlErrorText } from './messages'
@@ -137,10 +138,12 @@ export default function AliasHome() {
   const hasBitcoinRail = addresses.length > 0 || !!arkAddress
   const canChoose = !!lnurl && hasBitcoinRail
   const onlyLightning = !!lnurl && (!canChoose || lightningQr)
+  // Send verifies hosted Lightning separately and rejects it inside a Bitcoin URI.
+  const separateLightning = canChoose && (!!arkAddress || hostedRecipient(lnurl) !== undefined)
   const request = unifiedPaymentUri({
     onchainAddress: onlyLightning ? undefined : addresses[index],
     arkAddress: onlyLightning ? undefined : arkAddress,
-    lnurl,
+    lnurl: separateLightning && !onlyLightning ? undefined : lnurl,
   })
   const descriptorMissing = session?.routes.onchain?.kind === 'descriptor' && !session.routes.onchain.descriptor
 
@@ -221,11 +224,13 @@ export default function AliasHome() {
     ? t('lightningAlias.hint')
     : !hasBitcoinRail
       ? t('ownAlias.nothingToPay')
-      : !addresses.length && !lnurl && arkAddress
+      : !addresses.length && arkAddress
         ? t('ownAlias.qrArk')
-        : addresses.length && !lnurl && !arkAddress
-          ? t('ownAlias.qrOnchain')
-          : t('ownAlias.qrBoth')
+        : arkAddress
+          ? t('ownAlias.qrArkBitcoin')
+          : !lnurl || separateLightning
+            ? t('ownAlias.qrOnchain')
+            : t('ownAlias.qrBoth')
 
   return (
     <div className='dw-init-sub-surface own-alias'>
@@ -285,7 +290,7 @@ export default function AliasHome() {
             ) : (
               <>
                 <div className='own-alias-card dw-ap-plate dw-ap-plate--engraved dw-ap-enter' style={stagger(0)}>
-                  <span className='dw-ap-eyebrow'>{t('ownAlias.payMe')}</span>
+                  <span className='dw-ap-eyebrow'>{arkAddress ? t('ownAlias.aliasName') : t('ownAlias.payMe')}</span>
                   <button
                     type='button'
                     className={'own-alias-card__alias' + (copied === 'alias' ? ' own-alias-card__alias--copied' : '')}
@@ -306,13 +311,19 @@ export default function AliasHome() {
                       {t('ownAlias.copied')}
                     </span>
                   ) : null}
+                  {arkAddress ? <p className='own-alias-muted own-alias-center'>{t('ownAlias.shareArk')}</p> : null}
                   {canChoose ? (
                     <div className='own-alias-card__switch'>
                       <SegmentedControl
                         options={['unified', 'lightning']}
                         selected={lightningQr ? 'lightning' : 'unified'}
                         onChange={(v) => setLightningQr(v === 'lightning')}
-                        getLabel={(v) => (v === 'lightning' ? 'Lightning' : t('ownAlias.unified'))}
+                        getLabel={(v) => {
+                          if (v === 'lightning') return 'Lightning'
+                          if (!separateLightning) return t('ownAlias.unified')
+                          if (!addresses.length) return 'Ark'
+                          return arkAddress ? t('ownAlias.qrArkBitcoin') : 'Bitcoin'
+                        }}
                       />
                     </div>
                   ) : null}

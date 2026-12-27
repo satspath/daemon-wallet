@@ -155,6 +155,8 @@ export default function AliasPanel() {
   const railsSectionRef = useRef<HTMLDivElement | null>(null)
   const claimNameInputRef = useRef<HTMLInputElement | null>(null)
   const claimConfirmRef = useRef<HTMLDivElement | null>(null)
+  // The confirmation input unmounts when switching tabs. Never persist its draft.
+  const founderCodeDraft = useRef('')
   const founderCodeInputRef = useRef<HTMLInputElement | null>(null)
   const pendingInputFocusRef = useRef(false)
   const prevClaimStepRef = useRef<ClaimStep>('input')
@@ -273,6 +275,7 @@ export default function AliasPanel() {
   currentLnurl.current = stableLnurl
 
   const clearFounderCode = () => {
+    founderCodeDraft.current = ''
     if (founderCodeInputRef.current) founderCodeInputRef.current.value = ''
   }
 
@@ -1462,7 +1465,9 @@ export default function AliasPanel() {
                             disabled={claiming}
                             aria-describedby='alias-tester-hint'
                             data-testid='alias-tester-code-input'
-                            onChange={() => {
+                            defaultValue={founderCodeDraft.current}
+                            onChange={(event) => {
+                              founderCodeDraft.current = event.currentTarget.value
                               setClaimError('')
                             }}
                             className='dw-ap-input-shell min-h-11 w-full min-w-0 px-3 py-2 font-mono text-base text-[var(--dw-text)] placeholder:text-[var(--dw-muted)]/60 disabled:opacity-60 sm:text-sm'

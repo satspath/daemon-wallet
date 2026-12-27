@@ -436,7 +436,12 @@ describe('AliasPanel', () => {
     expect(password).toHaveValue('')
     const code = 'invite ' + crypto.randomUUID()
     fireEvent.change(password, { target: { value: code } })
-    fireEvent.click(submit)
+    fireEvent.click(screen.getByTestId('alias-tab-keys'))
+    expect(screen.queryByLabelText('Founders access code')).toBeNull()
+    expect(JSON.stringify(localStorage)).not.toContain(code)
+    fireEvent.keyDown(screen.getByTestId('alias-tab-keys'), { key: 'ArrowLeft' })
+    expect(screen.getByLabelText('Founders access code')).toHaveValue(code)
+    fireEvent.click(screen.getByTestId('alias-confirm-claim'))
     expect(await screen.findByTestId('alias-claim-registered')).toHaveTextContent('alice@satspath.com')
     const [path, init] = fetchMock.mock.calls[1]
     expect(path).toBe('/api/aliases/founders')

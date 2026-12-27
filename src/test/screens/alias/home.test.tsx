@@ -121,8 +121,19 @@ describe('Alias home', () => {
     expect(qr()).toMatch(/^lightning:LNURL1/)
   })
 
+  it('keeps the Ark request usable alongside a separate Lightning request', () => {
+    show({ ark: { address: pilotArkAddress }, lightning: { kind: 'address', address: 'one@blink.sv' } })
+    expect(qr()).toBe('bitcoin:?ark=' + pilotArkAddress)
+    fireEvent.click(screen.getByRole('tab', { name: 'Lightning' }))
+    expect(qr()).toMatch(/^lightning:LNURL1/)
+    fireEvent.click(screen.getByRole('tab', { name: 'Ark' }))
+    expect(qr()).toBe('bitcoin:?ark=' + pilotArkAddress)
+  })
+
   it('shows and updates an Ark route in the QR, ledger, and diff preview', async () => {
     show({ ark: { address: pilotArkAddress } })
+    expect(screen.getByText(tr.shareArk)).toBeInTheDocument()
+    expect(screen.queryByText(tr.payMe)).toBeNull()
     expect(qr()).toBe(`bitcoin:?ark=${pilotArkAddress}`)
     expect(screen.getByText(pilotArkAddress)).toBeInTheDocument()
 

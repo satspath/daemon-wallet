@@ -144,6 +144,27 @@ test('the owner passkey updates routes; others and replays cannot', async () => 
   assert.equal((await s.update(owner, alias, ROUTES, 2, { flags: 0x01 })).status, 403)
 })
 
+test('an older editor cannot drop Ark and the removal flag must be signed', async () => {
+  const s = setup()
+  const owner = await makeAuthenticator()
+  const alias = 'truja@daemon.satspath.com'
+  const routes = { ...ROUTES, ark: { address: 'ark1' + 'a'.repeat(60) } }
+  await s.register(owner, { routes })
+  assert.equal((await s.update(owner, alias, BOTH, 1)).body.error, 'invalid_routes')
+
+  const payload = { alias, routes: BOTH, revision: 1 }
+  const remove = async (signed) => {
+    const nonce = await s.nonce()
+    const assertion = await owner.get(await challengeFor('update', nonce, signed))
+    return s.call('POST', '/api/aliases/v2/update', { ...payload, removeArk: true, nonce, assertion })
+  }
+  assert.equal((await remove(payload)).status, 403)
+  assert.deepEqual((await s.store.get('alias:' + alias)).routes, routes)
+  const result = await remove({ ...payload, removeArk: true })
+  assert.equal(result.status, 200)
+  assert.deepEqual(result.body.routes, BOTH)
+})
+
 test('a signature over different routes does not authorize the update', async () => {
   const s = setup()
   const owner = await makeAuthenticator()
