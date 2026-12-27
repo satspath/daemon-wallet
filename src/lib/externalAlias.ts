@@ -1,3 +1,4 @@
+import { ArkAddress } from '@arkade-os/sdk'
 import { bech32 } from '@scure/base'
 // Shared with the alias service, so both derive the same addresses.
 import { DescriptorError, parseDescriptor as parseSharedDescriptor } from '../../server/aliases/descriptor.mjs'
@@ -132,15 +133,15 @@ export const parseLightning = (raw: string): Parsed<LightningRoute> => {
 }
 
 // ---------------------------------------------------------------------------
-// Ark (coming soon in the UI; validated so the model is ready)
+// Ark
 
 export const parseArk = (raw: string): Parsed<ArkRoute> => {
-  const input = raw.trim().toLowerCase()
+  const input = raw.trim().replace(/^ark:/i, '').toLowerCase()
   if (!input) return fail('empty')
   try {
-    const { prefix } = bech32.decode(input as `${string}1${string}`, 1000)
-    if (prefix === 'ark') return { ok: true, value: { address: input } }
-    if (prefix === 'tark') return fail('unsupported_network')
+    const decoded = ArkAddress.decode(input)
+    if (decoded.hrp === 'ark' && decoded.encode() === input) return { ok: true, value: { address: input } }
+    if (decoded.hrp === 'tark') return fail('unsupported_network')
   } catch {
     // fall through
   }
@@ -198,12 +199,21 @@ export const isLightningActive = (routes: ExternalRoutes): boolean =>
  * The payment request shown under an alias. One rail: that rail alone. Both: a BIP-21 unified URI that
  * any wallet reads, taking Lightning when it can and falling back to on-chain otherwise.
  */
-export const unifiedPaymentUri = (opts: { onchainAddress?: string; lnurl?: string; sats?: number }): string => {
-  const { onchainAddress, lnurl, sats } = opts
+export const unifiedPaymentUri = (opts: {
+  onchainAddress?: string
+  lnurl?: string
+  arkAddress?: string
+  sats?: number
+}): string => {
+  const { onchainAddress, lnurl, arkAddress, sats } = opts
   const amount = sats && Number.isSafeInteger(sats) && sats > 0 ? (sats / 1e8).toFixed(8).replace(/\.?0+$/, '') : ''
-  if (onchainAddress) {
-    const params = [amount && `amount=${amount}`, lnurl && `lightning=${lnurl}`].filter(Boolean)
-    return `bitcoin:${onchainAddress}${params.length ? '?' + params.join('&') : ''}`
+  if (onchainAddress || arkAddress) {
+    const params = [
+      amount && `amount=${amount}`,
+      arkAddress && `ark=${arkAddress}`,
+      lnurl && `lightning=${lnurl}`,
+    ].filter(Boolean)
+    return `bitcoin:${onchainAddress ?? ''}${params.length ? '?' + params.join('&') : ''}`
   }
   if (lnurl) return `lightning:${lnurl}`
   return ''

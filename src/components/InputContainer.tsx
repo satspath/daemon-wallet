@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils'
 
 interface InputContainerProps {
   children: ReactNode
+  inputId?: string
   error?: string
   label?: string
   right?: JSX.Element
@@ -14,6 +15,7 @@ interface InputContainerProps {
 
 export default function InputContainer({
   children,
+  inputId,
   error,
   label,
   right,
@@ -25,7 +27,13 @@ export default function InputContainer({
       <FlexCol gap='0.5rem'>
         {label || right ? (
           <FlexRow between>
-            <p className='sp-field-label'>{label}</p>
+            {inputId ? (
+              <label className='sp-field-label' htmlFor={inputId}>
+                {label}
+              </label>
+            ) : (
+              <p className='sp-field-label'>{label}</p>
+            )}
             <div>{right}</div>
           </FlexRow>
         ) : null}
@@ -40,7 +48,7 @@ export default function InputContainer({
         ) : null}
       </FlexCol>
       {Boolean(error) ? (
-        <p className='sp-field-error' role='alert'>
+        <p id={inputId ? `${inputId}-error` : undefined} className='sp-field-error' role='alert'>
           {error}
         </p>
       ) : null}

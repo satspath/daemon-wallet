@@ -326,7 +326,12 @@ export async function updateAliasRoutes(session: AliasSession, routes: ExternalR
   if (!aliasServiceAvailable()) throw new AliasControlFailure('preview_host')
   const published = publicRoutes(routes)
   const n = await nonce()
-  const payload = { alias: session.alias, routes: published, revision: session.revision }
+  const payload = {
+    alias: session.alias,
+    routes: published,
+    revision: session.revision,
+    ...(session.routes.ark && !published.ark ? { removeArk: true } : {}),
+  }
   const assertion = await assert(session.rpId, await challengeFor('update', n, payload), session.credentialId)
   const record = await request<AliasRecord>('/update', { method: 'POST', body: { ...payload, nonce: n, assertion } })
   const next: AliasSession = { ...session, revision: record.revision, routes, addressIndex: 0 }

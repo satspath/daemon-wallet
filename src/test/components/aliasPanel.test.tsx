@@ -262,6 +262,12 @@ describe('AliasPanel', () => {
     const aliasInput = screen.getByTestId('alias-claim-name-input')
     expect(aliasInput).toHaveAttribute('placeholder', 'chelo')
     expect(aliasInput).toHaveValue('')
+    fireEvent.change(aliasInput, { target: { value: 'alice-' } })
+    expect(aliasInput).toHaveAttribute('aria-invalid', 'true')
+    expect(aliasInput).toHaveAccessibleDescription(/no leading or trailing hyphen/)
+    fireEvent.change(aliasInput, { target: { value: 'alice' } })
+    expect(aliasInput).toHaveAttribute('aria-invalid', 'false')
+    expect(aliasInput).toHaveAccessibleDescription(/wallet\.example\.com/)
 
     fireEvent.click(screen.getByTestId('alias-tab-keys'))
     const identityInput = screen.getByTestId('alias-input-identityPubkey')
@@ -292,6 +298,7 @@ describe('AliasPanel', () => {
 
     fireEvent.change(screen.getByTestId('alias-claim-name-input'), { target: { value: 'alice' } })
     expect(screen.getByTestId('alias-claim-preview-value')).toHaveTextContent('alice@daemon.satspath.com')
+    expect(screen.queryByTestId('alias-claim-confirm-card')).toBeNull()
 
     const confirmButton = screen.getByTestId('alias-confirm-claim')
     expect(confirmButton).toBeDisabled()
@@ -361,6 +368,30 @@ describe('AliasPanel', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it('keeps the name when switching domains and opens manual settings without saving', () => {
+    setLocation('https:', 'daemon.satspath.com')
+    saveWalletToStorage({ pubkey: IDENTITY_PUBKEY, network: 'bitcoin', nextRollover: 0 })
+    const fetchMock = vi.fn<typeof fetch>()
+    vi.stubGlobal('fetch', fetchMock)
+    renderPanel()
+    fireEvent.click(screen.getByTestId('alias-open-claim'))
+    const input = screen.getByTestId('alias-claim-name-input')
+    fireEvent.change(input, { target: { value: 'alice' } })
+    fireEvent.click(screen.getByTestId('alias-open-founders'))
+    expect(input).toHaveValue('alice')
+    expect(screen.getByTestId('alias-claim-domain')).toHaveTextContent(/^satspath\.com$/)
+    fireEvent.click(screen.getByTestId('alias-use-public-domain'))
+    expect(input).toHaveFocus()
+    expect(input).toHaveValue('alice')
+    expect(screen.getByTestId('alias-claim-domain')).toHaveTextContent('daemon.satspath.com')
+    fireEvent.click(screen.getByTestId('alias-tab-keys'))
+    fireEvent.click(screen.getByTestId('alias-manage-keys'))
+    expect(screen.getByTestId('alias-advanced')).toHaveAttribute('open')
+    expect(screen.getByTestId('alias-manual-keys')).toHaveAttribute('open')
+    expect(screen.queryByTestId('alias-saved-keys')).toBeNull()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
   it('offers founders only on the pilot and keeps their invitation out of the body and storage', async () => {
     setLocation('https:', 'daemon.satspath.com')
     saveWalletToStorage({ pubkey: IDENTITY_PUBKEY, network: 'bitcoin', nextRollover: 0 })
@@ -405,7 +436,12 @@ describe('AliasPanel', () => {
     expect(password).toHaveValue('')
     const code = 'invite ' + crypto.randomUUID()
     fireEvent.change(password, { target: { value: code } })
-    fireEvent.click(submit)
+    fireEvent.click(screen.getByTestId('alias-tab-keys'))
+    expect(screen.queryByLabelText('Founders access code')).toBeNull()
+    expect(JSON.stringify(localStorage)).not.toContain(code)
+    fireEvent.keyDown(screen.getByTestId('alias-tab-keys'), { key: 'ArrowLeft' })
+    expect(screen.getByLabelText('Founders access code')).toHaveValue(code)
+    fireEvent.click(screen.getByTestId('alias-confirm-claim'))
     expect(await screen.findByTestId('alias-claim-registered')).toHaveTextContent('alice@satspath.com')
     const [path, init] = fetchMock.mock.calls[1]
     expect(path).toBe('/api/aliases/founders')
@@ -443,12 +479,15 @@ describe('AliasPanel', () => {
     fireEvent.click(screen.getByTestId('alias-open-claim'))
     fireEvent.change(screen.getByTestId('alias-claim-name-input'), { target: { value: 'alice' } })
     expect(screen.getByTestId('alias-review-claim')).toBeDisabled()
+    expect(screen.getByTestId('optional-lightning')).toBeInTheDocument()
     expect(screen.getByTestId('alias-lightning-required')).toHaveTextContent('Bitcoin and Lightning')
     expect(fetchMock).not.toHaveBeenCalled()
     fireEvent.click(screen.getByText('Activate Lightning with Arkade', { selector: 'summary' }))
     fireEvent.click(screen.getByTestId('alias-enable-lightning'))
     await waitFor(() => expect(screen.getByTestId('alias-review-claim')).toBeEnabled())
+    expect(screen.getByTestId('optional-lightning')).toBeInTheDocument()
     fireEvent.click(screen.getByTestId('alias-review-claim'))
+    expect(screen.getByTestId('alias-review-claim')).toHaveTextContent('Checking destinations')
     const submit = await screen.findByTestId('alias-confirm-claim')
     expect(screen.getByTestId('alias-reviewed-address')).toHaveTextContent(PILOT_ARK)
     expect(screen.getByTestId('alias-reviewed-ln')).toHaveTextContent(pilotLnurl)
@@ -527,6 +566,11 @@ describe('AliasPanel', () => {
     const view = renderPanel({ walletPubkey: IDENTITY_PUBKEY, network: 'bitcoin' })
     fireEvent.click(screen.getByTestId('alias-open-keys'))
 
+    const localKeys = screen.getByRole('meter', { name: 'Local keys' })
+    expect(screen.getByTestId('alias-manage-keys')).toHaveAccessibleName('Add')
+    expect(localKeys).toHaveAttribute('aria-valuenow', '0')
+    expect(localKeys).toHaveAttribute('aria-valuemax', '3')
+
     // Invalid key blocks save and reveals the closed manual settings.
     fireEvent.change(screen.getByTestId('alias-input-identityPubkey'), { target: { value: 'a'.repeat(64) } })
     fireEvent.click(screen.getByTestId('alias-save-keys'))
@@ -543,6 +587,8 @@ describe('AliasPanel', () => {
     fireEvent.click(screen.getByTestId('alias-save-keys'))
 
     expect(fetchMock).not.toHaveBeenCalled()
+    expect(screen.getByTestId('alias-manage-keys')).toHaveAccessibleName('Edit')
+    expect(localKeys).toHaveAttribute('aria-valuenow', '3')
     expect(screen.getByTestId('alias-saved-keys')).toHaveTextContent('Saved on this device')
     expect(screen.getByTestId('alias-saved-identityPubkey')).toHaveTextContent(IDENTITY_PUBKEY)
     expect(screen.getByTestId('alias-saved-lightningReceiverPubkey')).toHaveTextContent(RECEIVER_PUBKEY)
@@ -565,6 +611,7 @@ describe('AliasPanel', () => {
     // Remove one key and save explicitly.
     fireEvent.click(screen.getByTestId('alias-remove-lightningReceiverPubkey'))
     fireEvent.click(screen.getByTestId('alias-save-keys'))
+    expect(localKeys).toHaveAttribute('aria-valuenow', '2')
     expect(screen.queryByTestId('alias-saved-lightningReceiverPubkey')).not.toBeInTheDocument()
     expect(screen.getByTestId('alias-saved-identityPubkey')).toHaveTextContent(IDENTITY_PUBKEY)
 

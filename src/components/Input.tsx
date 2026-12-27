@@ -1,5 +1,5 @@
 import InputContainer from './InputContainer'
-import { useRef, useEffect, ChangeEventHandler } from 'react'
+import { useRef, useEffect, useId, ChangeEventHandler } from 'react'
 import { cn } from '@/lib/utils'
 
 interface InputProps {
@@ -39,6 +39,7 @@ export default function Input({
   type = 'text',
   value,
 }: InputProps) {
+  const inputId = useId()
   const firstRun = useRef(true)
   const input = useRef<HTMLInputElement>(null)
 
@@ -54,8 +55,11 @@ export default function Input({
   }
 
   return (
-    <InputContainer error={error} label={label} right={right}>
+    <InputContainer inputId={inputId} error={error} label={label} right={right}>
       <input
+        id={inputId}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? `${inputId}-error` : undefined}
         max={max}
         min={min}
         ref={input}

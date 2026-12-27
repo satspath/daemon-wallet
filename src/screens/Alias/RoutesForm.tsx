@@ -1,5 +1,5 @@
-import { useMemo } from 'react'
-import { Bitcoin, Zap, Orbit } from 'lucide-react'
+import { type CSSProperties, type ReactNode, useMemo } from 'react'
+import { Bitcoin, Check, Orbit, Zap } from 'lucide-react'
 import Button from '../../components/Button'
 import Input from '../../components/Input'
 import Toggle from '../../components/Toggle'
@@ -8,8 +8,10 @@ import { useTranslation } from '../../providers/language'
 import {
   DESCRIPTOR_ADDRESS_COUNT,
   LIGHTNING_PROVIDERS,
+  parseArk,
   parseLightning,
   parseOnchain,
+  type ArkRoute,
   type ExternalRoutes,
   type LightningRoute,
   type OnchainRoute,
@@ -20,6 +22,7 @@ import { routeErrorText } from './messages'
 export interface RoutesDraft {
   onchain: string
   lightning: string
+  ark: string
   fallback?: string
   lightningOff?: boolean
 }
@@ -37,6 +40,7 @@ export const draftFromRoutes = (routes: ExternalRoutes): RoutesDraft => ({
       : routes.lightning?.kind === 'lnurl'
         ? routes.lightning.lnurl
         : '',
+  ark: routes.ark?.address ?? '',
   fallback: routes.lightning?.kind === 'address' ? routes.lightning.fallback : undefined,
   lightningOff: routes.lightning?.kind === 'address' && routes.lightning.enabled === false,
 })
@@ -44,6 +48,7 @@ export const draftFromRoutes = (routes: ExternalRoutes): RoutesDraft => ({
 export interface ParsedDraft {
   onchain?: Parsed<OnchainRoute>
   lightning?: Parsed<LightningRoute>
+  ark?: Parsed<ArkRoute>
   fallbackError?: 'invalid_fallback'
   /** Set when every filled field is valid and at least one is filled. */
   routes?: ExternalRoutes
@@ -52,23 +57,26 @@ export interface ParsedDraft {
 export const parseDraft = (draft: RoutesDraft): ParsedDraft => {
   const onchain = draft.onchain.trim() ? parseOnchain(draft.onchain) : undefined
   const lightning = draft.lightning.trim() ? parseLightning(draft.lightning) : undefined
+  const ark = draft.ark.trim() ? parseArk(draft.ark) : undefined
   const primary = lightning?.ok && lightning.value.kind === 'address' ? lightning.value : undefined
   if (primary && draft.lightningOff) primary.enabled = false
   if (draft.fallback?.trim()) {
     const fallback = parseLightning(draft.fallback)
     if (!primary || !fallback.ok || fallback.value.kind !== 'address' || fallback.value.address === primary.address)
-      return { onchain, lightning, fallbackError: 'invalid_fallback' }
+      return { onchain, lightning, ark, fallbackError: 'invalid_fallback' }
     primary.fallback = fallback.value.address
   }
-  const invalid = (onchain && !onchain.ok) || (lightning && !lightning.ok)
-  if (invalid || (!onchain && !lightning)) return { onchain, lightning }
+  const invalid = (onchain && !onchain.ok) || (lightning && !lightning.ok) || (ark && !ark.ok)
+  if (invalid || (!onchain && !lightning && !ark)) return { onchain, lightning, ark }
   const routes: ExternalRoutes = {}
   if (onchain?.ok) routes.onchain = onchain.value
   if (lightning?.ok) routes.lightning = lightning.value
-  return { onchain, lightning, routes }
+  if (ark?.ok) routes.ark = ark.value
+  return { onchain, lightning, ark, routes }
 }
 
 const short = (s: string) => (s.length > 22 ? `${s.slice(0, 12)}…${s.slice(-8)}` : s)
+const stagger = (index: number) => ({ '--i': index }) as CSSProperties
 
 function RouteCard({
   icon,
@@ -76,20 +84,36 @@ function RouteCard({
   badge,
   children,
   disabled,
+  valid,
+  index = 0,
 }: {
   icon: JSX.Element
   title: string
   badge?: string
-  children: React.ReactNode
+  children: ReactNode
   disabled?: boolean
+  valid?: boolean
+  index?: number
 }) {
   return (
-    <section className={'own-alias-route' + (disabled ? ' own-alias-route--disabled' : '')}>
+    <section
+      className={
+        'own-alias-route dw-ap-enter' +
+        (disabled ? ' own-alias-route--disabled dw-ap-card' : ' dw-ap-plate') +
+        (valid ? ' own-alias-route--valid' : '')
+      }
+      style={stagger(index)}
+    >
       <header className='own-alias-route__head'>
-        <span className='own-alias-route__icon' aria-hidden='true'>
+        <span className={'own-alias-route__icon' + (valid ? ' own-alias-route__icon--valid' : '')} aria-hidden='true'>
           {icon}
         </span>
         <h2>{title}</h2>
+        {valid ? (
+          <span className='own-alias-route__valid dw-ap-pop' aria-hidden='true'>
+            <Check size={13} strokeWidth={2.5} />
+          </span>
+        ) : null}
         {badge ? <span className='own-alias-route__badge'>{badge}</span> : null}
       </header>
       {children}
@@ -125,35 +149,51 @@ export default function RoutesForm({
 
   return (
     <div className='own-alias-routes'>
-      <RouteCard icon={<Bitcoin size={18} />} title={t('ownAlias.onchainTitle')}>
-        <Input
-          label={t('ownAlias.onchainLabel')}
-          value={draft.onchain}
-          onChange={(v: string) => onChange({ ...draft, onchain: v })}
-          error={err(parsed.onchain)}
-          testId='alias-onchain'
-        />
-        {onchainNote ? <TextSecondary wrap>{onchainNote}</TextSecondary> : null}
+      <RouteCard
+        icon={<Bitcoin size={18} strokeWidth={1.85} />}
+        title={t('ownAlias.onchainTitle')}
+        valid={parsed.onchain?.ok}
+        index={1}
+      >
+        <div className='own-alias-route__field'>
+          <Input
+            label={t('ownAlias.onchainLabel')}
+            value={draft.onchain}
+            onChange={(v: string) => onChange({ ...draft, onchain: v })}
+            error={err(parsed.onchain)}
+            testId='alias-onchain'
+          />
+          {onchainNote ? <TextSecondary wrap>{onchainNote}</TextSecondary> : null}
+        </div>
       </RouteCard>
-      <RouteCard icon={<Zap size={18} />} title={t('ownAlias.lightningTitle')}>
-        <Input
-          label={t('ownAlias.lightningLabel')}
-          value={draft.lightning}
-          onChange={(v: string) => onChange({ ...draft, lightning: v })}
-          error={err(parsed.lightning)}
-          testId='alias-lightning'
-        />
-        <TextSecondary wrap>{t('ownAlias.approved', { providers: LIGHTNING_PROVIDERS.join(', ') })}</TextSecondary>
+      <RouteCard
+        icon={<Zap size={18} strokeWidth={1.85} />}
+        title={t('ownAlias.lightningTitle')}
+        valid={parsed.lightning?.ok}
+        index={2}
+      >
+        <div className='own-alias-route__field'>
+          <Input
+            label={t('ownAlias.lightningLabel')}
+            value={draft.lightning}
+            onChange={(v: string) => onChange({ ...draft, lightning: v })}
+            error={err(parsed.lightning)}
+            testId='alias-lightning'
+          />
+          <TextSecondary wrap>{t('ownAlias.approved', { providers: LIGHTNING_PROVIDERS.join(', ') })}</TextSecondary>
+        </div>
         {manage ? (
-          <>
-            <Input
-              label={t('ownAlias.fallbackLabel')}
-              value={draft.fallback ?? ''}
-              onChange={(v: string) => onChange({ ...draft, fallback: v })}
-              error={parsed.fallbackError && showErrors ? routeErrorText(parsed.fallbackError, t) : undefined}
-              testId='alias-lightning-fallback'
-            />
-            <TextSecondary wrap>{t('ownAlias.fallbackHint')}</TextSecondary>
+          <div className='own-alias-route__manage'>
+            <div className='own-alias-route__field'>
+              <Input
+                label={t('ownAlias.fallbackLabel')}
+                value={draft.fallback ?? ''}
+                onChange={(v: string) => onChange({ ...draft, fallback: v })}
+                error={parsed.fallbackError && showErrors ? routeErrorText(parsed.fallbackError, t) : undefined}
+                testId='alias-lightning-fallback'
+              />
+              <TextSecondary wrap>{t('ownAlias.fallbackHint')}</TextSecondary>
+            </div>
             {draft.lightning.trim() && draft.fallback?.trim() ? (
               <Button
                 secondary
@@ -171,14 +211,28 @@ export default function RoutesForm({
                 testId='alias-lightning-enabled'
               />
             ) : null}
-          </>
+          </div>
         ) : null}
       </RouteCard>
-      <RouteCard icon={<Orbit size={18} />} title={t('ownAlias.arkTitle')} badge={t('ownAlias.comingSoon')} disabled>
-        <TextSecondary wrap>{t('ownAlias.arkHint')}</TextSecondary>
+      <RouteCard
+        icon={<Orbit size={18} strokeWidth={1.85} />}
+        title={t('ownAlias.arkTitle')}
+        valid={parsed.ark?.ok}
+        index={3}
+      >
+        <div className='own-alias-route__field'>
+          <Input
+            label={t('ownAlias.arkLabel')}
+            value={draft.ark}
+            onChange={(v: string) => onChange({ ...draft, ark: v })}
+            error={err(parsed.ark)}
+            testId='alias-ark'
+          />
+          <TextSecondary wrap>{t('ownAlias.arkHint')}</TextSecondary>
+        </div>
       </RouteCard>
-      {showErrors && !parsed.onchain && !parsed.lightning ? (
-        <p role='alert' className='own-alias-error'>
+      {showErrors && !parsed.onchain && !parsed.lightning && !parsed.ark ? (
+        <p role='alert' className='own-alias-error dw-ap-callout dw-ap-callout--danger'>
           {routeErrorText('no_routes', t)}
         </p>
       ) : null}

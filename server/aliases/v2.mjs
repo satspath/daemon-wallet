@@ -421,7 +421,16 @@ export function createAliasService({
     if (!rec) return err(404, 'not_found')
     if (rec.credential.id !== assertion.credentialId) return err(403, 'forbidden')
     if (revision !== rec.revision) return err(409, 'stale_revision')
-    const expected = await challengeFor('update', nonce, { alias: target.alias, routes, revision })
+    // Older editors omit Ark even when the owner only edited another route.
+    // Require the removal itself to be covered by the passkey assertion.
+    const removingArk = !!rec.routes.ark && !routes.ark
+    if (removingArk && body.removeArk !== true) return err(400, 'invalid_routes')
+    const expected = await challengeFor('update', nonce, {
+      alias: target.alias,
+      routes,
+      revision,
+      ...(removingArk ? { removeArk: true } : {}),
+    })
     const ceremony = await verifyAssertion(rec.credential, assertion, expected, origins, rpId)
     if (!ceremony) return err(403, 'forbidden')
     const problem = await checkAddedLightning(routes.lightning, rec.routes.lightning)

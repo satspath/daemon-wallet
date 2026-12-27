@@ -3,28 +3,38 @@ import { ChevronDown, Zap } from 'lucide-react'
 import { setArkadeLnurlOptIn } from '../lib/receive/lnurlRail'
 import { useTranslation } from '../providers/language'
 import Button from './Button'
+import './alias-ui.css'
 
 export default function EnableLightning({ pubkey, network }: { pubkey?: string; network?: string }) {
   const { t } = useTranslation()
   const [failed, setFailed] = useState(false)
   return (
-    <details className='group w-full min-w-0 rounded-xl border border-border bg-card px-3 text-sm text-foreground'>
-      <summary className='flex min-h-11 cursor-pointer items-center gap-2 font-medium'>
-        <Zap size={16} aria-hidden className='shrink-0' />
+    <details className='dw-ap-disclosure w-full min-w-0'>
+      <summary className='dw-ap-disclosure__summary'>
+        <span className='dw-ap-disclosure__icon' aria-hidden>
+          <Zap size={15} strokeWidth={1.75} />
+        </span>
         {t('alias.enableLightning')}
-        <ChevronDown size={16} aria-hidden className='ml-auto shrink-0 group-open:rotate-180' />
+        <ChevronDown size={16} strokeWidth={1.75} aria-hidden className='dw-ap-disclosure__chevron' />
       </summary>
-      <p className='pb-3 text-xs leading-relaxed wrap-anywhere text-muted-foreground'>
-        {t('settings.arkadeLnurlDisclosure')}
-      </p>
-      <div className='pb-3'>
-        <Button
-          label={t('alias.enableLightning')}
-          disabled={!pubkey}
-          testId='alias-enable-lightning'
-          onClick={() => setFailed(!setArkadeLnurlOptIn(pubkey, network, true))}
-        />
-        {failed ? <p role='alert'>{t('settings.arkadeLnurlSaveError')}</p> : null}
+      <div className='flex flex-col gap-2.5 px-3 pt-1 pb-3'>
+        <p className='text-xs leading-relaxed wrap-anywhere text-[var(--dw-muted)]'>
+          {t('settings.arkadeLnurlDisclosure')}
+        </p>
+        <div>
+          <Button
+            className='dw-ap-btn-shine'
+            label={t('alias.enableLightning')}
+            disabled={!pubkey}
+            testId='alias-enable-lightning'
+            onClick={() => setFailed(!setArkadeLnurlOptIn(pubkey, network, true))}
+          />
+          {failed ? (
+            <p role='alert' className='dw-ap-callout dw-ap-callout--danger mt-2'>
+              {t('settings.arkadeLnurlSaveError')}
+            </p>
+          ) : null}
+        </div>
       </div>
     </details>
   )

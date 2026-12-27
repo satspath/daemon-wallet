@@ -43,6 +43,11 @@ html.palette-dark {
   --dw-tint: #30291f;
   --dw-rule: rgb(232 204 164 / 0.16);
   --dw-rule-strong: #65533e;
+}
+
+/* The Founders invitation keeps its orange surface in either palette. */
+html.palette-dark,
+.dw-founders.dw-ap-founders {
   --dw-founders: #ff815b;
   --dw-founders-hover: #ff9670;
   --dw-founders-text: #29130a;
