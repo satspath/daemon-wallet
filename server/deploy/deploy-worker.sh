@@ -11,6 +11,8 @@ umask 077
 }
 
 BIP353=${BIP353:-off}
+LIGHTNING_DELEGATION=${LIGHTNING_DELEGATION:-off}
+[[ "$LIGHTNING_DELEGATION" =~ ^(on|off)$ ]]
 [[ "$BIP353" =~ ^(on|off|withdraw)$ ]]
 wallet=$(pwd)
 stage=$(mktemp -d "$RUNNER_TEMP/worker.XXXXXXXX")
@@ -49,7 +51,7 @@ export CLOUDFLARE_API_TOKEN=$cloud_token
   ($mode == "off" or (any(.[]; .name == "BIP353_KEY") and any(.[]; .name == "DNS_ZONE_ID") and
   any(.[]; .name == "DNS_TOKEN" or .name == "BIP353_DNS_TOKEN")))' >/dev/null
 phase='deploy the Worker'
-"$wrangler" deploy --keep-vars --var "BIP353:$BIP353" --var "WALLET_REVISION:$GITHUB_SHA" >"$stage/deploy.log" 2>&1
+"$wrangler" deploy --keep-vars --var "LIGHTNING_DELEGATION:$LIGHTNING_DELEGATION" --var "BIP353:$BIP353" --var "WALLET_REVISION:$GITHUB_SHA" >"$stage/deploy.log" 2>&1
 unset CLOUDFLARE_API_TOKEN cloud_token
 cd "$wallet"
 phase='verify the deployed Worker'

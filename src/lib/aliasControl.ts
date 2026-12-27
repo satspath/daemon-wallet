@@ -80,9 +80,15 @@ const SERVER_ERRORS: Record<string, AliasControlError> = {
 // Host and capability
 
 /** The hosted wallet talks to the real service; the dev server talks to the local mock. */
-export const aliasServiceAvailable = (loc: Pick<Location, 'protocol' | 'hostname'> = window.location): boolean =>
-  (import.meta.env.VITE_ALIAS_V2 === 'true' && loc.protocol === 'https:' && loc.hostname === 'daemon.satspath.com') ||
-  (import.meta.env.DEV && loc.hostname === 'localhost')
+export const aliasServiceAvailable = (
+  loc: Pick<Location, 'protocol' | 'hostname'> & { search?: string } = window.location,
+): boolean => {
+  if (import.meta.env.DEV && loc.hostname === 'localhost') return true
+  if (loc.protocol !== 'https:' || loc.hostname !== 'daemon.satspath.com') return false
+  // This switch only changes the UI. All authorization stays in the Worker.
+  const mode = import.meta.env.VITE_ALIAS_V2
+  return mode === 'true' || (mode === 'preview' && new URLSearchParams(loc.search).get('alias-preview') === '1')
+}
 
 export const bip353Available = (loc: Pick<Location, 'protocol' | 'hostname'> = window.location): boolean =>
   aliasServiceAvailable(loc) ||

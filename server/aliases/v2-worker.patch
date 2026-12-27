@@ -1,26 +1,37 @@
 --- a/worker.mjs
 +++ b/worker.mjs
-@@ -1,3 +1,6 @@
+@@ -1 +1,7 @@
++import { retired } from "./founders.mjs";
 +import { verifyOwner } from "./ownership.mjs";
 +import { BIP353_PREFIX, handleBip353Request } from "./bip353-worker.mjs";
-+import { handleAliasV2 } from "./v2-worker.mjs";
++import { checkPublic } from "./external.mjs";
++import { providerRequest } from "./routes.mjs";
++import { handleAliasV2, payAliasV2, reserveLegacy } from "./v2-worker.mjs";
  import { walletAsset } from "./wallet-assets.mjs";
- import {
-   isProtectedName,
-@@ -361,6 +364,10 @@
-           root ? FOUNDERS : DAEMON,
-         );
+@@ -226,2 +232,4 @@
+             );
++            if (phase === "check" && !(await reserveLegacy(env, name, domain)))
++              return jsonErr(409, "conflict");
+           } catch (error) {
+@@ -331,2 +339,3 @@
+       if (!root && path.startsWith("/api/admin/dns/")) return adminDns(request, env, slot);
++      const aliasV2 = { slot, isProtectedName: (name, host) => isProtectedName(name) || retired(name + "@" + host), checkHost: host => checkPublic(host, providerRequest, fetch) };
+       const lightning = /^\/\.well-known\/lnurlp\/([a-z0-9-]{1,63})$/.exec(
+@@ -335,2 +344,4 @@
+       if (lightning) {
++        const payment = await payAliasV2(request, env, aliasV2);
++        if (payment) return payment;
+         if (root)
+@@ -370,2 +381,6 @@
        if (root) return jsonErr(404, "Not found");
 +      if (path.startsWith(BIP353_PREFIX))
 +        return handleBip353Request(request, env, { slot, verifyOwner });
 +      if (path.startsWith("/api/aliases/v2/"))
-+        return handleAliasV2(request, env, { slot, isProtectedName });
++        return handleAliasV2(request, env, aliasV2);
        if (path === "/api/aliases/invoice") return handleHostedInvoice(request, env);
-       if(path==='/api/aliases/transfer')return transfer(request,env,{slot,readRoutes,arkKey,checkProviderBinding})
-       if (path === "/api/aliases/rails")
 --- a/index.mjs
 +++ b/index.mjs
-@@ -1,3 +1,9 @@
+@@ -1 +1,7 @@
 +import bip353Wasm from "./bip353-sdk/satspath_wasm_bg.wasm";
 +import { defineAliasBip353 } from "./bip353-worker.mjs";
 +import { sdkLoader } from "./dnssec-sdk.mjs";
@@ -28,19 +39,13 @@
 +export const AliasBip353 = defineAliasBip353({ slot, loadSdk });
 +export { AliasV2 } from "./v2-worker.mjs";
  import {
-   shouldScheduleLnProfileMigration,
-   prepareTransferLnProfile,
 --- a/wrangler.toml
 +++ b/wrangler.toml
-@@ -1,4 +1,5 @@
- name = "satspath-daemon-host"
- main = "index.mjs"
+@@ -3,2 +3,3 @@
  compatibility_date = "2026-12-18"
 +compatibility_flags = ["fetch_redirect_error"]
  workers_dev = false
-@@ -41,3 +42,24 @@
- name="TRANSFER_LIMIT"
- namespace_id="49175"
+@@ -51 +52,22 @@
  simple={limit=120,period=60}
 +
 +[[durable_objects.bindings]]
@@ -63,46 +68,45 @@
 +[[migrations]]
 +tag = "alias-bip353"
 +new_sqlite_classes = ["AliasBip353"]
---- a/identity.test.mjs
-+++ b/identity.test.mjs
-@@ -313,6 +313,9 @@
-  assert.equal(JSON.parse(event.content).profile.methods.find(m=>m.type==='Lightning').lightning_address,lightningAddress)
-- const lookup=async()=> (await worker.fetch(new Request(origin+'/.well-known/lnurlp/external'),env)).json()
-- assert.deepEqual(await lookup(),pay)
-+ const lookup=async(query='')=> (await worker.fetch(new Request(origin+'/.well-known/lnurlp/external'+query),env)).json()
-+ const transferAmounts = [{ method: 'Ark', available: true }]
-+ assert.deepEqual(await lookup('?method=ark'), {address:row.arkAddress})
-+ assert.equal((await lookup('?method=ark&method=ln')).status,'ERROR')
-+ assert.deepEqual(await lookup(),{...pay, transferAmounts})
-  pay.commentAllowed=100
-- assert.deepEqual(await lookup(),pay)
-+ assert.deepEqual(await lookup(),{...pay, transferAmounts})
-  pay.payerData={email:{mandatory:true}}
-@@ -425,3 +428,3 @@
-   const active = storage.get('routes')
--  const lookup = () => worker.fetch(new Request('https://' + domain + '/.well-known/lnurlp/' + name), env).then((r) => r.json())
-+  const lookup = (query = '') => worker.fetch(new Request('https://' + domain + '/.well-known/lnurlp/' + name + query), env).then((r) => r.json())
-
-@@ -436,2 +439,4 @@
-   const filtered = await lookup()
-+  assert.equal(filtered.transferAmounts, undefined)
-+  assert.equal((await lookup('?method=ark')).status, 'ERROR')
-   assert.equal(filtered.tag, 'payRequest')
---- a/routes.mjs
-+++ b/routes.mjs
-@@ -302,5 +302,6 @@
-     json({ status: "ERROR", reason: "Lightning address unavailable" });
-+  const arkRequest = new URL(request.url).search === "?method=ark";
-   if (
-     request.method !== "GET" ||
--    request.url.includes("?") ||
-+    (request.url.includes("?") && !arkRequest) ||
-     !label.test(name)
-@@ -325,3 +326,7 @@
-     if (!rails.lightning) return unavailable();
-+    // Arkade Money asks the alias itself for its directory-bound public Ark
-+    // address. Never send this request to a delegated Lightning callback.
-+    if (arkRequest) return rails.ark ? json({ address: row.arkAddress }) : unavailable();
-     const pay = await checkProviderBinding(row);
-+    if (rails.ark) pay.transferAmounts = [{ method: "Ark", available: true }];
-     if (Array.isArray(pay.paymentOptions)) {
+--- a/external.mjs
++++ b/external.mjs
+@@ -4,3 +4,3 @@
+ // answers. This does not pin the DNS result used later by the payer.
+-async function checkPublic(host, request, fetchImpl) {
++export async function checkPublic(host, request, fetchImpl) {
+   if (!publicLightningHost(host)) throw Error('provider_host')
+--- a/founders.mjs
++++ b/founders.mjs
+@@ -1 +1,2 @@
++import { reserveLegacy } from "./v2-worker.mjs";
+ import { splitArkDns } from "./replace.mjs";
+@@ -14,2 +15,3 @@
+ const utf8 = new TextEncoder();
++export { retired };
+ export async function validInvite(auth, verifier) {
+@@ -160,2 +162,3 @@
+       return fail(409, "conflict");
++    if (!(await reserveLegacy(env, name, host))) return fail(409, "conflict");
+     const reservation = await handle.reserve(row);
+--- a/transfer.mjs
++++ b/transfer.mjs
+@@ -286,2 +286,3 @@
+ }
++import { takenInV2 } from "./v2-worker.mjs"
+ export async function transfer(req, env, { slot, readRoutes, arkKey, checkProviderBinding }) {
+@@ -325,2 +326,3 @@
+     const handle = slot(env, name, host)
++    if (await takenInV2(env, name, host)) return response(409)
+     const prior = await handle.get()
+--- a/identity.fixture.mjs
++++ b/identity.fixture.mjs
+@@ -70,2 +70,3 @@
+     DNS_ZONE_ID: randomBytes(16).toString("hex"),
++    ALIAS_V2: { idFromName: n => n, get: () => ({ fetch: async (_, init) => new Response(null, {status: init?.method === "POST" ? 204 : 404}) }) },
+     PAYMENT_ROUTES: {
+--- a/routes.test.mjs
++++ b/routes.test.mjs
+@@ -143,2 +143,3 @@
+       DNS_ZONE_ID: "c".repeat(32),
++      ALIAS_V2: { idFromName: n => n, get: () => ({ fetch: async () => new Response(null, {status: 204}) }) },
+       PAYMENT_ROUTES: { get: () => p, idFromName: (n) => n },

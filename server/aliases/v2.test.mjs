@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { challengeFor, createAliasService, memoryStore, validateRoutes } from './v2.mjs'
-import { AliasV2, handleAliasV2, payAliasV2 } from './v2-worker.mjs'
+import { AliasV2, handleAliasV2, payAliasV2, reserveLegacy, takenInV2 } from './v2-worker.mjs'
 import { createLightningResolver } from './lightning.mjs'
 import { makeAuthenticator } from './fixtures/passkey.mjs'
 
@@ -567,4 +567,31 @@ test('A client cannot supply its own destination checks or read the private rout
   assert.equal((await response.json()).error, 'lightning_unavailable')
   const direct = await s.service.handle(new Request('https://registry.internal/lightning/' + ALIAS))
   assert.equal(direct.status, 404)
+})
+
+test('V1 can win during the V2 provider lookup, without letting either registry overwrite the other', async () => {
+  const s = worker()
+  const reserve = () => reserveLegacy(s.env, 'truja', RP_ID)
+  s.provider.beforeAnswer = async () => assert.equal(await reserve(), true)
+  const auth = await makeAuthenticator()
+  assert.equal((await s.register(auth, { routes: BOTH })).status, 409)
+  assert.equal(await reserve(), true, 'V1 can retry publication')
+  assert.equal((await s.call('GET', '/api/aliases/v2/available?alias=' + ALIAS)).body.available, false)
+  assert.equal(await takenInV2(s.env, 'truja', RP_ID), false)
+  const domain = 'satspath.com'
+  s.provider.beforeAnswer = undefined
+  assert.equal((await s.register(auth, { domain, foundersCode: s.env.FOUNDERS_CODE, routes: BOTH })).status, 201)
+  assert.equal(await reserveLegacy(s.env, 'truja', domain), false)
+  assert.equal(await takenInV2(s.env, 'truja', domain), true)
+  assert.deepEqual(await s.pay('truja', domain), payOf('truja'))
+  assert.equal(await s.pay('truja'), null)
+})
+
+test('failed V1 reservation fails closed and the retired Founders alias stays unavailable', async () => {
+  const s = worker()
+  s.legacy.isProtectedName = (name, host) => name === 'retired' && host === 'satspath.com'
+  s.storage.failWritesTo = 'legacy:' + ALIAS
+  await assert.rejects(reserveLegacy(s.env, 'truja', RP_ID))
+  assert.equal((await s.call('GET', '/api/aliases/v2/available?alias=retired@satspath.com')).body.available, false)
+  assert.equal((await s.call('POST', '/api/aliases/v2/reserve-legacy', { name: 'x', domain: RP_ID })).status, 404)
 })

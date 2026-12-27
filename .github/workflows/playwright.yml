@@ -28,6 +28,7 @@ jobs:
               src/test/e2e/send-onchain-fallback.test.ts
           - group: core
             test_files: >-
+              src/test/e2e/alias-passkeys.test.ts
               src/test/e2e/backup.test.ts
               src/test/e2e/bip21.test.ts
               src/test/e2e/executor.test.ts

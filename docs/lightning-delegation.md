@@ -34,7 +34,7 @@ sequenceDiagram
     end
 ```
 
-\* `payAliasV2`, `takenInV2`, and `checkHost` are **not** wired by `server/aliases/v2-worker.patch` alone and require integration in the private `satspath/daemon-wallet-worker` repository.
+The release patch connects the public provider check, both LNURL hosts and the shared alias registry.
 
 ## Two alias registries
 
@@ -42,7 +42,7 @@ sequenceDiagram
 | --- | --- | --- |
 | Alias control | Wallet Ark key | Passkey (WebAuthn) |
 | Change Lightning destination | **SatsPath → Public keys → Payment rails** | **Edit routes** in the alias panel |
-| Blink delegation | Active | Implemented in public repo; requires private-repo wiring |
+| Blink delegation | Active | Controlled by the Worker flag |
 
 `truja@satspath.com` and `truja@daemon.satspath.com` are **v1** aliases. v1 always takes precedence: a v2 record can never shadow an existing v1 alias.
 
@@ -87,34 +87,11 @@ To approve another provider, add its domain and a callback-host validator to `PR
 
 ## Deployment
 
-The Cloudflare Worker source is private (`satspath/daemon-wallet-worker`) and is not in this repository; the manual wiring steps below have **not** been tested inside that private repository here. The baseline is the passkey aliases v2 integration described in [satspath.md](satspath.md#passkey-aliases-v2): `v2-worker.patch`, the `AliasV2` Durable Object, `ALIAS_V2_LIMIT`, and `FOUNDERS_CODE`. `server/deploy/deploy-worker.sh` copies `v2.mjs`, `v2-worker.mjs`, `lightning.mjs`, and `bip353-bundle/{bip353-worker.mjs,dnssec-sdk.mjs,bip353-sdk}`; it does **not** copy `blink.mjs` (or `external.mjs`), which must already exist in the private Worker.
+CI applies `server/aliases/v2-worker.patch` to the pinned private Worker. It connects `checkPublic`, `providerRequest` and `payAliasV2` for both hosts. Legacy registrations reserve the full alias inside the V2 transaction store before publication. Transfers reject names held by V2. A failed V1 publication can be retried only via V1. Keep the same registry binding across deployments and rollbacks.
 
-**Important `v2-worker.patch` gap:** applying `server/aliases/v2-worker.patch` alone registers `/api/aliases/v2/` (`handleAliasV2(request, env, { slot, isProtectedName })`) and `/api/aliases/v2/bip353/`, but does **not** wire `payAliasV2`, `takenInV2`, or `checkHost` (or `fetchImpl`). With only the patch applied, v2 Lightning delegation stays disabled: new Lightning destinations are rejected and v2 payments are not resolved.
-
-To wire delegation in the private Worker:
-
-1. Copy `external.mjs` if the Worker copy does not export `checkPublic`, and define the dependencies in `worker.mjs`:
-
-   ```js
-   import { handleAliasV2, payAliasV2, takenInV2 } from './v2-worker.mjs'
-   import { checkPublic } from './external.mjs'
-   import { providerRequest } from './routes.mjs'
-   const aliasV2 = { slot, isProtectedName, checkHost: (host) => checkPublic(host, providerRequest, fetch) }
-   ```
-
-2. Pass `aliasV2` to `handleAliasV2(request, env, aliasV2)`.
-3. Immediately before the existing `lnurlp` handler, for both domains:
-
-   ```js
-   const paid = await payAliasV2(request, env, aliasV2)
-   if (paid) return paid
-   ```
-
-4. Confirm that `slot(env, name, domain).get()` and `isProtectedName` cover **every** name that v1 serves or reserves, including legacy daemon instances.
-5. In every v1 registration/transfer handler (`/api/aliases/register`, `/api/aliases/founders`, and transfers), return `409` if `await takenInV2(env, name, domain)` before reserving. **Without this step, a later v1 registration could hijack payments to a v2 alias.**
-6. Add the Worker variable `LIGHTNING_DELEGATION = "off"`.
-7. Deploy with the flag `off` and run Worker tests. Nothing should change.
-8. Set `LIGHTNING_DELEGATION = "on"`, register a test alias, and verify:
+1. Deploy with `WALLET_LIGHTNING_DELEGATION` unset and verify existing payments and registrations. CI sets the Worker variable `LIGHTNING_DELEGATION` to `off` by default.
+2. Set `WALLET_LIGHTNING_DELEGATION=on` in the wallet-production environment and rerun CI on master. Keep the V2 UI disabled for the test.
+3. Register a controlled test alias with a passkey and verify the provider callback and invoice.
 
    ```bash
    node scripts/check-lightning-delegation.mjs target@blink.sv test@daemon.satspath.com --invoice
@@ -227,7 +204,7 @@ LIVE_LIGHTNING=one@blink.sv LIVE_LIGHTNING_ALT=two@blink.sv pnpm exec playwright
 - Does **not** pin the socket IP inside Cloudflare Workers (`external.mjs` performs DoH preflight only; only Node's `pinned-fetch.mjs` pins during DNS lookup).
 - Does **not** prove ownership of the Blink account.
 - Does **not** custody, receive, or forward funds (payments settle directly between payer and Blink).
-- Does **not** wire `payAliasV2`, `takenInV2`, or `checkHost` in `server/aliases/v2-worker.patch` alone (requires private Worker repo integration).
+
 - Does **not** serve `?method=ark` when `rails.lightning` is `false` (returns LUD-06 `ERROR`).
 - Does **not** enable Ark routes in the v2 UI (`RoutesForm.tsx` / `Create.tsx` keep Ark disabled even though `validateRoutes` accepts `ark` syntax).
 - Does **not** publish DNS or Nostr profiles on v2 alias registration or update.

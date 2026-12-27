@@ -17,6 +17,17 @@ describe('alias service rollout', () => {
     expect(aliasServiceAvailable({ ...hosted, hostname: 'preview.satspath.com' })).toBe(false)
   })
 
+  it('only opts in to preview on the production origin in a preview build', () => {
+    const preview = { ...hosted, search: '?alias-preview=1' }
+    vi.stubEnv('VITE_ALIAS_V2', 'false')
+    expect(aliasServiceAvailable(preview)).toBe(false)
+    vi.stubEnv('VITE_ALIAS_V2', 'preview')
+    expect(aliasServiceAvailable(hosted)).toBe(false)
+    expect(aliasServiceAvailable(preview)).toBe(true)
+    expect(aliasServiceAvailable({ ...preview, hostname: 'preview.satspath.com' })).toBe(false)
+    expect(aliasServiceAvailable({ ...preview, protocol: 'http:' })).toBe(false)
+  })
+
   it('keeps the localhost mock limited to development', () => {
     const local = { hostname: 'localhost', protocol: 'http:' }
     vi.stubEnv('DEV', true)
