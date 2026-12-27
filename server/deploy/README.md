@@ -43,3 +43,11 @@ Execute these steps in order (keep all private exports, pins, and credentials ou
    - `python3 -B scripts/dnssec-lab/reconcile.py <PRIMARY_IP> <SECONDARY_IP> --pins /private/pins.json --directory /private/directory.json`
    Both tools accept `monitor.py` DS SHA-256 pin files as well as `dnskeys` pin objects from `authority.json`. Do not proceed to the next zone unless both exit `0`.
 6. **Activate authoritative publishing:** configure `DNS_PUBLISHER=authoritative`, `DNS_UNIFIED=staging`, and the `DNS_AUTHORITY` service binding on the production Worker.
+
+## Production DNS gateway updates
+
+Use `server/deploy/deploy-gateway.sh WALLET_FULL_SHA WORKER_FULL_SHA` from the administrator workstation for each gateway release. Supply both reviewed 40-character commit IDs. The private Worker checkout defaults to `../daemon-wallet-worker` (override with `WORKER_DIR`). Uncommitted edits are excluded. Use the existing administrator SSH identity and verified host key. Keep this separate from the restricted wallet CI account.
+
+The script tests the exact pair with Python, dnspython and cryptography. The root receiver checks the entire previous build against the approved manifest under the backup lock. It installs only the two gateway modules, checks live DNSSEC, restarts the changed gateway, checks loopback port 8053 and compares the complete resulting build before replacing the manifest. A failed deployment check restores the previous files. A failed subsequent backup leaves the deployed release in place and returns an error. Inspect `sudo journalctl -u satspath-dns-backup.service` and retry the same command. To roll back a verified release, deploy the previous reviewed pair.
+
+The receiver is installed as root mode 0600 at `/usr/local/lib/satspath-recovery/deploy_gateway.py` alongside backup.py. Run `(cd server/deploy && python3 -B -m unittest deploy_gateway_test)` before updating it. Avoid deploying during the 03:15–03:25 UTC backup window because the timer uses a nonblocking lock. Direct file copies bypass this workflow and still trigger a release mismatch.
