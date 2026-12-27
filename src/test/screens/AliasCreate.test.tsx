@@ -56,12 +56,17 @@ it('allows claiming an alias with only an Ark address and rejects invalid Ark in
   await screen.findByText('arkuser@daemon.satspath.com is available')
   fireEvent.click(screen.getByTestId('alias-next'))
 
-  const arkInput = screen.getByTestId('alias-ark')
+  const arkInput = screen.getByRole('textbox', { name: translations.en.ownAlias.arkLabel })
   fireEvent.change(arkInput, { target: { value: 'not-an-ark-address' } })
   fireEvent.click(screen.getByTestId('alias-next'))
   expect(await screen.findByText(translations.en.ownAlias.errInvalidArk)).toBeInTheDocument()
 
+  expect(arkInput).toHaveAttribute('aria-invalid', 'true')
+  expect(arkInput).toHaveAccessibleDescription(translations.en.ownAlias.errInvalidArk)
+
   fireEvent.change(arkInput, { target: { value: pilotArkAddress } })
+  expect(arkInput).not.toHaveAttribute('aria-invalid')
+  expect(arkInput).not.toHaveAttribute('aria-describedby')
   fireEvent.click(screen.getByTestId('alias-next'))
   expect(await screen.findByText(pilotArkAddress)).toBeInTheDocument()
   fireEvent.click(screen.getByTestId('alias-claim'))

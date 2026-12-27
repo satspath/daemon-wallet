@@ -46,7 +46,27 @@ html.palette-dark .dw-ap-plate {
   z-index: 1;
 }
 
-/* Sheet header with ghost Cordillera engraving behind top-right action */
+/* Let just the panel scroll when the drawer shrinks for the mobile keyboard. */
+.sp-sheet-body:has(> .dw-ap-sheet) {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
+}
+
+/* The mountain moves independently of the sheet controls, where supported. */
+.dw-ap-sheet {
+  timeline-scope: --alias-scroll;
+}
+
+.dw-ap-scroll {
+  scroll-timeline: --alias-scroll block;
+}
+
+.dw-ap-sheet-header h2 {
+  font: 600 clamp(1.125rem, 5.6vw, 1.5rem) / 1.1 var(--dw-serif);
+  letter-spacing: -0.035em;
+}
+
 .dw-ap-sheet-header {
   position: relative;
   flex-shrink: 0;
@@ -62,16 +82,47 @@ html.palette-dark .dw-ap-plate {
   pointer-events: none;
   background-image: var(--dw-landscape);
   background-position: right 42%;
-  background-size: 100% auto;
+  background-size: min(67%, 21rem) auto;
   background-repeat: no-repeat;
   mix-blend-mode: var(--dw-print);
-  opacity: 0.15;
-  mask-image: radial-gradient(ellipse 65% 85% at 85% 45%, black 35%, transparent 80%);
-  -webkit-mask-image: radial-gradient(ellipse 65% 85% at 85% 45%, black 35%, transparent 80%);
+  opacity: 0.55;
+  mask-image: radial-gradient(ellipse 39% 72% at 86% 45%, black 28%, transparent 85%);
 }
 
 html.palette-dark .dw-ap-sheet-header::after {
-  opacity: 0.22;
+  opacity: 0.65;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: scroll()) and (timeline-scope: --alias-scroll) {
+    .dw-ap-sheet-header::after {
+      animation: dw-ap-ridge auto linear both;
+      animation-timeline: --alias-scroll;
+    }
+  }
+}
+
+@keyframes dw-ap-ridge {
+  to {
+    transform: translateY(-6px) scale(1.1);
+  }
+}
+
+.dw-ap-address {
+  display: block;
+  font: 600 clamp(1.625rem, 7.5vw, 2rem) / 1.1 var(--dw-serif);
+  letter-spacing: -0.035em;
+  overflow-wrap: anywhere;
+  color: var(--dw-text);
+}
+
+.dw-ap-address__domain {
+  display: inline-block;
+  max-width: 100%;
+  padding-left: 0.1875rem;
+  font: 500 clamp(0.8125rem, 3.7vw, 1rem) / 1.5 var(--font-family-mono);
+  letter-spacing: -0.025em;
+  color: var(--dw-muted);
 }
 
 .dw-ap-card {
@@ -86,10 +137,6 @@ html.palette-dark .dw-ap-sheet-header::after {
   background: var(--dw-tint);
   font-family: var(--font-family-mono);
   color: var(--dw-text);
-}
-
-.dw-ap-well--founders {
-  border-color: color-mix(in srgb, var(--dw-founders) 50%, var(--dw-rule));
 }
 
 /* -------------------------------------------------------------------------- */
@@ -150,25 +197,17 @@ html.palette-dark .dw-ap-input-shell--valid:focus-within {
 /* -------------------------------------------------------------------------- */
 
 .dw-ap-meter {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.1875rem;
-}
-
-.dw-ap-meter__bar {
-  width: 0.875rem;
-  height: 0.25rem;
-  border-radius: 999px;
-  background: var(--dw-rule-strong);
-  opacity: 0.55;
-  transition:
-    background-color 220ms var(--sp-ease),
-    opacity 220ms var(--sp-ease);
-}
-
-.dw-ap-meter__bar--on {
-  background: var(--success);
-  opacity: 1;
+  position: relative;
+  display: grid;
+  flex: none;
+  width: 3.125rem;
+  aspect-ratio: 1;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--dw-plate-bg);
+  color: var(--dw-text);
+  font: 600 0.8125rem / 1 var(--font-family-mono);
+  font-variant-numeric: tabular-nums;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -244,7 +283,6 @@ html.palette-dark .dw-ap-tablist {
   }
 }
 
-.dw-ap-tab[aria-selected='true'],
 .dw-ap-tab[aria-pressed='true'] {
   border-color: var(--dw-plate-rim);
   background: var(--dw-plate-bg);
@@ -255,14 +293,12 @@ html.palette-dark .dw-ap-tablist {
     0 1px 2px rgb(67 49 30 / 0.08);
 }
 
-html.palette-dark .dw-ap-tab[aria-selected='true'],
 html.palette-dark .dw-ap-tab[aria-pressed='true'] {
   box-shadow:
     inset 0 1px 0 rgb(247 235 215 / 0.06),
     0 1px 3px rgb(0 0 0 / 0.45);
 }
 
-.dw-ap-tab[aria-selected='true']::before,
 .dw-ap-tab[aria-pressed='true']::before {
   content: '';
   width: 0.375rem;
@@ -270,6 +306,33 @@ html.palette-dark .dw-ap-tab[aria-pressed='true'] {
   flex: none;
   border-radius: 999px;
   background: var(--dw-signal);
+}
+
+.dw-ap-tabs::before {
+  content: '';
+  grid-area: 1 / 1;
+  border-radius: inherit;
+  background: var(--dw-text);
+  box-shadow: 0 2px 4px rgb(0 0 0 / 0.12);
+  transition: transform 220ms var(--sp-ease);
+}
+
+.dw-ap-tabs:has(:last-child[aria-selected='true'])::before {
+  transform: translateX(calc(100% + 0.25rem));
+}
+
+.dw-ap-tabs > .dw-ap-tab {
+  grid-row: 1;
+  padding-inline: 0.25rem;
+}
+
+.dw-ap-tabs > .dw-ap-tab:first-child {
+  grid-column: 1;
+}
+
+.dw-ap-tabs > .dw-ap-tab[aria-selected='true'] {
+  color: var(--dw-contrast);
+  font-weight: 600;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -368,6 +431,39 @@ html.palette-dark .dw-ap-tab[aria-pressed='true'] {
 
 .dw-ap-step--done + .dw-ap-step__line {
   background: color-mix(in srgb, var(--dw-signal) 42%, var(--dw-rule));
+}
+
+.dw-ap-claim-steps {
+  padding-block: 0.25rem;
+}
+
+.dw-ap-claim-steps .dw-ap-step {
+  flex-shrink: 1;
+  font-family: var(--font-family-sans);
+  letter-spacing: 0;
+  text-transform: none;
+  font-size: 0.75rem;
+}
+
+.dw-ap-claim-steps .dw-ap-step--active .dw-ap-step__num {
+  background: var(--dw-signal);
+  color: var(--dw-contrast);
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.dw-ap-claim-steps .dw-ap-step--active .dw-ap-step__num::after {
+  display: none;
+}
+
+@media (max-width: 360px) {
+  .dw-ap-tabs .dw-ap-tab svg {
+    display: none;
+  }
+
+  .dw-ap-claim-steps .dw-ap-step {
+    gap: 0.25rem;
+  }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -505,34 +601,54 @@ html.palette-dark .dw-ap-tab[aria-pressed='true'] {
 /* Saved Keys vault full-width inline disclosure                              */
 /* -------------------------------------------------------------------------- */
 
+.dw-ap-key-row {
+  display: grid;
+  grid-template-columns: 2.75rem minmax(0, 1fr);
+  align-items: center;
+  padding: 0.5rem 0.875rem;
+  border-top: 1px solid var(--dw-rule);
+}
+
+.dw-ap-key-icon {
+  display: grid;
+  place-items: center;
+  width: 2.125rem;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--dw-tint);
+  color: var(--dw-muted);
+}
+
+.dw-ap-key-icon--saved {
+  color: var(--success);
+  background: color-mix(in srgb, var(--success) 10%, transparent);
+  grid-area: 1 / 1;
+  align-self: start;
+  margin-top: 0.3125rem;
+}
+
+.dw-ap-key-row > button {
+  grid-area: 1 / 2;
+  place-self: start end;
+}
+
 .dw-ap-key-details {
+  grid-area: 1 / 1 / 2 / -1;
   min-width: 0;
-  width: 100%;
 }
 
 .dw-ap-key-summary {
   display: flex;
-  width: 100%;
-  max-width: 100%;
   min-height: 2.75rem;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem;
-  padding: 0.5rem 0.75rem;
-  border: 1px solid transparent;
-  border-radius: 0.625rem;
-  background: color-mix(in srgb, var(--dw-tint) 65%, transparent);
+  gap: 0.25rem;
+  margin-inline: 2.75rem 3.25rem;
+  border-radius: 0.375rem;
   color: var(--dw-muted);
   cursor: pointer;
   list-style: none;
-  font-family: var(--font-family-mono);
-  font-size: 0.75rem;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.2;
-  transition:
-    background-color 150ms var(--sp-ease),
-    border-color 150ms var(--sp-ease),
-    color 150ms var(--sp-ease);
+  transition: color 150ms var(--sp-ease);
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -552,15 +668,11 @@ html.palette-dark .dw-ap-tab[aria-pressed='true'] {
 
 @media (hover: hover) and (pointer: fine) {
   .dw-ap-key-summary:hover {
-    border-color: var(--dw-rule);
-    background: var(--dw-surface-hover);
-    color: var(--dw-text);
+    color: var(--dw-action-text);
   }
 }
 
 .dw-ap-key-details[open] > .dw-ap-key-summary {
-  border-color: var(--dw-rule);
-  background: var(--dw-tint);
   color: var(--dw-text);
 }
 
@@ -852,7 +964,7 @@ html.palette-dark .dw-ap-radio-card:has(:checked) {
   }
 
   .dw-ap-input-shell,
-  .dw-ap-meter__bar,
+  .dw-ap-tabs::before,
   .dw-ap-tab,
   .dw-ap-step,
   .dw-ap-step__num,

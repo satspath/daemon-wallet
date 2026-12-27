@@ -24,7 +24,6 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
-  Crown,
   Fingerprint,
   KeyRound,
   Link2,
@@ -39,6 +38,7 @@ import {
 import NostrAliasCheck from './NostrAliasCheck'
 import AliasRails from './AliasRails'
 import { isEligibleRailsContext, isValidBlinkAddress } from '../lib/aliasRails'
+import AliasAddress from './AliasAddress'
 import BrandMark from './BrandMark'
 import Button from './Button'
 import SheetModal from './SheetModal'
@@ -149,6 +149,7 @@ export default function AliasPanel() {
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const claimTabRef = useRef<HTMLButtonElement | null>(null)
   const keysTabRef = useRef<HTMLButtonElement | null>(null)
+  const scrollRef = useRef<HTMLDivElement>(null)
   const railsSectionRef = useRef<HTMLDivElement | null>(null)
   const claimNameInputRef = useRef<HTMLInputElement | null>(null)
   const claimConfirmRef = useRef<HTMLDivElement | null>(null)
@@ -418,6 +419,11 @@ export default function AliasPanel() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentStorageKey, hasScope, isOpen, network, scope, walletId])
 
+  // A long disclosure can leave the next panel scrolled past its heading.
+  useLayoutEffect(() => {
+    if (scrollRef.current) scrollRef.current.scrollTop = 0
+  }, [activeTab, claimStep, registeredAlias, founder])
+
   // Move focus intentionally when transitioning between claim input and confirmation steps.
   useEffect(() => {
     const prev = prevClaimStepRef.current
@@ -477,7 +483,10 @@ export default function AliasPanel() {
     const disclosure = railsSectionRef.current?.closest('details')
     if (disclosure) disclosure.open = true
     const target = railsSectionRef.current?.querySelector('section')
-    target?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
+    target?.scrollIntoView?.({
+      behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+      block: 'start',
+    })
     target?.focus({ preventScroll: true })
   }
 
@@ -784,6 +793,7 @@ export default function AliasPanel() {
   }
   const savedKeyCount = KEY_FIELDS.filter((field) => Boolean(savedKeys[field])).length
   const hasSavedKeyField = savedKeyCount > 0
+  const [aliasName, aliasDomain] = alias?.split('@') ?? []
 
   return (
     <>
@@ -976,13 +986,13 @@ export default function AliasPanel() {
 
       <SheetModal ariaLabel={t('alias.sheetTitle')} dismissible={!railsBusy} isOpen={isOpen} onClose={handleClose}>
         <div
-          className='flex max-h-[calc(82dvh-3.75rem-env(safe-area-inset-bottom,0px))] flex-col gap-2.5'
+          className='dw-ap-sheet flex min-h-0 max-h-[calc(80dvh-2.75rem-env(safe-area-inset-bottom,0px))] flex-col gap-2'
           data-vaul-no-drag
         >
           <div className='dw-ap-sheet-header flex shrink-0 items-center justify-between gap-3 border-b border-[var(--dw-rule)] pb-2.5'>
             <div className='relative z-[1] flex min-w-0 items-center gap-2.5'>
               <BrandMark size={30} variant='auto' />
-              <h2 className='truncate font-heading text-[1.4375rem] leading-[1.1] font-semibold tracking-[-0.035em] text-[var(--dw-text)]'>
+              <h2 className='truncate text-[var(--dw-text)]'>
                 {founder && activeTab === 'claim' ? 'SatsPath Founders' : t('alias.sheetTitle')}
               </h2>
             </div>
@@ -1001,7 +1011,7 @@ export default function AliasPanel() {
             role='tablist'
             aria-label={t('alias.tabsLabel')}
             onKeyDown={handleTabKeyDown}
-            className='dw-ap-tablist shrink-0'
+            className='dw-ap-tablist dw-ap-tabs shrink-0'
           >
             <button
               ref={claimTabRef}
@@ -1046,7 +1056,10 @@ export default function AliasPanel() {
             </p>
           ) : null}
 
-          <div className='min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1 [scrollbar-gutter:stable] [scrollbar-width:thin] [scrollbar-color:var(--border)_transparent]'>
+          <div
+            ref={scrollRef}
+            className='dw-ap-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-0.5 pb-1 [scrollbar-width:thin] [scrollbar-color:var(--border)_transparent]'
+          >
             {activeTab === 'claim' ? (
               <div
                 id='alias-panel-claim'
@@ -1056,7 +1069,7 @@ export default function AliasPanel() {
                 className='dw-ap-enter flex flex-col gap-2'
               >
                 {!registeredAlias ? (
-                  <ol className='dw-ap-steps' aria-label={t('alias.tabClaim')}>
+                  <ol className='dw-ap-steps dw-ap-claim-steps' aria-label={t('alias.tabClaim')}>
                     <li
                       className={`dw-ap-step${claimStep === 'confirm' ? ' dw-ap-step--done' : ' dw-ap-step--active'}`}
                       aria-current={claimStep === 'input' ? 'step' : undefined}
@@ -1077,16 +1090,6 @@ export default function AliasPanel() {
                       <span className='truncate'>{t('alias.claimPreviewHeading')}</span>
                     </li>
                   </ol>
-                ) : null}
-
-                {activePilot &&
-                network === 'bitcoin' &&
-                !hasNetworkMismatch &&
-                !founder &&
-                !registeredAlias &&
-                claimStep === 'input' &&
-                !claiming ? (
-                  <FoundersButton onClick={() => openSheet('claim', true)} />
                 ) : null}
 
                 {registeredAlias ? (
@@ -1208,47 +1211,29 @@ export default function AliasPanel() {
                 ) : (
                   <div className='flex flex-col gap-2'>
                     {claimStep === 'input' || isPreviewHost ? (
-                      <div className='dw-ap-plate dw-ap-plate--engraved flex flex-col gap-2.5 p-3.5'>
-                        <div className='flex items-center justify-between gap-2'>
-                          <span className='dw-ap-eyebrow min-w-0 truncate'>
-                            {isPreviewHost ? t('alias.claimPreviewTargetLabel') : t('alias.claimDomainLabel')}
-                          </span>
-                          <span
-                            data-testid='alias-claim-domain'
-                            className={`dw-ap-well${founder ? ' dw-ap-well--founders' : ''} inline-flex shrink-0 items-center gap-1 px-2 py-0.5 text-[11px] whitespace-nowrap`}
-                          >
-                            {founder ? (
-                              <Crown
-                                size={11}
-                                strokeWidth={1.9}
-                                aria-hidden
-                                className='shrink-0 text-[var(--dw-founders)]'
-                              />
-                            ) : null}
-                            <span>{displayDomain}</span>
-                          </span>
-                        </div>
-
-                        <p
-                          aria-hidden='true'
-                          className='truncate font-mono text-lg leading-tight font-semibold tracking-[-0.02em]'
-                        >
-                          <span className={claimName ? 'text-[var(--dw-text)]' : 'text-[var(--dw-muted)]/60'}>
-                            {claimName || 'chelo'}
-                          </span>
-                          <span className='text-[var(--dw-muted)]'>@{displayDomain}</span>
-                        </p>
-
-                        <div className='flex flex-col gap-1.5'>
-                          <div className='flex items-baseline justify-between gap-2'>
-                            <label htmlFor='alias-claim-name' className='dw-ap-eyebrow shrink-0'>
+                      <div className='dw-ap-plate dw-ap-plate--engraved'>
+                        <div className='flex min-w-0 flex-col gap-2 px-3.5 py-3'>
+                          <div className='flex items-center justify-between gap-2'>
+                            <label htmlFor='alias-claim-name' className='dw-ap-eyebrow'>
                               {t('alias.claimNameLabel')}
                             </label>
-                            <span className='truncate font-mono text-[11px] text-[var(--dw-muted)]'>
-                              @{displayDomain}
+                            <span aria-hidden className='font-mono text-xs tabular-nums text-[var(--dw-muted)]'>
+                              {claimName.length}/63
                             </span>
                           </div>
-                          <div className='dw-ap-input-shell relative flex min-h-11 min-w-0 items-center overflow-hidden'>
+                          <AliasAddress
+                            name={claimName.length <= 63 ? claimName : `${claimName.slice(0, 63)}…`}
+                            domain={displayDomain}
+                            placeholder='chelo'
+                            domainTestId='alias-claim-domain'
+                          />
+                          <span id='alias-claim-target' className='sr-only'>
+                            {isPreviewHost ? t('alias.claimPreviewTargetLabel') : t('alias.claimDomainLabel')}{' '}
+                            {displayDomain}
+                          </span>
+                          <div
+                            className={`dw-ap-input-shell relative flex min-h-11 min-w-0 items-center${isNameValid ? ' dw-ap-input-shell--valid' : ''}`}
+                          >
                             <input
                               ref={claimNameInputRef}
                               id='alias-claim-name'
@@ -1261,10 +1246,10 @@ export default function AliasPanel() {
                               value={claimName}
                               disabled={claiming || claimStep === 'confirm'}
                               aria-invalid={Boolean(claimName && !isNameValid)}
-                              aria-describedby='alias-claim-name-hint'
+                              aria-describedby='alias-claim-target alias-claim-name-hint'
                               data-testid='alias-claim-name-input'
                               onChange={(event) => handleClaimNameChange(event.target.value)}
-                              className='min-h-11 w-full min-w-0 flex-1 bg-transparent py-2.5 pl-3 pr-9 font-mono text-base font-medium text-[var(--dw-text)] placeholder:text-[var(--dw-muted)]/60 focus:outline-none disabled:opacity-60 sm:text-sm'
+                              className='min-h-11 w-full min-w-0 flex-1 bg-transparent py-2.5 pl-3 pr-9 font-mono text-base font-medium text-[var(--dw-text)] placeholder:text-[var(--dw-muted)]/60 focus:outline-none disabled:opacity-60'
                             />
                             {isNameValid ? (
                               <Check
@@ -1276,14 +1261,17 @@ export default function AliasPanel() {
                             ) : null}
                           </div>
                           <p id='alias-claim-name-hint' className='text-xs leading-snug text-[var(--dw-muted)]'>
-                            {t('alias.claimNameHint')}
+                            {claimName && !isNameValid ? (
+                              <span className='text-[var(--dw-action-text)]'>{t('alias.errorInvalidName')}</span>
+                            ) : (
+                              t('alias.claimNameHint')
+                            )}
                           </p>
                         </div>
+                        {activePilot && network === 'bitcoin' && !hasNetworkMismatch && !founder && !claiming ? (
+                          <FoundersButton compact onClick={() => openSheet('claim', true)} />
+                        ) : null}
                       </div>
-                    ) : null}
-
-                    {isTesterAuthHost && claimStep === 'input' ? (
-                      <LightningChoice value={offer} onChange={setOffer} disabled={claiming} />
                     ) : null}
 
                     {previewFullAlias && (claimStep === 'confirm' || isPreviewHost) ? (
@@ -1293,34 +1281,16 @@ export default function AliasPanel() {
                         data-testid='alias-claim-confirm-card'
                         className='dw-ap-plate dw-ap-plate--engraved dw-ap-enter flex flex-col gap-1.5 p-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)]'
                       >
-                        <div className='flex items-center justify-between gap-2'>
-                          <span className='dw-ap-eyebrow min-w-0 truncate'>{t('alias.claimPreviewHeading')}</span>
-                          {claimStep === 'confirm' && !isPreviewHost ? (
-                            <span
-                              data-testid='alias-claim-domain'
-                              className={`dw-ap-well${founder ? ' dw-ap-well--founders' : ''} inline-flex shrink-0 items-center gap-1 px-2 py-0.5 text-[11px] whitespace-nowrap`}
-                            >
-                              {founder ? (
-                                <Crown
-                                  size={11}
-                                  strokeWidth={1.9}
-                                  aria-hidden
-                                  className='shrink-0 text-[var(--dw-founders)]'
-                                />
-                              ) : null}
-                              <span>{displayDomain}</span>
-                            </span>
-                          ) : null}
-                        </div>
-                        <p
-                          data-testid='alias-claim-preview-value'
-                          className='font-mono text-base leading-tight font-semibold tracking-[-0.02em] break-words text-[var(--dw-text)]'
-                        >
-                          {previewFullAlias}
+                        <p data-testid='alias-claim-preview-value' className='select-all'>
+                          <AliasAddress
+                            name={claimName}
+                            domain={displayDomain}
+                            domainTestId={isPreviewHost ? undefined : 'alias-claim-domain'}
+                          />
                         </p>
                         {isTesterAuthHost ? (
                           <div className='divide-y divide-[var(--dw-rule)] border-t border-[var(--dw-rule)]'>
-                            <div className='flex items-start gap-2 py-1.5 last:pb-0'>
+                            <div className='flex items-start gap-2 py-1 last:pb-0'>
                               <span
                                 aria-hidden
                                 className='flex size-6 shrink-0 items-center justify-center rounded-md border border-[var(--dw-rule)] bg-[var(--dw-tint)] text-[var(--dw-muted)]'
@@ -1339,7 +1309,7 @@ export default function AliasPanel() {
                                 </p>
                               </div>
                             </div>
-                            <div className='flex items-start gap-2 py-1.5 last:pb-0'>
+                            <div className='flex items-start gap-2 py-1 last:pb-0'>
                               <span
                                 aria-hidden
                                 className='flex size-6 shrink-0 items-center justify-center rounded-md border border-[var(--dw-rule)] bg-[var(--dw-tint)] text-[var(--dw-muted)]'
@@ -1359,7 +1329,7 @@ export default function AliasPanel() {
                               </div>
                             </div>
                             {reviewed?.bolt12 ? (
-                              <div className='flex items-start gap-2 py-1.5 last:pb-0'>
+                              <div className='flex items-start gap-2 py-1 last:pb-0'>
                                 <span
                                   aria-hidden
                                   className='flex size-6 shrink-0 items-center justify-center rounded-md border border-[var(--dw-rule)] bg-[var(--dw-tint)] text-[var(--dw-muted)]'
@@ -1378,7 +1348,7 @@ export default function AliasPanel() {
                                 </div>
                               </div>
                             ) : null}
-                            <div className='flex items-start gap-2 py-1.5 last:pb-0'>
+                            <div className='flex items-start gap-2 py-1 last:pb-0'>
                               <span
                                 aria-hidden
                                 className='flex size-6 shrink-0 items-center justify-center rounded-md border border-[var(--dw-rule)] bg-[var(--dw-tint)] text-[var(--dw-muted)]'
@@ -1398,7 +1368,7 @@ export default function AliasPanel() {
                                   </div>
                                 ) : reviewed?.lnurl ? (
                                   <>
-                                    <span className='block text-[11px] leading-tight font-semibold text-[var(--dw-text)]'>
+                                    <span className='block text-[11px] leading-tight font-semibold wrap-anywhere text-[var(--dw-text)]'>
                                       Lightning · {previewFullAlias}
                                     </span>
                                     <p
@@ -1456,7 +1426,10 @@ export default function AliasPanel() {
                             className='dw-ap-input-shell min-h-11 w-full min-w-0 px-3 py-2 font-mono text-base text-[var(--dw-text)] placeholder:text-[var(--dw-muted)]/60 disabled:opacity-60 sm:text-sm'
                           />
                         </div>
-                        <p id='alias-tester-hint' className='text-[11px] leading-snug text-[var(--dw-muted)]'>
+                        <p
+                          id='alias-tester-hint'
+                          className='text-[11px] leading-snug wrap-anywhere text-[var(--dw-muted)]'
+                        >
                           {t('alias.founderHint', { alias: previewFullAlias })}
                         </p>
                       </div>
@@ -1481,6 +1454,10 @@ export default function AliasPanel() {
                         )}
                       </div>
                     ) : null}
+                    {isTesterAuthHost && claimStep === 'input' ? (
+                      <LightningChoice value={offer} onChange={setOffer} disabled={claiming} />
+                    ) : null}
+
                     {claimError ? (
                       <div
                         role='alert'
@@ -1561,18 +1538,19 @@ export default function AliasPanel() {
                 role='tabpanel'
                 aria-labelledby='alias-tab-keys'
                 data-testid='alias-keys-panel'
-                className='dw-ap-enter flex flex-col gap-3'
+                className='dw-ap-enter flex flex-col gap-3 sm:gap-2'
               >
                 <section
                   aria-label={t('alias.keysAction')}
                   data-testid={hasSavedKeyField ? 'alias-saved-keys' : undefined}
                   className='dw-ap-plate dw-ap-plate--engraved overflow-hidden'
                 >
-                  <div className='flex items-start justify-between gap-3 px-4 py-3.5'>
-                    <div className='flex min-w-0 flex-1 flex-col gap-1'>
-                      {alias ? (
-                        <h3 className='min-w-0 font-mono text-base font-semibold tracking-[-0.015em] break-all text-[var(--dw-text)]'>
-                          {alias}
+                  <div className='flex items-center justify-between gap-3 px-4 py-3'>
+                    <div className='flex min-w-0 flex-1 flex-col gap-1.5'>
+                      <span className='dw-ap-eyebrow'>{t('alias.localKeys')}</span>
+                      {aliasName && aliasDomain ? (
+                        <h3>
+                          <AliasAddress name={aliasName} domain={aliasDomain} />
                         </h3>
                       ) : (
                         <p className='text-xs leading-snug text-[var(--dw-muted)]'>{t('alias.keysPrivacyNotice')}</p>
@@ -1584,51 +1562,62 @@ export default function AliasPanel() {
                         </span>
                       ) : null}
                     </div>
-                    <div className='flex shrink-0 flex-col items-end gap-1.5 pt-0.5'>
-                      <div className='dw-ap-meter' aria-hidden='true'>
-                        {KEY_FIELDS.map((field) => (
-                          <span
+                    <div
+                      className='dw-ap-meter'
+                      role='meter'
+                      aria-label={t('alias.localKeys')}
+                      aria-valuemin={0}
+                      aria-valuemax={KEY_FIELDS.length}
+                      aria-valuenow={savedKeyCount}
+                    >
+                      <svg viewBox='0 0 48 48' className='absolute inset-0' fill='none' aria-hidden>
+                        {KEY_FIELDS.map((field, index) => (
+                          <circle
                             key={field}
-                            className={`dw-ap-meter__bar${savedKeys[field] ? ' dw-ap-meter__bar--on' : ''}`}
+                            cx='24'
+                            cy='24'
+                            r='21'
+                            pathLength='100'
+                            strokeDasharray='29 71'
+                            strokeWidth='3'
+                            strokeLinecap='round'
+                            transform={`rotate(${index * 120 - 82} 24 24)`}
+                            stroke={savedKeys[field] ? 'var(--success)' : 'var(--dw-rule)'}
                           />
                         ))}
-                      </div>
-                      <span className='font-mono text-[11px] leading-none font-medium tabular-nums text-[var(--dw-muted)]'>
-                        {savedKeyCount}/3
-                      </span>
+                      </svg>
+                      {savedKeyCount}/{KEY_FIELDS.length}
                     </div>
                   </div>
                   {KEY_FIELDS.map((field) => {
                     const value = savedKeys[field]
                     const FieldIcon = keyIcons[field]
                     return (
-                      <div key={field} className='border-t border-[var(--dw-rule)] px-4 py-3'>
-                        <div className='flex items-center justify-between gap-3'>
-                          <div className='flex min-w-0 flex-1 items-center gap-3'>
-                            <span
-                              aria-hidden
-                              className='flex size-9 shrink-0 items-center justify-center rounded-xl border border-[var(--dw-rule)] bg-[var(--dw-tint)] text-[var(--dw-muted)]'
-                            >
-                              <FieldIcon size={16} strokeWidth={1.75} />
-                            </span>
-                            <div className='min-w-0 flex-1'>
-                              <div className='flex items-center gap-2'>
-                                <p className='text-sm font-medium text-[var(--dw-text)]'>{keyLabels[field]}</p>
-                                <span
-                                  aria-hidden
-                                  className={
-                                    value
-                                      ? 'size-1.5 shrink-0 rounded-full bg-[var(--success)]'
-                                      : 'size-1.5 shrink-0 rounded-full border border-[var(--dw-rule-strong)]'
-                                  }
-                                />
-                              </div>
-                              {!value ? (
-                                <p className='mt-0.5 text-xs text-[var(--dw-muted)]'>{t('ownAlias.notSet')}</p>
-                              ) : null}
-                            </div>
-                          </div>
-                          {value ? (
+                      <div key={field} className='dw-ap-key-row'>
+                        <span aria-hidden className={`dw-ap-key-icon${value ? ' dw-ap-key-icon--saved' : ''}`}>
+                          <FieldIcon size={18} strokeWidth={1.75} />
+                        </span>
+                        {value ? (
+                          <>
+                            <details key={value} className='dw-ap-key-details'>
+                              <summary className='dw-ap-key-summary'>
+                                <span className='min-w-0'>
+                                  <span className='block text-sm font-medium text-[var(--dw-text)]'>
+                                    {keyLabels[field]}
+                                  </span>
+                                  <span className='block font-mono text-xs wrap-anywhere'>
+                                    {value.slice(0, 10)}…{value.slice(-8)}
+                                  </span>
+                                </span>
+                                <ChevronDown size={15} strokeWidth={1.75} aria-hidden className='dw-ap-key-chevron' />
+                              </summary>
+                              <p
+                                className='dw-ap-well mt-2 px-2.5 py-2 font-mono text-xs break-all select-all'
+                                data-testid={`alias-saved-${field}`}
+                              >
+                                {value}
+                              </p>
+                            </details>
                             <button
                               type='button'
                               aria-label={t('alias.keysCopyAria', { label: keyFieldLabel(field) })}
@@ -1646,24 +1635,13 @@ export default function AliasPanel() {
                                 <Copy size={17} strokeWidth={1.75} aria-hidden />
                               )}
                             </button>
-                          ) : null}
-                        </div>
-                        {value ? (
-                          <details key={value} className='dw-ap-key-details mt-2'>
-                            <summary className='dw-ap-key-summary'>
-                              <span className='truncate'>
-                                {value.slice(0, 10)}…{value.slice(-8)}
-                              </span>
-                              <ChevronDown size={14} strokeWidth={1.75} aria-hidden className='dw-ap-key-chevron' />
-                            </summary>
-                            <p
-                              className='dw-ap-well mt-2 px-2.5 py-2 font-mono text-xs break-all select-all'
-                              data-testid={`alias-saved-${field}`}
-                            >
-                              {value}
-                            </p>
-                          </details>
-                        ) : null}
+                          </>
+                        ) : (
+                          <div className='flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5'>
+                            <p className='text-sm font-medium text-[var(--dw-text)]'>{keyLabels[field]}</p>
+                            <p className='text-xs text-[var(--dw-muted)]'>{t('ownAlias.notSet')}</p>
+                          </div>
+                        )}
                       </div>
                     )
                   })}

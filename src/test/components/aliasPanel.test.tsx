@@ -262,6 +262,12 @@ describe('AliasPanel', () => {
     const aliasInput = screen.getByTestId('alias-claim-name-input')
     expect(aliasInput).toHaveAttribute('placeholder', 'chelo')
     expect(aliasInput).toHaveValue('')
+    fireEvent.change(aliasInput, { target: { value: 'alice-' } })
+    expect(aliasInput).toHaveAttribute('aria-invalid', 'true')
+    expect(aliasInput).toHaveAccessibleDescription(/no leading or trailing hyphen/)
+    fireEvent.change(aliasInput, { target: { value: 'alice' } })
+    expect(aliasInput).toHaveAttribute('aria-invalid', 'false')
+    expect(aliasInput).toHaveAccessibleDescription(/wallet\.example\.com/)
 
     fireEvent.click(screen.getByTestId('alias-tab-keys'))
     const identityInput = screen.getByTestId('alias-input-identityPubkey')
@@ -527,6 +533,10 @@ describe('AliasPanel', () => {
     const view = renderPanel({ walletPubkey: IDENTITY_PUBKEY, network: 'bitcoin' })
     fireEvent.click(screen.getByTestId('alias-open-keys'))
 
+    const localKeys = screen.getByRole('meter', { name: 'Local keys' })
+    expect(localKeys).toHaveAttribute('aria-valuenow', '0')
+    expect(localKeys).toHaveAttribute('aria-valuemax', '3')
+
     // Invalid key blocks save and reveals the closed manual settings.
     fireEvent.change(screen.getByTestId('alias-input-identityPubkey'), { target: { value: 'a'.repeat(64) } })
     fireEvent.click(screen.getByTestId('alias-save-keys'))
@@ -543,6 +553,7 @@ describe('AliasPanel', () => {
     fireEvent.click(screen.getByTestId('alias-save-keys'))
 
     expect(fetchMock).not.toHaveBeenCalled()
+    expect(localKeys).toHaveAttribute('aria-valuenow', '3')
     expect(screen.getByTestId('alias-saved-keys')).toHaveTextContent('Saved on this device')
     expect(screen.getByTestId('alias-saved-identityPubkey')).toHaveTextContent(IDENTITY_PUBKEY)
     expect(screen.getByTestId('alias-saved-lightningReceiverPubkey')).toHaveTextContent(RECEIVER_PUBKEY)
@@ -565,6 +576,7 @@ describe('AliasPanel', () => {
     // Remove one key and save explicitly.
     fireEvent.click(screen.getByTestId('alias-remove-lightningReceiverPubkey'))
     fireEvent.click(screen.getByTestId('alias-save-keys'))
+    expect(localKeys).toHaveAttribute('aria-valuenow', '2')
     expect(screen.queryByTestId('alias-saved-lightningReceiverPubkey')).not.toBeInTheDocument()
     expect(screen.getByTestId('alias-saved-identityPubkey')).toHaveTextContent(IDENTITY_PUBKEY)
 

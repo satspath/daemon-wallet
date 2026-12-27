@@ -1,5 +1,6 @@
 import { type ChangeEvent, type CSSProperties, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Bitcoin, Check, Crown, Fingerprint, Orbit, X, Zap } from 'lucide-react'
+import AliasAddress from '../../components/AliasAddress'
 import Button from '../../components/Button'
 import ButtonsOnBottom from '../../components/ButtonsOnBottom'
 import Content from '../../components/Content'
@@ -164,7 +165,7 @@ export default function AliasCreate() {
         <Padded>
           <div className='own-alias-body'>
             <div className='own-alias-stepper dw-ap-enter' style={stagger(0)}>
-              <ol className='dw-ap-steps' aria-label={stepTitle}>
+              <ol className='dw-ap-steps dw-ap-claim-steps' aria-label={stepTitle}>
                 {STEPS.map((s, idx) => {
                   const isActive = idx === stepIndex
                   const isDone = idx < stepIndex
@@ -230,12 +231,7 @@ export default function AliasCreate() {
                       </div>
                     ) : null}
                   </div>
-                  <p className='own-alias-preview-plate__alias' aria-hidden='true'>
-                    <span className={name ? 'own-alias-preview-plate__name' : 'own-alias-preview-plate__placeholder'}>
-                      {name || 'alias'}
-                    </span>
-                    <span className='own-alias-preview-plate__domain'>@{domain}</span>
-                  </p>
+                  <AliasAddress name={name} domain={domain} placeholder='alias' />
                   {nameStatus ? (
                     <div className='own-alias-preview-plate__status'>
                       <p className={'own-alias-status own-alias-status--' + availability} aria-live='polite'>
@@ -253,7 +249,9 @@ export default function AliasCreate() {
                     maxLength={63}
                     onChange={(v: string) => setName(v.trim().toLowerCase())}
                     error={name && !validName ? t('ownAlias.errInvalidName') : undefined}
-                    right={<span className='own-alias-suffix'>@{domain}</span>}
+                    right={
+                      <span className='font-mono text-xs tabular-nums text-[var(--dw-muted)]'>{name.length}/63</span>
+                    }
                     testId='alias-name'
                   />
                 </div>

@@ -147,14 +147,6 @@ html.palette-dark .own-alias .sp-segmented__tab--active {
   }
 }
 
-.own-alias-suffix {
-  color: var(--dw-muted);
-  font-family: var(--font-family-mono);
-  font-size: 0.75rem;
-  white-space: nowrap;
-  padding-right: 0.25rem;
-}
-
 /* -------------------------------------------------------------------------- */
 /* Editorial 3-step progress bar                                              */
 /* -------------------------------------------------------------------------- */
@@ -253,35 +245,6 @@ html.palette-dark .own-alias .sp-segmented__tab--active {
 html.palette-dark .own-alias-founders-pill {
   border-color: color-mix(in srgb, var(--dw-founders) 46%, var(--dw-plate-rim));
   background: color-mix(in srgb, var(--dw-founders) 16%, var(--dw-plate-bg));
-}
-
-.own-alias-preview-plate__alias {
-  margin: 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0;
-  font-family: var(--font-family-mono);
-  font-size: clamp(1.125rem, 4.8vw, 1.375rem);
-  font-weight: 600;
-  letter-spacing: -0.025em;
-  line-height: 1.25;
-  overflow-wrap: anywhere;
-}
-
-.own-alias-preview-plate__name {
-  font-weight: 600;
-  color: var(--dw-text);
-}
-
-.own-alias-preview-plate__placeholder {
-  font-weight: 400;
-  color: color-mix(in srgb, var(--dw-muted) 62%, transparent);
-}
-
-.own-alias-preview-plate__domain {
-  font-weight: 400;
-  color: var(--dw-muted);
 }
 
 .own-alias-preview-plate__status {
