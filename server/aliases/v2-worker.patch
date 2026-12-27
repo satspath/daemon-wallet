@@ -15,7 +15,7 @@
            } catch (error) {
 @@ -331,2 +339,3 @@
        if (!root && path.startsWith("/api/admin/dns/")) return adminDns(request, env, slot);
-+      const aliasV2 = { slot, isProtectedName: (name, host) => isProtectedName(name) || retired(name + "@" + host), checkHost: host => checkPublic(host, providerRequest, fetch) };
++      const aliasV2 = { slot, verifyOwner, isProtectedName: (name, host) => isProtectedName(name) || retired(name + "@" + host), checkHost: host => checkPublic(host, providerRequest, fetch) };
        const lightning = /^\/\.well-known\/lnurlp\/([a-z0-9-]{1,63})$/.exec(
 @@ -335,2 +344,4 @@
        if (lightning) {

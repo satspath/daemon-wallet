@@ -20,6 +20,8 @@ export interface AliasRecord {
 
 /** Stored on this device. `routes` keeps the descriptor so more addresses can be derived; it is never sent. */
 export interface AliasSession {
+  /** Live status at wallet-backed sign-in. This credential has no payment authority. */
+  walletRails?: { ark: boolean; lightning: boolean; onchain: boolean }
   alias: string
   name: string
   domain: string
@@ -90,6 +92,11 @@ export const aliasServiceAvailable = (
   return mode === 'true' || (mode === 'preview' && new URLSearchParams(loc.search).get('alias-preview') === '1')
 }
 
+// The preview build exposes an explicit entry in Settings without changing onboarding.
+export const walletAliasAvailable = () =>
+  aliasServiceAvailable() ||
+  (import.meta.env.VITE_ALIAS_V2 === 'preview' && window.location.origin === 'https://daemon.satspath.com')
+
 export const bip353Available = (loc: Pick<Location, 'protocol' | 'hostname'> = window.location): boolean =>
   aliasServiceAvailable(loc) ||
   (import.meta.env.VITE_BIP353 === 'true' && loc.protocol === 'https:' && loc.hostname === 'daemon.satspath.com')
@@ -100,8 +107,27 @@ export const passkeysSupported = (): boolean =>
 // ---------------------------------------------------------------------------
 // Session
 
+// Keep wallet sessions separate from standalone sessions and from other wallets.
+const walletSessions = new WeakMap<object, AliasSession>()
+let linkedSession: AliasSession | undefined
+export const walletAliasSession = (wallet: object) => walletSessions.get(wallet)
+export function storeSession(session: AliasSession, wallet?: object) {
+  if (wallet) walletSessions.set(wallet, session)
+  else if (session.walletRails) linkedSession = session
+  else {
+    linkedSession = undefined
+    saveAliasSession(session)
+  }
+}
+export function endSession(wallet?: object) {
+  if (wallet) walletSessions.delete(wallet)
+  else if (linkedSession) linkedSession = undefined
+  else clearAliasSession()
+}
+
 export const readAliasSession = (storage: Storage | undefined = globalThis.localStorage): AliasSession | undefined => {
   try {
+    if (linkedSession) return linkedSession
     const raw = storage?.getItem(ALIAS_SESSION_KEY)
     if (!raw) return
     const s = JSON.parse(raw) as AliasSession
@@ -222,7 +248,8 @@ export { challengeFor as aliasChallenge, nonce as aliasNonce, request as aliasRe
 
 /** One-time passkey approval of exactly this action and payload. */
 export async function signWithAliasPasskey(session: AliasSession, action: string, payload: unknown) {
-  if (!aliasServiceAvailable()) throw new AliasControlFailure('preview_host')
+  if (session.walletRails) throw new AliasControlFailure('forbidden')
+  if (!walletAliasAvailable()) throw new AliasControlFailure('preview_host')
   const n = await nonce()
   return {
     nonce: n,
@@ -257,23 +284,7 @@ export async function checkNewDestinations(next: ExternalRoutes, prev: ExternalR
     if (!known.includes(address)) await request('/lightning?address=' + encodeURIComponent(address))
 }
 
-/** Creates the control passkey bound to exactly these routes and registers the alias. */
-export async function createAlias(opts: {
-  name: string
-  domain: string
-  routes: ExternalRoutes
-  foundersCode?: string
-  rpId?: string
-}): Promise<AliasSession> {
-  if (!passkeysSupported()) throw new AliasControlFailure('unsupported')
-  if (!aliasServiceAvailable()) throw new AliasControlFailure('preview_host')
-  const { name, domain, routes, foundersCode } = opts
-  const rpId = opts.rpId ?? window.location.hostname
-  const alias = `${name}@${domain}`
-  const published = publicRoutes(routes)
-  const n = await nonce()
-  const challenge = await challengeFor('register', n, { name, domain, routes: published })
-
+export async function createAliasCredential(alias: string, rpId: string, challenge: Uint8Array) {
   let cred: PublicKeyCredential | null
   try {
     cred = (await navigator.credentials.create({
@@ -300,6 +311,35 @@ export async function createAlias(opts: {
   const authData = r.getAuthenticatorData?.()
   if (!publicKey || !authData || (alg !== -7 && alg !== -257)) throw new AliasControlFailure('unsupported')
 
+  return {
+    credential: { id: b64(cred.rawId), publicKey: b64(publicKey), alg },
+    clientDataJSON: b64(r.clientDataJSON),
+    authenticatorData: b64(authData),
+  }
+}
+
+/** Creates the control passkey bound to exactly these routes and registers the alias. */
+export async function createAlias(opts: {
+  name: string
+  domain: string
+  routes: ExternalRoutes
+  foundersCode?: string
+  wallet?: object
+  isCurrent?: () => boolean
+  rpId?: string
+}): Promise<AliasSession> {
+  if (!passkeysSupported()) throw new AliasControlFailure('unsupported')
+  if (!walletAliasAvailable()) throw new AliasControlFailure('preview_host')
+  const { name, domain, routes, foundersCode } = opts
+  const rpId = opts.rpId ?? window.location.hostname
+  const alias = `${name}@${domain}`
+  const published = publicRoutes(routes)
+  const n = await nonce()
+  const challenge = await challengeFor('register', n, { name, domain, routes: published })
+
+  if (opts.isCurrent && !opts.isCurrent()) throw new AliasControlFailure('cancelled')
+  const attestation = await createAliasCredential(alias, rpId, challenge)
+  if (opts.isCurrent && !opts.isCurrent()) throw new AliasControlFailure('cancelled')
   const record = await request<AliasRecord>('/register', {
     method: 'POST',
     body: {
@@ -308,28 +348,31 @@ export async function createAlias(opts: {
       routes: published,
       nonce: n,
       foundersCode: foundersCode || undefined,
-      credential: { id: b64(cred.rawId), publicKey: b64(publicKey), alg },
-      clientDataJSON: b64(r.clientDataJSON),
-      authenticatorData: b64(authData),
+      ...attestation,
     },
   })
   const session: AliasSession = {
     alias: record.alias,
     name,
     domain,
-    credentialId: b64(cred.rawId),
+    credentialId: attestation.credential.id,
     rpId,
     revision: record.revision,
     routes,
     addressIndex: 0,
   }
-  saveAliasSession(session)
+  storeSession(session, opts.wallet)
   return session
 }
 
 /** Publishes new routes, signed by the alias passkey. */
-export async function updateAliasRoutes(session: AliasSession, routes: ExternalRoutes): Promise<AliasSession> {
-  if (!aliasServiceAvailable()) throw new AliasControlFailure('preview_host')
+export async function updateAliasRoutes(
+  session: AliasSession,
+  routes: ExternalRoutes,
+  wallet?: object,
+): Promise<AliasSession> {
+  if (session.walletRails) throw new AliasControlFailure('forbidden')
+  if (!walletAliasAvailable()) throw new AliasControlFailure('preview_host')
   const published = publicRoutes(routes)
   const n = await nonce()
   const payload = {
@@ -341,17 +384,26 @@ export async function updateAliasRoutes(session: AliasSession, routes: ExternalR
   const assertion = await assert(session.rpId, await challengeFor('update', n, payload), session.credentialId)
   const record = await request<AliasRecord>('/update', { method: 'POST', body: { ...payload, nonce: n, assertion } })
   const next: AliasSession = { ...session, revision: record.revision, routes, addressIndex: 0 }
-  saveAliasSession(next)
+  storeSession(next, wallet)
   return next
 }
 
 /** Signs in on a new device: the passkey identifies its alias. */
-export async function signInWithAliasPasskey(rpId: string = window.location.hostname): Promise<AliasSession> {
+export async function signInWithAliasPasskey(
+  rpId: string = window.location.hostname,
+  wallet?: object,
+): Promise<AliasSession> {
   if (!passkeysSupported()) throw new AliasControlFailure('unsupported')
-  if (!aliasServiceAvailable()) throw new AliasControlFailure('preview_host')
+  if (!walletAliasAvailable()) throw new AliasControlFailure('preview_host')
   const n = await nonce()
   const assertion = await assert(rpId, await challengeFor('login', n, {}))
-  const record = await request<AliasRecord>('/login', { method: 'POST', body: { nonce: n, assertion } })
+  const record = await request<AliasRecord | { alias: string; walletRails: NonNullable<AliasSession['walletRails']> }>(
+    '/login',
+    {
+      method: 'POST',
+      body: { nonce: n, assertion },
+    },
+  )
   const at = record.alias.indexOf('@')
   const session: AliasSession = {
     alias: record.alias,
@@ -359,10 +411,11 @@ export async function signInWithAliasPasskey(rpId: string = window.location.host
     domain: record.alias.slice(at + 1),
     credentialId: assertion.credentialId,
     rpId,
-    revision: record.revision,
-    routes: routesFromRecord(record.routes),
+    ...('walletRails' in record
+      ? { walletRails: record.walletRails, revision: 0, routes: {} }
+      : { revision: record.revision, routes: routesFromRecord(record.routes) }),
     addressIndex: 0,
   }
-  saveAliasSession(session)
+  storeSession(session, wallet)
   return session
 }

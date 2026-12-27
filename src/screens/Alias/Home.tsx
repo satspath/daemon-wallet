@@ -1,4 +1,5 @@
-import { type CSSProperties, useContext, useEffect, useMemo, useState } from 'react'
+import { WalletContext } from '../../providers/wallet'
+import { type CSSProperties, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowDown, Bitcoin, Check, Copy, LogOut, Orbit, Pencil, RefreshCw, Zap } from 'lucide-react'
 import Bip353Panel from '../../components/Bip353Panel'
 import Button from '../../components/Button'
@@ -16,9 +17,10 @@ import { copyToClipboard } from '../../lib/clipboard'
 import {
   AliasControlFailure,
   checkNewDestinations,
-  clearAliasSession,
+  endSession,
+  walletAliasSession,
   readAliasSession,
-  saveAliasSession,
+  storeSession,
   updateAliasRoutes,
   type AliasSession,
 } from '../../lib/aliasControl'
@@ -114,8 +116,14 @@ const ArkIcon = ({ size }: { size: number }) => <Orbit size={size} strokeWidth={
 
 export default function AliasHome() {
   const { navigate } = useContext(NavigationContext)
+  const { wallet, svcWallet } = useContext(WalletContext)
+  const inside = !!wallet.pubkey
+  const exit = () => navigate(inside ? Pages.Settings : Pages.Init)
+  const scope = useRef(inside ? svcWallet : null)
   const { t } = useTranslation()
-  const [session, setSession] = useState<AliasSession | undefined>(() => readAliasSession())
+  const [session, setSession] = useState<AliasSession | undefined>(() =>
+    inside ? (svcWallet ? walletAliasSession(svcWallet) : undefined) : readAliasSession(),
+  )
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState<RoutesDraft>({ onchain: '', lightning: '', ark: '' })
   const [showErrors, setShowErrors] = useState(false)
@@ -127,7 +135,7 @@ export default function AliasHome() {
   const [copied, setCopied] = useState<'alias' | 'request' | ''>('')
 
   useEffect(() => {
-    if (!session) navigate(Pages.Init)
+    if (!session) exit()
   }, [session])
 
   const addresses = useMemo(() => (session ? (publicRoutes(session.routes).onchain?.addresses ?? []) : []), [session])
@@ -147,7 +155,7 @@ export default function AliasHome() {
   })
   const descriptorMissing = session?.routes.onchain?.kind === 'descriptor' && !session.routes.onchain.descriptor
 
-  if (!session) return null
+  if (!session || scope.current !== (inside ? svcWallet : null)) return null
 
   const copy = async (what: 'alias' | 'request', text: string) => {
     if (await copyToClipboard(text)) {
@@ -158,7 +166,7 @@ export default function AliasHome() {
 
   const nextAddress = () => {
     const next = { ...session, addressIndex: (index + 1) % addresses.length }
-    saveAliasSession(next)
+    storeSession(next, inside ? svcWallet : undefined)
     setSession(next)
   }
 
@@ -204,7 +212,7 @@ export default function AliasHome() {
     setSaving(true)
     setError('')
     try {
-      setSession(await updateAliasRoutes(session, proposed))
+      setSession(await updateAliasRoutes(session, proposed, inside ? svcWallet : undefined))
       setProposed(undefined)
       setEditing(false)
       setNotice(t('ownAlias.published'))
@@ -216,8 +224,47 @@ export default function AliasHome() {
   }
 
   const signOut = () => {
-    clearAliasSession()
+    endSession(inside ? svcWallet : undefined)
     setSession(undefined)
+  }
+
+  if (session.walletRails) {
+    const rails = session.walletRails
+    return (
+      <div className='dw-init-sub-surface own-alias'>
+        <Header text={t('ownAlias.homeTitle')} back={inside ? signOut : undefined} />
+        <Content noRefresh>
+          <Padded>
+            <div className='own-alias-body'>
+              <h2 className='break-all font-mono text-lg font-semibold'>{session.alias}</h2>
+              <p className='text-sm leading-relaxed text-[var(--dw-muted)]'>{t('alias.accessScope')}</p>
+              <dl className='own-alias-ledger'>
+                {(['ark', 'lightning', 'onchain'] as const).map((rail) => (
+                  <div className='own-alias-ledger__row' key={rail}>
+                    <dt>
+                      {t(
+                        rail === 'ark'
+                          ? 'ownAlias.arkTitle'
+                          : rail === 'lightning'
+                            ? 'ownAlias.lightningTitle'
+                            : 'ownAlias.onchainTitle',
+                      )}
+                    </dt>
+                    <dd>{rails[rail] ? t('alias.accessOn') : t('ownAlias.off')}</dd>
+                  </div>
+                ))}
+              </dl>
+              <Button
+                secondary
+                label={copied ? t('ownAlias.copied') : t('ownAlias.copyAlias')}
+                onClick={() => void copy('alias', session.alias)}
+              />
+              <Button clear label={t('alias.accessLogout')} onClick={signOut} />
+            </div>
+          </Padded>
+        </Content>
+      </div>
+    )
   }
 
   const qrCaption = onlyLightning
@@ -236,7 +283,7 @@ export default function AliasHome() {
     <div className='dw-init-sub-surface own-alias'>
       <Header
         text={proposed ? t('ownAlias.changeTitle') : editing ? t('ownAlias.editRoutes') : t('ownAlias.homeTitle')}
-        back={editing && !saving ? back : undefined}
+        back={saving ? undefined : editing ? back : inside ? exit : undefined}
       />
       <Content noRefresh>
         <Padded>
