@@ -334,7 +334,7 @@ export const translations = {
       qrOnchain: 'On-chain only',
       qrArk: 'Ark only',
       aliasName: 'Your alias',
-      qrArkBitcoin: 'Bitcoin + Ark',
+      qrArkBitcoin: 'Bitcoin or Ark',
       shareArk:
         'For Ark, share the Ark QR or copy its payment request. The alias alone may not resolve to your Ark address.',
       newAddress: 'Next address',
@@ -1943,7 +1943,7 @@ export const translations = {
       qrOnchain: 'Solo onchain',
       qrArk: 'Solo Ark',
       aliasName: 'Tu alias',
-      qrArkBitcoin: 'Bitcoin + Ark',
+      qrArkBitcoin: 'Bitcoin o Ark',
       shareArk:
         'Para cobrar por Ark, compartí el QR de Ark o copiá su solicitud de pago. El alias por sí solo puede no indicar tu dirección Ark.',
       newAddress: 'Siguiente dirección',
@@ -3569,7 +3569,7 @@ export const translations = {
       qrOnchain: 'Somente onchain',
       qrArk: 'Somente Ark',
       aliasName: 'Seu apelido',
-      qrArkBitcoin: 'Bitcoin + Ark',
+      qrArkBitcoin: 'Bitcoin ou Ark',
       shareArk:
         'Para receber via Ark, compartilhe o QR do Ark ou copie a solicitação de pagamento. O apelido sozinho pode não indicar seu endereço Ark.',
       newAddress: 'Próximo endereço',
