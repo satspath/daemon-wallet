@@ -103,7 +103,7 @@ jobs:
       env:
         VITE_OPERATOR_URL: https://arkade.computer
         BIP353: ${{ vars.BIP353 || 'off' }}
-        VITE_ALIAS_V2: ${{ vars.WALLET_ALIAS_V2 == 'true' }}
+        VITE_ALIAS_V2: ${{ vars.WALLET_ALIAS_V2 == 'preview' && 'preview' || vars.WALLET_ALIAS_V2 == 'true' }}
       run: |
         [[ "$BIP353" =~ ^(on|off|withdraw)$ ]]
         export VITE_BIP353=false
@@ -178,7 +178,7 @@ jobs:
         id: revision
         env:
           GH_TOKEN: ${{ github.token }}
-          DEPLOY_WORKER: ${{ needs.test.outputs.alias_v2 == 'true' || needs.test.outputs.bip353 == 'on' || needs.test.outputs.bip353 == 'withdraw' || vars.WALLET_DEPLOY_WORKER == 'true' }}
+          DEPLOY_WORKER: ${{ needs.test.outputs.alias_v2 == 'true' || needs.test.outputs.alias_v2 == 'preview' || needs.test.outputs.bip353 == 'on' || needs.test.outputs.bip353 == 'withdraw' || vars.WALLET_DEPLOY_WORKER == 'true' }}
         run: |
           head_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/master" --jq .sha)
           if [[ "$head_sha" == "$GITHUB_SHA" ]]; then
