@@ -191,6 +191,7 @@ jobs:
         if: steps.revision.outputs.worker == 'true'
         env:
           BIP353: ${{ needs.test.outputs.bip353 }}
+          LIGHTNING_DELEGATION: ${{ vars.WALLET_LIGHTNING_DELEGATION == 'on' && 'on' || 'off' }}
           WALLET_WORKER_SOURCE: ${{ vars.WALLET_WORKER_SOURCE }}
           RELEASE_CHECK_TOKEN: ${{ secrets.RELEASE_CHECK_TOKEN }}
           GH_TOKEN: ${{ secrets.WALLET_WORKER_READ_TOKEN }}

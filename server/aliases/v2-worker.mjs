@@ -9,6 +9,7 @@ const HOSTS = [RP_ID, 'satspath.com']
 // get a new set of headers, so neither can be supplied from outside.
 const ROUTE_URL = 'https://registry.internal/lightning/'
 const AUTH_URL = 'https://registry.internal/bip353/'
+const LEGACY_URL = 'https://registry.internal/reserve-legacy'
 const CHECKS = 'x-lightning-checks'
 const EXPIRY_BATCH = 64 // Two keys per challenge, up to 128 deletes per call.
 const error = (status, code) => aliasJson(status, { error: code })
@@ -101,7 +102,10 @@ export async function handleAliasV2(request, env, { slot, isProtectedName, check
     }
 
     // The legacy directory owns these names even when the v2 database is empty.
-    if (target && (isProtectedName(target.name) || (await slot(env, target.name, target.domain).get()))) {
+    if (
+      target &&
+      (isProtectedName(target.name, target.domain) || (await slot(env, target.name, target.domain).get()))
+    ) {
       return method === 'GET' ? aliasJson(200, { alias: target.alias, available: false }) : error(409, 'taken')
     }
 
@@ -126,7 +130,7 @@ export async function payAliasV2(request, env, { slot, isProtectedName, checkHos
   if (!name || !HOSTS.includes(hostname) || !resolver) return null
   let route
   try {
-    if (isProtectedName(name) || (await slot(env, name, hostname).get())) return null
+    if (isProtectedName(name, hostname) || (await slot(env, name, hostname).get())) return null
     const registry = env.ALIAS_V2.get(env.ALIAS_V2.idFromName('registry'))
     const response = await registry.fetch(ROUTE_URL + name + '@' + hostname)
     if (response.status !== 200) return null
@@ -150,6 +154,16 @@ export async function hasLightningV2(env, alias) {
   if (response.status !== 200) throw new Error('alias_v2')
   const route = await response.json()
   return Boolean(route) && route.enabled !== false
+}
+
+// Only authenticated, validated V1 writers call this. The marker assigns a namespace,
+// not an owner. A failed publication can retry through V1 without opening a V2 race.
+export async function reserveLegacy(env, name, domain) {
+  const registry = env.ALIAS_V2.get(env.ALIAS_V2.idFromName('registry'))
+  const response = await registry.fetch(LEGACY_URL, { method: 'POST', body: JSON.stringify({ name, domain }) })
+  if (response.status === 409) return false
+  if (response.status !== 204) throw new Error('alias_v2')
+  return true
 }
 
 /** For the v1 registration: it must refuse names held here. Throws if the registry cannot answer. */
@@ -182,6 +196,15 @@ export class AliasV2 {
   }
 
   async fetch(request) {
+    if (request.url === LEGACY_URL && request.method === 'POST') {
+      const target = registrationTarget(await request.json())
+      if (!target) return error(400, 'invalid_alias')
+      return this.storage.transaction(async (tx) => {
+        if (await tx.get('alias:' + target.alias)) return new Response(null, { status: 409 })
+        await tx.put('legacy:' + target.alias, true)
+        return new Response(null, { status: 204 })
+      })
+    }
     if (request.url.startsWith(ROUTE_URL)) {
       const rec = await this.storage.get('alias:' + request.url.slice(ROUTE_URL.length))
       return rec ? Response.json(rec.routes.lightning ?? null) : new Response(null, { status: 404 })
@@ -207,6 +230,7 @@ export class AliasV2 {
         rpId: RP_ID,
         origins: [ORIGIN],
         foundersCode: this.env.FOUNDERS_CODE,
+        isReserved: (name, domain) => tx.get('legacy:' + name + '@' + domain),
         lightning: {
           async resolveAddress(address) {
             const result = Object.hasOwn(checks, address) ? checks[address] : 'lightning_unavailable'

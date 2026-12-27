@@ -50,7 +50,7 @@ flowchart LR
   end
 ```
 
-> **Important patch wiring gap:** `server/aliases/v2-worker.patch` does **not** wire `payAliasV2` before `/.well-known/lnurlp/:name`, does **not** wire `takenInV2` into v1 registration/transfer, and does **not** pass `checkHost` or `fetchImpl` to `handleAliasV2`. Those three integrations are manual private-repo steps in `satspath/daemon-wallet-worker` (see [Lightning Delegation](./lightning-delegation.md)).
+> The release patch wires both LNURL hosts, provider validation, V1 reservations and transfer checks. See [Lightning delegation](./lightning-delegation.md).
 
 ### Master Endpoint Summary Table
 
@@ -96,7 +96,7 @@ All v1 API endpoints live behind the `if (root) return jsonErr(404, "Not found")
 
 Registers a mainnet pilot alias on `daemon.satspath.com` (public registration without a Founders or tester code when `arkAddress` is provided).
 
-- **Visibility:** Client validation (`src/lib/aliasClaim.ts`) and patch hunks (`worker.patch`, `bolt12.patch`, `hosted-lightning.patch`) are public. The `founderClaim` handler, `MAX_CLAIM_BYTES`, `DAEMON_LIMIT` config, CORS/cache headers, directory capacity limit (`507`), and `takenInV2` call site live in **private** `satspath/daemon-wallet-worker`.
+- **Visibility:** Client validation (`src/lib/aliasClaim.ts`) and patch hunks (`worker.patch`, `bolt12.patch`, `hosted-lightning.patch`) are public. The `founderClaim` handler, `MAX_CLAIM_BYTES`, `DAEMON_LIMIT` config, CORS/cache headers, directory capacity limit (`507`) live in **private** `satspath/daemon-wallet-worker`.
 - **Origin & transport:** Exact `https://daemon.satspath.com` (port `""` or `"443"`), `mode: 'same-origin'`, `credentials: 'same-origin'`, `redirect: 'error'`, client timeout `70_000` ms (`src/components/AliasPanel.tsx:622`).
 - **Request JSON** (`readClaimJson` cap raised to `5120` bytes in `bolt12.patch:60` for `/register` and `/founders`):
   - `name`: alias label
@@ -733,5 +733,5 @@ sequenceDiagram
 | Wallet Identity QR (`satspath-id:1:`) | In `owner-preview` builds, enforces strict payer pinning for `bitcoin` + `satspath.com` aliases (`ark`/`onchain` only). | Production builds are **issuance-only** (`MODE !== "owner-preview"`), reject scanned `satspath-id:` QRs, and **never** bind Lightning invoices to `satspath-id:`. |
 | Asset proxy & CSP | Strips caller headers/cookies/queries, rejects `.map`, falls back `_wallet` → `_previous/assets/*` → `env.ASSETS`, and locks CSP to bundled `_headers`. | Does **not** trust origin `Set-Cookie`/`Content-Security-Policy` headers, does **not** install `satspath-bridge`, and VPS rollbacks do **not** roll back Worker DO migrations. |
 | `daemon-release-check` | Runs only on `403` + `cf-mitigated: challenge` with `timingSafeEqual` Bearer auth and never forwards caller payloads. | Does **not** test public DNS, TLS, WAF/Bot Fight Mode, mutating alias/BIP-353 flows, or HTTP delivery of `wallet-service-worker.mjs`, `manifest.json`, or `.wasm`. |
-| `v2-worker.patch` & `transfer.mjs` | Adds `AliasV2`, `AliasBip353`, `ALIAS_V2_LIMIT`, `fetch_redirect_error`, and `?method=ark`. | Does **not** wire `payAliasV2`, `takenInV2`, or `checkHost`; `transfer.mjs` does **not** include `rails/v3` `publicKeys` validation and uses `content-length` + `req.json()` on `transfer()`. |
+| `v2-worker.patch` & `transfer.mjs` | Adds `AliasV2`, `AliasBip353`, `ALIAS_V2_LIMIT`, `fetch_redirect_error`, and `?method=ark`. | Wires delegation and shared name reservations. `transfer.mjs` does **not** include `rails/v3` `publicKeys` validation and uses `content-length` + `req.json()` on `transfer()`. |
 | `vite-plugin-alias-mock.ts` | Enables localhost development of v2 and BIP-353 flows with real Blink and Esplora calls. | Local dev only (`apply: "serve"`): `LIGHTNING_DELEGATION` defaults **ON**, no WASM DNSSEC, no rate limiting, no v1 ownership checks, and data is lost on restart. |
