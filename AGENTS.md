@@ -111,3 +111,9 @@ A task is complete when:
 - Validate only what is relevant to keep iteration fast.
 - If you discover repository-specific conventions not listed here, append them to this file.
 - Do not use bun unless we explicitly migrate to it
+
+## Production DNS Gateway
+
+- Always deploy updates and rollbacks of the production DNS gateway (`authority.py` and `gateway.py`) with `server/deploy/deploy-gateway.sh <WALLET_FULL_SHA> <WORKER_FULL_SHA>`. Use the reviewed 40-character commit IDs from both repositories. See [the deployment guide](server/deploy/README.md#production-dns-gateway-updates).
+- Never copy these files directly to production or manually approve hashes to clear a backup alert. Investigate unexpected drift before retrying.
+- Confirm the script reports a verified R2 restore before marking the deployment complete.
