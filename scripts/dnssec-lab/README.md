@@ -292,7 +292,11 @@ backend before the client requiring standardChecked. Keep legacy Cloudflare
 owner credentials available to existing BIP353 alarms during staging. Before
 delegation, enroll each existing owner as described below or use the normal
 signed withdrawal workflow. Never withdraw an owner record administratively.
-New owner registrations remain disabled outside the enrolled inventory.
+Deploy the updated authority module before enabling automatic claims in the Worker.
+New claims require a verified owner, split DNS scope and signed absence on both
+replicas. Keep existing pins for migration. Never add a pin for an empty name.
+Run `owner-check.py` with the lab dependencies to exercise both managed domains
+against isolated signed zones.
 
 ### Preserving existing BIP353 owner records
 

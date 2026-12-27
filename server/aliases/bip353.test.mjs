@@ -747,10 +747,32 @@ test('payments and the tip come from the first server while it answers, even if 
 test('registration enrolls the owner before its first DNS read', async () => {
   const publisher = memoryPublisher()
   let enrolled = false
-  publisher.enroll = async () => { enrolled = true }
+  publisher.enroll = async () => {
+    enrolled = true
+  }
   publisher.getRecord = async () => {
     assert.ok(enrolled)
     return []
   }
   await setup({ publisher }).service.register('o1', testWallet().descriptor)
+})
+
+test('expiry withdraws even during a registry outage and blocks a stale challenge', async () => {
+  let down = false
+  const env = setup({
+    config: {
+      needsOffer: async () => {
+        if (down) throw Error('offline')
+        return true
+      },
+    },
+  })
+  const wallet = testWallet()
+  await env.service.offer('o1', testOffer({ expiry: (env.world.now + 3 * DAY) / 1000 }))
+  await activate(env, wallet)
+  env.world.now += 3 * DAY
+  assert.equal(await code(env.service.register('o1', wallet.descriptor)), 'offer_required')
+  down = true
+  assert.equal((await env.service.tick()).dns.status, 'retrying')
+  assert.deepEqual(uris(env.publisher), [])
 })
