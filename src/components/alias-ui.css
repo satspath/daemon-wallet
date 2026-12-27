@@ -193,24 +193,6 @@ html.palette-dark .dw-ap-input-shell--valid:focus-within {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Vault coverage segmented meter                                             */
-/* -------------------------------------------------------------------------- */
-
-.dw-ap-meter {
-  position: relative;
-  display: grid;
-  flex: none;
-  width: 3.125rem;
-  aspect-ratio: 1;
-  place-items: center;
-  border-radius: 50%;
-  background: var(--dw-plate-bg);
-  color: var(--dw-text);
-  font: 600 0.8125rem / 1 var(--font-family-mono);
-  font-variant-numeric: tabular-nums;
-}
-
-/* -------------------------------------------------------------------------- */
 /* Eyebrow label                                                              */
 /* -------------------------------------------------------------------------- */
 
@@ -601,6 +583,21 @@ html.palette-dark .dw-ap-tab[aria-pressed='true'] {
 /* Saved Keys vault full-width inline disclosure                              */
 /* -------------------------------------------------------------------------- */
 
+#alias-panel-keys > .dw-ap-disclosure {
+  border: 0;
+  border-bottom: 1px solid var(--dw-rule);
+  border-radius: 0;
+  background: transparent;
+}
+
+#alias-panel-keys > .dw-ap-disclosure[open] {
+  background: var(--dw-plate-bg);
+}
+
+#alias-panel-keys > .dw-ap-disclosure > summary {
+  padding-inline: 0.5rem;
+}
+
 .dw-ap-key-row {
   display: grid;
   grid-template-columns: 2.75rem minmax(0, 1fr);
@@ -693,6 +690,9 @@ html.palette-dark .dw-ap-tab[aria-pressed='true'] {
 /* -------------------------------------------------------------------------- */
 
 .dw-founders.dw-ap-founders {
+  background: var(--dw-founders);
+  color: var(--dw-founders-text);
+  border-color: var(--dw-founders);
   box-shadow:
     inset 0 1px 0 rgb(255 250 243 / 0.24),
     0 3px 0 color-mix(in srgb, var(--dw-founders) 45%, var(--dw-ink));
@@ -703,50 +703,17 @@ html.palette-dark .dw-ap-tab[aria-pressed='true'] {
     transform 120ms var(--sp-ease);
 }
 
+@media (hover: hover) {
+  .dw-founders.dw-ap-founders:hover {
+    background: var(--dw-founders-hover);
+  }
+}
+
 .dw-ap-founders__medallion {
   background: rgb(0 0 0 / 0.16);
 }
 
 .dw-ap-founders__sub {
-  opacity: 0.9;
-}
-
-html.palette-dark .dw-founders.dw-ap-founders {
-  background: color-mix(in srgb, var(--dw-founders) 14%, var(--dw-plate-bg));
-  border-color: color-mix(in srgb, var(--dw-founders) 46%, var(--dw-plate-rim));
-  color: var(--dw-text);
-  box-shadow:
-    inset 0 1px 0 rgb(247 235 215 / 0.06),
-    var(--dw-plate-shadow);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  html.palette-dark .dw-founders.dw-ap-founders:hover {
-    background: color-mix(in srgb, var(--dw-founders) 20%, var(--dw-plate-bg));
-    border-color: color-mix(in srgb, var(--dw-founders) 60%, var(--dw-plate-rim));
-  }
-
-  html.palette-dark .dw-founders.dw-ap-founders:hover .dw-ap-founders__sub-domain {
-    color: var(--dw-founders);
-  }
-}
-
-html.palette-dark .dw-founders.dw-ap-founders .dw-ap-founders__medallion {
-  background: color-mix(in srgb, var(--dw-founders) 20%, transparent);
-  color: var(--dw-founders);
-}
-
-html.palette-dark .dw-founders.dw-ap-founders .dw-ap-founders__sub {
-  color: var(--dw-muted);
-  opacity: 1;
-}
-
-html.palette-dark .dw-founders.dw-ap-founders .dw-ap-founders__sub-domain {
-  color: color-mix(in srgb, var(--dw-founders) 85%, var(--dw-text));
-}
-
-html.palette-dark .dw-founders.dw-ap-founders .dw-ap-founders__chevron {
-  color: var(--dw-founders);
   opacity: 0.9;
 }
 
