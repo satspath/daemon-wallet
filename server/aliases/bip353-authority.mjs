@@ -9,13 +9,16 @@ const digest = async (uri) => {
 
 // The initial pin comes from the exact, owner-tagged parent TXT. Never adopt
 // an unrelated answer just because it happens to be signed.
-export function ownerPublisher(alias, initial, storage, authority) {
-  if (!/^[a-f0-9]{64}$/.test(initial) || !authority?.publish) throw new DnsError('dns_unavailable')
+export function ownerPublisher(alias, initial, storage, authority, automatic = false) {
+  // New claims pin absence, never a value discovered in DNS.
+  if ((automatic ? initial !== null : !/^[a-f0-9]{64}$/.test(initial)) || !authority?.publish)
+    throw new DnsError('dns_unavailable')
   const [name, host] = alias.split('@')
   const fqdn = recordName(alias)
   const key = 'bip353-authority:' + alias
   const rpc = async (args) => {
-    const r = await authority.publish({ rail: 'owner', name, host, ...args })
+    const r = await authority.publish({ rail: 'owner', name, host, ...(automatic ? { automatic: true } : {}), ...args })
+    if (r?.status === 'conflict') throw new DnsError('dns_busy')
     if (r?.status !== 'ok' || r.fqdn !== fqdn || r.uri === undefined) throw new DnsError('dns_unavailable')
     return r.uri
   }
@@ -44,9 +47,11 @@ export function ownerPublisher(alias, initial, storage, authority) {
   }
   return {
     ttl: 60,
+    automatic,
     async enroll(state) {
       if (state.alias !== alias) throw new DnsError('dns_busy')
       if (await storage.get(key)) return
+      if (automatic && (state.target || state.offer || state.dns?.uri !== null)) throw new DnsError('dns_busy')
       // Check the durable owner intent before an alarm can rotate or withdraw it.
       if ((await digest(state.dns?.uri)) !== initial) throw new DnsError('dns_busy')
       const live = await rpc({ checkOnly: true })

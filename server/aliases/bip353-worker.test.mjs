@@ -10,7 +10,7 @@ import { memoryPublisher, recordName } from './bip353-dns.mjs'
 import { testWallet } from './fixtures/bip322-sign.mjs'
 import { testOffer } from './fixtures/offer.mjs'
 import { makeAuthenticator } from './fixtures/passkey.mjs'
-import { AliasV2, handleAliasV2 } from './v2-worker.mjs'
+import { AliasV2, handleAliasV2, hasLightningV2 } from './v2-worker.mjs'
 import { b64url, challengeFor } from './v2.mjs'
 
 const ORIGIN = 'https://daemon.satspath.com'
@@ -34,7 +34,7 @@ function storage() {
   return api
 }
 
-function world() {
+function world(authority) {
   const publisher = memoryPublisher()
   const rows = { [V1]: { live: true, arkAddress: 'ark1truja' } }
   const slot = (_, name, domain) => ({ get: async () => rows[`${name}@${domain}`] })
@@ -44,11 +44,13 @@ function world() {
     payments: async (a) => (paid.has(a) ? [{ txid: a, sats: 1, height: 1 }] : []),
   }
   const verifyDns = async (alias) => {
+    if (authority) return { ok: true, uri: authority.uri, ttl: 60 }
     const [row] = await publisher.getRecord(recordName(alias))
     return row ? { ok: true, uri: row.value, ttl: publisher.ttl } : { ok: false, code: 'missing' }
   }
-  const AliasBip353 = defineAliasBip353({ slot, chain, publisher, verifyDns })
+  const AliasBip353 = defineAliasBip353({ slot, chain, publisher: authority ? undefined : publisher, verifyDns })
   const env = {
+    ...(authority ? { DNS_PUBLISHER: 'authoritative', DNS_AUTHORITY: authority } : {}),
     BIP353: 'on',
     BIP353_KEY: btoa('k'.repeat(32)),
     ALIAS_V2_LIMIT: { limit: async () => ({ success: true }) },
@@ -360,6 +362,9 @@ test('authority mode withdraws only tagged legacy records and refuses new regist
     ['DELETE', 'owned'],
   ])
   assert.throws(() => instance.service(ALIAS), /unsupported DNS publisher/)
+  await store.put('bip353-authority:' + ALIAS, { current: null })
+  await assert.rejects(instance.alarm(), /dns_unavailable/)
+  assert.equal(requests.length, 2)
 })
 
 test('a failed tick preserves service backoff and supplies a fallback only if absent', async () => {
@@ -414,5 +419,109 @@ test('freeze blocks direct owner mutations before invoking the service', async (
   for (const operation of ['disable', 'offer', 'boarding', 'activate', 'register']) {
     const response = await obj.fetch({ json: async () => ({ alias: ALIAS, operation, args: [] }) })
     assert.equal(response.status, 503)
+  }
+})
+
+for (const alias of ['chelo@satspath.com', 'chelo@daemon.satspath.com']) {
+  test('signed claim without owner pins and LNURL fallback for ' + alias, async () => {
+    const { createHash } = await import('node:crypto')
+    const authority = {
+      uri: null,
+      calls: 0,
+      async publish(data) {
+        this.calls++
+        assert.deepEqual([data.rail, data.automatic, data.name + '@' + data.host], ['owner', true, alias])
+        if (!data.checkOnly) {
+          assert.equal(data.previous, this.uri && createHash('sha256').update(this.uri).digest('hex'))
+          this.uri = data.uri
+        }
+        return { status: 'ok', fqdn: recordName(alias), uri: this.uri }
+      },
+    }
+    const w = world(authority)
+    w.deps.verifyOwner = verifyOwner
+    const key = schnorr.utils.randomSecretKey()
+    const server = schnorr.getPublicKey(schnorr.utils.randomSecretKey())
+    const params = {
+      pubKey: hex.encode(schnorr.getPublicKey(key)),
+      serverPubKey: hex.encode(server),
+      csvTimelock: '144',
+    }
+    const boarding = { ...params, csvTimelock: '432' }
+    const address = DefaultContractHandler.createScript(boarding).onchainAddress(getNetwork('bitcoin'))
+    const arkAddress = DefaultContractHandler.createScript(params).address('ark', server).encode()
+
+    w.rows[alias] = {
+      live: true,
+      arkAddress,
+      onchainAddress: address,
+      lnurl: 'fixture',
+      rails: { onchain: true, lightning: true, ark: true },
+    }
+    const send = async (action, fields) => {
+      const payload = { alias, ...fields }
+      const nonce = await w.nonce()
+      const message = await challengeFor('bip353-' + action, nonce, payload)
+      const proof = { type: 'default', params, signature: hex.encode(schnorr.sign(message, key)) }
+      const body = { ...payload, nonce, proof }
+      if (action === 'boarding') body.boarding = { ...proof, params: boarding }
+      return w.send('bip353/' + action, body)
+    }
+    const claim = () => send('boarding', { address, descriptor: boardingDescriptor(address) })
+    assert.equal((await w.send('bip353/status?alias=' + alias)).status, 200)
+    w.rows[alias].unifiedDns = true
+    assert.equal((await claim()).body.error, 'dns_busy')
+    assert.equal(authority.calls, 0)
+    delete w.rows[alias].unifiedDns
+    if (alias === 'chelo@satspath.com') w.env.ARK_DNS_SPLIT = alias
+    else w.rows[alias].splitDns = true
+    const before = structuredClone(w.rows[alias])
+    assert.equal((await claim()).body.error, 'offer_required')
+    assert.equal(authority.uri, null)
+    const offer = testOffer()
+    assert.equal((await send('offer', { offer })).status, 200)
+    const live = await claim()
+    assert.equal(live.body.dns.status, 'published')
+    assert.equal(authority.uri, 'bitcoin:' + address + '?lno=' + offer)
+    const withdrawn = await send('offer', { offer: null })
+    assert.equal(withdrawn.body.dns.uri, null)
+    assert.equal(authority.uri, null)
+    await w.object(alias).alarm()
+    assert.equal(authority.uri, null)
+    assert.deepEqual(w.rows[alias], before)
+  })
+}
+
+test('automatic passkey claim requires the registered credential and a signed descriptor', async () => {
+  const authority = {
+    uri: null,
+    async publish(data) {
+      assert.equal(data.automatic, true)
+      if (!data.checkOnly) this.uri = data.uri
+      return { status: 'ok', fqdn: recordName(ALIAS), uri: this.uri }
+    },
+  }
+  const w = world(authority)
+  const passkey = await makeAuthenticator()
+  await claim(w, passkey)
+  assert.equal((await enable(w, ALIAS, byPasskey(w, await makeAuthenticator()))).status, 403)
+  assert.equal(authority.uri, null)
+  const result = await enable(w, ALIAS, byPasskey(w, passkey))
+  assert.equal(result.body.dns.status, 'published')
+  assert.equal(authority.uri, 'bitcoin:' + result.body.current_address)
+})
+
+test('legacy unpinned destinations retain maintenance only with a live binding', async () => {
+  const w = world({ publish: async () => assert.fail() })
+  const obj = w.object(ALIAS)
+  await obj.storage.put('state', { alias: ALIAS, dns: { uri: 'bitcoin:legacy' } })
+  assert.equal((await obj.selectService(ALIAS, true)).automatic, false)
+  await assert.rejects(obj.selectService(ALIAS, false), /dns_busy/)
+})
+test('registry Lightning detection respects disabled routes', async () => {
+  const w = world()
+  for (const lightning of [null, { enabled: false }, { enabled: true }, {}]) {
+    await w.registry.put('alias:' + ALIAS, { routes: { lightning } })
+    assert.equal(await hasLightningV2(w.env, ALIAS), !!lightning && lightning.enabled !== false)
   }
 })

@@ -74,6 +74,7 @@ const addressKey = (hash, index) => `address:${hash}:${String(index).padStart(10
  *   verifyDns: (alias: string) => Promise<{ ok: boolean, uri?: string, ttl?: number, code?: string }>,
  *   sealer: ReturnType<typeof createSealer>,
  *   mode?: () => 'on' | 'withdraw' | 'off',
+ *   needsOffer?: () => Promise<boolean>,
  *   boardingMatches?: (owner: string, address: string) => Promise<boolean>,
  *   ownerOf?: (alias: string) => Promise<string | null>,
  *   schedule?: (at: number) => Promise<void> | void,
@@ -88,6 +89,7 @@ export function createBip353Service({
   sealer,
   mode = () => 'on',
   ownerOf,
+  needsOffer,
   boardingMatches,
   schedule = () => {},
   confirmations = 1,
@@ -104,9 +106,9 @@ export function createBip353Service({
     return run
   }
 
-  const load = async () => {
+  const load = async (readOnly = false) => {
     const state = (await store.get('state')) ?? { alias, serial: 0, target: null, offer: null, dns: OFF }
-    await publisher.enroll?.(state)
+    if (!readOnly || !publisher.automatic) await publisher.enroll?.(state)
     return state
   }
   const save = (state) => store.put('state', state)
@@ -175,7 +177,7 @@ export function createBip353Service({
       dns: {
         name,
         status: dns.status,
-        uri: dns.uri,
+        uri: publisher.automatic && dns.status === 'withdrawn' ? null : dns.uri,
         error: dns.error,
         ttl: publisher.ttl,
         verified_at: dns.verifiedAt || null,
@@ -225,11 +227,17 @@ export function createBip353Service({
   }
 
   /** For every change: what expires is dropped before a URI is built from it. */
-  async function loadCurrent(loaded) {
-    const state = loaded ?? (await load())
+  async function loadCurrent() {
+    const state = await load()
     if (state.offer?.expiresAt && now() >= state.offer.expiresAt - OFFER_MARGIN_MS)
       await setOffer(state, null, 'offer_expired')
     return state
+  }
+
+  async function checkOffer(state, owner) {
+    if (!needsOffer) return
+    if (state.offer && state.offer.owner !== owner) fail('dns_busy')
+    if (!state.offer && (await needsOffer())) fail('offer_required')
   }
 
   async function setOffer(state, offer, action) {
@@ -244,6 +252,16 @@ export function createBip353Service({
   async function reconcile(state, wanted = state.dns.uri) {
     const dns = { ...state.dns }
     try {
+      // Withhold an on-chain-only instruction if it would prevent Phoenix from using LNURL.
+      let unknownRoute = false
+      if (wanted && !state.offer && needsOffer) {
+        try {
+          if (await needsOffer()) wanted = null
+        } catch {
+          unknownRoute = true
+          wanted = null
+        }
+      }
       const rows = await publisher.getRecord(name)
       const ours = rows.filter((row) => row.ours)
       // The other record is not ours to touch. Ours stays if it was there: two records make the name
@@ -262,6 +280,7 @@ export function createBip353Service({
           await audit(state, 'dns_restored', { found: first?.value ?? null, uri: wanted })
         Object.assign(dns, { status: 'propagating', changedAt: now(), verifiedAt: 0 })
       } else if (wanted && !['published', 'unverified'].includes(dns.status)) dns.status = 'propagating'
+      if (unknownRoute) fail('dns_unavailable')
       if (!wanted) Object.assign(dns, { status: dns.uri ? 'withdrawn' : 'off', verifiedAt: 0 })
       Object.assign(dns, { attempts: 0, error: null })
     } catch (error) {
@@ -369,17 +388,18 @@ export function createBip353Service({
   }
 
   return {
-    status: async () => describe(await load()),
+    automatic: publisher.automatic === true,
+    status: async () => describe(await load(true)),
 
     // The Ark and boarding contracts both signed this fixed destination.
     boarding: (owner, address) =>
       serial(async () => {
         if (mode() !== 'on') fail('bip353_disabled')
         if (!boardingMatches || !(await boardingMatches(owner, address))) fail('forbidden')
-        const state = await load()
+        const state = await loadCurrent()
         if (foreignRecord(await publisher.getRecord(name).catch(() => fail('dns_unavailable')))) fail('dns_busy')
-        await loadCurrent(state)
         if (state.target) fail('already_enabled')
+        await checkOffer(state, owner)
         dnsPaymentUri({ onchain: address, bolt12: state.offer?.value }, now())
         await store.delete('proof')
         state.target = { owner, address, fixed: true, provenAt: now() }
@@ -405,8 +425,9 @@ export function createBip353Service({
         }
         // One fixed address could never rotate, and a change branch would mix with the wallet's own change.
         if (!parsed.ranged || !parsed.receive) fail('not_receive_branch')
-        const state = await load()
+        const state = await loadCurrent()
         if (foreignRecord(await publisher.getRecord(name).catch(() => fail('dns_unavailable')))) fail('dns_busy')
+        await checkOffer(state, owner)
         const index = await firstUnused(parsed)
         const proof = {
           owner,
@@ -456,8 +477,9 @@ export function createBip353Service({
         }
         const parsed = parseDescriptor(await sealer.open(alias, proof.sealed))
         const index = await nextUnused(parsed, proof.index)
-        await store.delete('proof') // Single use, spent before anything is published.
         const state = await loadCurrent()
+        await checkOffer(state, owner)
+        await store.delete('proof') // Single use, spent before anything is published.
         const { hash, script, sealed } = proof
         await assign(state, { owner, hash, script, sealed, provenAt: now() }, index, 'authorize')
         await reconcile(state)
@@ -484,6 +506,7 @@ export function createBip353Service({
         if (value === null) await setOffer(state, null, 'offer_removed')
         else {
           if (mode() !== 'on') fail('bip353_disabled')
+          if (publisher.automatic && state.target && state.target.owner !== owner) fail('dns_busy')
           const next = { owner, addedAt: now() }
           try {
             const terms = readOffer(value, now())
@@ -527,6 +550,7 @@ export function createBip353Service({
 
 const STATUS = {
   dns_busy: 409,
+  offer_required: 409,
   dns_unavailable: 503,
   chain_unavailable: 503,
   bip353_disabled: 503,

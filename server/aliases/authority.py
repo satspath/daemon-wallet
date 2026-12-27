@@ -183,7 +183,7 @@ class Authority:
             for rr in reply.authority:
                 if rr.rdtype != dns.rdatatype.NSEC or not rr.name.is_subdomain(origin):
                     continue
-                sig = reply.find_rrset(reply.authority, rr.name, "IN", "RRSIG", rr.rdtype)
+                sig = reply.find_rrset(reply.authority, rr.name, dns.rdataclass.IN, dns.rdatatype.RRSIG, rr.rdtype)
                 dns.dnssec.validate(rr, sig, {origin: self.pins[zone]})
                 end = rr[0].next
                 if not end.is_subdomain(origin):
@@ -261,14 +261,21 @@ class Authority:
         except Conflict:
             return {"status": "conflict"}
 
-    def _owner(self, name, host, rail, checkOnly, previous=None, uri=None):
+    def _owner(self, name, host, rail, checkOnly, previous=None, uri=None, automatic=False):
         # Only an enrolled owner can publish at the standard name. The separate
         # Ark and BTC records belong to a different publisher.
         if (not isinstance(name, str) or not isinstance(host, str)
                 or not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", name)
                 or name in LEGACY_SPECIAL_NAMES or host not in MANAGED_HOSTS
-                or f"{name}@{host}" not in self.owner_aliases
+                or not isinstance(automatic, bool)
                 or not isinstance(checkOnly, bool)):
+            raise Conflict()
+        alias = f"{name}@{host}"
+        # Private signed RPC only. Migrated names must keep the pinned path.
+        if automatic:
+            if alias in self.owner_aliases or (alias not in self.split_aliases and host not in self.split_hosts):
+                raise Conflict()
+        elif alias not in self.owner_aliases:
             raise Conflict()
         zone, owner, fqdn = self.target_location(host, name, False, False)
         if zone not in self.pins:
