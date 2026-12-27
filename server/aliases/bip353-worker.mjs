@@ -119,12 +119,12 @@ export const defineAliasBip353 = ({ slot, loadSdk, chain, publisher, verifyDns }
       this.env = env
     }
 
-    service(alias, maintenance = false) {
+    service(alias, maintenance = false, legacy = false) {
       // A legacy pin can import an existing TXT. New owners can start only from signed absence.
       const authoritative = !publisher && this.env.DNS_PUBLISHER === 'authoritative'
       const pins = authoritative && this.env.BIP353_OWNER_PINS ? JSON.parse(this.env.BIP353_OWNER_PINS) : {}
       const enrolled = Object.hasOwn(pins, alias)
-      const automatic = authoritative && !enrolled && !!this.env.DNS_AUTHORITY?.publish
+      const automatic = authoritative && !legacy && !enrolled && !!this.env.DNS_AUTHORITY?.publish
       if (authoritative && !enrolled && !automatic && !maintenance) throw new Error('unsupported DNS publisher')
       if (
         !publisher &&
@@ -135,6 +135,7 @@ export const defineAliasBip353 = ({ slot, loadSdk, chain, publisher, verifyDns }
         throw new Error('unsupported DNS publisher')
       if (this.current) {
         if (this.currentAlias !== alias) throw new Error('alias mismatch')
+        if (authoritative && !enrolled && !maintenance && !this.current.automatic) throw new DnsError('dns_busy')
         return this.current
       }
       this.currentAlias = alias
@@ -181,14 +182,21 @@ export const defineAliasBip353 = ({ slot, loadSdk, chain, publisher, verifyDns }
       return this.current
     }
 
-    async maintenanceService(alias) {
-      if (
-        this.env.DNS_PUBLISHER === 'authoritative' &&
-        !this.env.DNS_AUTHORITY?.publish &&
-        (await this.storage.get('bip353-authority:' + alias))
-      )
-        throw new DnsError('dns_unavailable')
-      return this.service(alias, true)
+    async selectService(alias, maintenance) {
+      if (!publisher && this.env.DNS_PUBLISHER === 'authoritative') {
+        const state = await this.storage.get('state')
+        const journal = await this.storage.get('bip353-authority:' + alias)
+        if (journal && !this.env.DNS_AUTHORITY?.publish) throw new DnsError('dns_unavailable')
+        // Existing Cloudflare records retain maintenance until explicitly pinned.
+        if (!journal && (state?.target || state?.offer || state?.dns?.uri)) {
+          const pins = JSON.parse(this.env.BIP353_OWNER_PINS || '{}')
+          if (!Object.hasOwn(pins, alias)) {
+            if (!maintenance) throw new DnsError('dns_busy')
+            return this.service(alias, true, true)
+          }
+        }
+      }
+      return this.service(alias, maintenance)
     }
 
     async fetch(request) {
@@ -198,7 +206,7 @@ export const defineAliasBip353 = ({ slot, loadSdk, chain, publisher, verifyDns }
       try {
         const maintenance =
           ['disable', 'status', 'history'].includes(operation) || (operation === 'offer' && args[1] === null)
-        const service = maintenance ? await this.maintenanceService(alias) : this.service(alias)
+        const service = await this.selectService(alias, maintenance)
         if (!maintenance && service.automatic) {
           const { name, domain } = parseAlias(alias)
           const row = await slot(this.env, name, domain).get()
@@ -232,7 +240,7 @@ export const defineAliasBip353 = ({ slot, loadSdk, chain, publisher, verifyDns }
         return
       }
       try {
-        await (await this.maintenanceService(alias)).tick()
+        await (await this.selectService(alias, true)).tick()
       } catch (error) {
         // tick may already have scheduled its own backoff in a finally block.
         await this.storage.transaction(async (tx) => {

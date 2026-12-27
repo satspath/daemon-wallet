@@ -10,7 +10,7 @@ import { memoryPublisher, recordName } from './bip353-dns.mjs'
 import { testWallet } from './fixtures/bip322-sign.mjs'
 import { testOffer } from './fixtures/offer.mjs'
 import { makeAuthenticator } from './fixtures/passkey.mjs'
-import { AliasV2, handleAliasV2 } from './v2-worker.mjs'
+import { AliasV2, handleAliasV2, hasLightningV2 } from './v2-worker.mjs'
 import { b64url, challengeFor } from './v2.mjs'
 
 const ORIGIN = 'https://daemon.satspath.com'
@@ -509,4 +509,19 @@ test('automatic passkey claim requires the registered credential and a signed de
   const result = await enable(w, ALIAS, byPasskey(w, passkey))
   assert.equal(result.body.dns.status, 'published')
   assert.equal(authority.uri, 'bitcoin:' + result.body.current_address)
+})
+
+test('legacy unpinned destinations retain maintenance only with a live binding', async () => {
+  const w = world({ publish: async () => assert.fail() })
+  const obj = w.object(ALIAS)
+  await obj.storage.put('state', { alias: ALIAS, dns: { uri: 'bitcoin:legacy' } })
+  assert.equal((await obj.selectService(ALIAS, true)).automatic, false)
+  await assert.rejects(obj.selectService(ALIAS, false), /dns_busy/)
+})
+test('registry Lightning detection respects disabled routes', async () => {
+  const w = world()
+  for (const lightning of [null, { enabled: false }, { enabled: true }, {}]) {
+    await w.registry.put('alias:' + ALIAS, { routes: { lightning } })
+    assert.equal(await hasLightningV2(w.env, ALIAS), !!lightning && lightning.enabled !== false)
+  }
 })
