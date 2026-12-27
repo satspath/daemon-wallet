@@ -70,6 +70,17 @@ class AuthorityRailsTest(unittest.TestCase):
         with patch("authority.dns.query.tcp", side_effect=lambda update, *a, **kw: self.auth.apply_update(update)):
             return self.auth.publish(kwargs)
 
+    def test_automatic_owner_requires_managed_split_scope(self):
+        data = dict(name="chelo", host="satspath.com", rail="owner", checkOnly=True, automatic=True)
+        self.assertEqual(self._publish(**data)["status"], "conflict")
+        self.auth.split_hosts = {"satspath.com"}
+        self.assertEqual(self._publish(**data)["uri"], None)
+        for bad in (dict(automatic=1), dict(host="example.org"), dict(name="../chelo"), dict(automatic=False)):
+            self.assertEqual(self._publish(**{**data, **bad})["status"], "conflict")
+        self.auth.owner_aliases = {"chelo@satspath.com"}
+        self.assertEqual(self._publish(**data)["status"], "conflict")
+        self.assertFalse(self.auth.updates)
+
     def test_owner_preserves_original_and_requires_exact_signed_previous(self):
         key = (self.ark_zone, "alice")
         original = "bitcoin:" + BTC_A + "?lno=lno1" + "a"*350

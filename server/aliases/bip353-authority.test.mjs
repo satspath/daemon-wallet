@@ -28,7 +28,11 @@ function fixture() {
       return { status: 'ok', fqdn, uri: this.uri }
     },
   }
-  return { server, open: () => ownerPublisher(alias, hash(original), storage, server) }
+  return {
+    server,
+    fresh: () => ownerPublisher(alias, null, storage, server, true),
+    open: () => ownerPublisher(alias, hash(original), storage, server),
+  }
 }
 
 test('enrollment reads without changing a destination and preserves a lost rotation receipt', async () => {
@@ -61,4 +65,19 @@ test('foreign answers, missing RPC and cross-alias writes fail closed', async ()
   server.uri = null
   await assert.rejects(open().createRecord(fqdn, original), /dns_busy/)
   assert.equal(server.writes, 0)
+})
+
+test('automatic enrollment requires signed absence and recovers a lost creation receipt', async () => {
+  const { server, fresh } = fixture()
+  const empty = { alias, dns: { uri: null } }
+  await assert.rejects(fresh().enroll(empty), /dns_busy/)
+  await assert.rejects(fresh().enroll({ alias, dns: { uri: original } }), /dns_busy/)
+  assert.equal(server.writes, 0)
+  server.uri = null
+  await fresh().enroll(empty)
+  server.lost = true
+  await assert.rejects(fresh().createRecord(fqdn, original), /lost/)
+  assert.equal((await fresh().getRecord(fqdn))[0].value, original)
+  server.uri = 'bitcoin:foreign'
+  await assert.rejects(fresh().getRecord(fqdn), /dns_busy/)
 })

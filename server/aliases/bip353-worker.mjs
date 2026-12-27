@@ -4,9 +4,9 @@
 import { Bip353Error, createBip353Service, createSealer, handleBip353 } from './bip353.mjs'
 import { boardingDescriptor } from './descriptor.mjs'
 import { ownerPublisher } from './bip353-authority.mjs'
-import { cloudflarePublisher, dnssecVerifier } from './bip353-dns.mjs'
+import { cloudflarePublisher, dnssecVerifier, DnsError } from './bip353-dns.mjs'
 import { ESPLORA, esploraChain } from './bitcoin-chain.mjs'
-import { aliasV2Registry, readBody } from './v2-worker.mjs'
+import { aliasV2Registry, hasLightningV2, readBody } from './v2-worker.mjs'
 import { aliasJson, challengeFor, parseAlias } from './v2.mjs'
 
 const ORIGIN = 'https://daemon.satspath.com'
@@ -120,12 +120,18 @@ export const defineAliasBip353 = ({ slot, loadSdk, chain, publisher, verifyDns }
     }
 
     service(alias, maintenance = false) {
-      // Unenrolled names stay on the existing maintenance-only path.
-      const legacy = !publisher && this.env.DNS_PUBLISHER === 'authoritative'
-      const pins = legacy && this.env.BIP353_OWNER_PINS ? JSON.parse(this.env.BIP353_OWNER_PINS) : {}
+      // A legacy pin can import an existing TXT. New owners can start only from signed absence.
+      const authoritative = !publisher && this.env.DNS_PUBLISHER === 'authoritative'
+      const pins = authoritative && this.env.BIP353_OWNER_PINS ? JSON.parse(this.env.BIP353_OWNER_PINS) : {}
       const enrolled = Object.hasOwn(pins, alias)
-      if (legacy && !enrolled && !maintenance) throw new Error('unsupported DNS publisher')
-      if (!publisher && !legacy && this.env.DNS_PUBLISHER !== undefined && this.env.DNS_PUBLISHER !== 'cloudflare')
+      const automatic = authoritative && !enrolled && !!this.env.DNS_AUTHORITY?.publish
+      if (authoritative && !enrolled && !automatic && !maintenance) throw new Error('unsupported DNS publisher')
+      if (
+        !publisher &&
+        !authoritative &&
+        this.env.DNS_PUBLISHER !== undefined &&
+        this.env.DNS_PUBLISHER !== 'cloudflare'
+      )
         throw new Error('unsupported DNS publisher')
       if (this.current) {
         if (this.currentAlias !== alias) throw new Error('alias mismatch')
@@ -144,8 +150,8 @@ export const defineAliasBip353 = ({ slot, loadSdk, chain, publisher, verifyDns }
         // DNS_TOKEN is the token the Worker already uses. BIP353_DNS_TOKEN can narrow it to another zone.
         publisher:
           publisher ??
-          (enrolled
-            ? ownerPublisher(alias, pins[alias], storage, env.DNS_AUTHORITY)
+          (enrolled || automatic
+            ? ownerPublisher(alias, automatic ? null : pins[alias], storage, env.DNS_AUTHORITY, automatic)
             : cloudflarePublisher({
                 zoneId: env.DNS_ZONE_ID,
                 token: env.BIP353_DNS_TOKEN || env.DNS_TOKEN,
@@ -161,10 +167,28 @@ export const defineAliasBip353 = ({ slot, loadSdk, chain, publisher, verifyDns }
           return walletOwner(row) === owner && matchesBoarding(row, address)
         },
         ownerOf: () => currentOwner(env, alias, slot),
+        needsOffer: automatic
+          ? async () => {
+              const { name, domain } = parseAlias(alias)
+              const row = await slot(env, name, domain).get()
+              if (!row) return hasLightningV2(env, alias)
+              return Boolean(row?.live && row.lnurl && (!row.rails || row.rails.lightning))
+            }
+          : undefined,
         confirmations: Math.max(1, Number(env.BIP353_CONFIRMATIONS) || 1),
         schedule: (at) => storage.setAlarm(at),
       })
       return this.current
+    }
+
+    async maintenanceService(alias) {
+      if (
+        this.env.DNS_PUBLISHER === 'authoritative' &&
+        !this.env.DNS_AUTHORITY?.publish &&
+        (await this.storage.get('bip353-authority:' + alias))
+      )
+        throw new DnsError('dns_unavailable')
+      return this.service(alias, true)
     }
 
     async fetch(request) {
@@ -174,12 +198,29 @@ export const defineAliasBip353 = ({ slot, loadSdk, chain, publisher, verifyDns }
       try {
         const maintenance =
           ['disable', 'status', 'history'].includes(operation) || (operation === 'offer' && args[1] === null)
-        const service = this.service(alias, maintenance)
+        const service = maintenance ? await this.maintenanceService(alias) : this.service(alias)
+        if (!maintenance && service.automatic) {
+          const { name, domain } = parseAlias(alias)
+          const row = await slot(this.env, name, domain).get()
+          if (row) {
+            const split =
+              row.splitDns === true ||
+              this.env.ARK_DNS_SPLIT === 'on' ||
+              this.env.ARK_DNS_SPLIT?.split(',').some((s) => s.trim() === alias)
+            if (!split || row.unifiedDns) throw new Bip353Error('dns_busy')
+            if (!walletOwner(row) || walletOwner(row) !== args[0]) throw new Bip353Error('forbidden')
+          } else if (!args[0] || (await currentOwner(this.env, alias, slot)) !== args[0]) {
+            throw new Bip353Error('forbidden')
+          }
+        }
         // The alarm has no request to read the alias from.
         if (['register', 'offer', 'boarding'].includes(operation)) await this.storage.put('alias', alias)
         return Response.json(await service[operation](...args))
       } catch (e) {
-        return Response.json({ error: e instanceof Bip353Error ? e.code : 'unavailable' }, { status: 422 })
+        return Response.json(
+          { error: e instanceof Bip353Error || e instanceof DnsError ? e.code : 'unavailable' },
+          { status: 422 },
+        )
       }
     }
 
@@ -191,7 +232,7 @@ export const defineAliasBip353 = ({ slot, loadSdk, chain, publisher, verifyDns }
         return
       }
       try {
-        await this.service(alias, true).tick()
+        await (await this.maintenanceService(alias)).tick()
       } catch (error) {
         // tick may already have scheduled its own backoff in a finally block.
         await this.storage.transaction(async (tx) => {

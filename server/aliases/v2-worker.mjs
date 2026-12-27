@@ -144,6 +144,13 @@ export async function payAliasV2(request, env, { slot, isProtectedName, checkHos
   }
 }
 
+export async function hasLightningV2(env, alias) {
+  const registry = env.ALIAS_V2.get(env.ALIAS_V2.idFromName('registry'))
+  const response = await registry.fetch(ROUTE_URL + alias)
+  if (response.status !== 200) throw new Error('alias_v2')
+  return Boolean(await response.json())
+}
+
 /** For the v1 registration: it must refuse names held here. Throws if the registry cannot answer. */
 export async function takenInV2(env, name, domain) {
   const registry = env.ALIAS_V2.get(env.ALIAS_V2.idFromName('registry'))
