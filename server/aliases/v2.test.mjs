@@ -705,3 +705,106 @@ for (const domain of [RP_ID, 'satspath.com']) {
     assert.equal(s.rows().has('cred:' + auth.id), false)
   })
 }
+
+test('one wallet identity, multiple passkeys and independently revocable alias permissions', async () => {
+  const s = worker()
+  const a = 'truja@satspath.com',
+    b = 'truja@daemon.satspath.com'
+  const rows = Object.fromEntries(
+    [a, b].map((alias) => [alias, { name: 'truja', domain: alias.split('@')[1], arkAddress: 'wallet', live: true }]),
+  )
+  s.legacy.slot = (_, name, host) => ({ get: () => rows[name + '@' + host] })
+  const phone = await makeAuthenticator(),
+    laptop = await makeAuthenticator()
+  const manage = async (alias, change, auth = phone) => {
+    const nonce = await s.nonce()
+    const att =
+      change.op === 'add' ? auth.create(await challengeFor('identity-add', nonce, { alias, label: change.label })) : {}
+    const signed = await challengeFor('identity-devices', nonce, {
+      alias,
+      change,
+      ...(att.credential ? { credential: att.credential } : {}),
+    })
+    s.legacy.verifyOwner = async (address, proof, message) =>
+      address === 'wallet' && Buffer.from(message).equals(Buffer.from(signed))
+    return s.call('POST', '/api/aliases/v2/wallet-access', {
+      alias,
+      change,
+      operation: 'devices',
+      nonce,
+      proof: {},
+      ...att,
+    })
+  }
+  const login = async (auth) => {
+    const nonce = await s.nonce()
+    return s.call('POST', '/api/aliases/v2/login', {
+      nonce,
+      assertion: await auth.get(await challengeFor('login', nonce, {})),
+    })
+  }
+  const first = (await manage(a, { op: 'add', label: 'phone' })).body.devices[0]
+  const second = (await manage(b, { op: 'add', label: 'laptop' }, laptop)).body.devices[1]
+  assert.equal(second.mode, 'view')
+  const modify = (alias, op, { id, version }) => manage(alias, { op, id, version })
+  assert.equal((await modify(b, 'edit', first)).status, 403)
+  const shared = (await modify(b, 'view', first)).body.devices[0]
+  const editing = (await modify(b, 'edit', shared)).body.devices[0]
+  assert.equal((await modify(b, 'view', shared)).status, 403)
+  const aliases = (await login(phone)).body.aliases
+  assert.deepEqual(
+    aliases.map((r) => [r.alias, !!r.paymentGrant]),
+    [
+      [a, false],
+      [b, true],
+    ],
+  )
+  const payload = { alias: b, revision: 2 }
+  const approve = async (auth) => {
+    const nonce = await s.nonce()
+    const assertion = await auth.get(await challengeFor('wallet-rails:' + aliases[1].paymentGrant, nonce, payload))
+    return authorizeWalletPayment(s.env, rows[b], 'wallet-rails', payload, { nonce, assertion })
+  }
+  assert.equal(await approve(phone), true)
+  assert.equal(await approve(laptop), false)
+  const revoked = (await modify(b, 'view', editing)).body.devices[0]
+  assert.equal(await approve(phone), false)
+  const slot = s.legacy.slot
+  s.legacy.slot = (_, name, host) => ({
+    get: () => {
+      if (host === 'satspath.com') throw Error('unavailable')
+      return rows[name + '@' + host]
+    },
+  })
+  assert.deepEqual(
+    (await login(phone)).body.aliases.map((r) => r.alias),
+    [b],
+  )
+  s.legacy.slot = () => ({
+    get: () => {
+      throw Error('unavailable')
+    },
+  })
+  assert.equal((await login(phone)).status, 503)
+  s.legacy.slot = slot
+  assert.equal((await manage(b, { op: 'add', label: 'phone' })).body.error, 'device_label')
+  let current = revoked
+  for (let n = 0; n < 11; n++) {
+    const name = 'sample' + n,
+      alias = name + '@satspath.com'
+    rows[alias] = { name, domain: 'satspath.com', arkAddress: 'wallet', live: true }
+    if (n < 10) current = (await modify(alias, 'view', current)).body.devices[0]
+  }
+  const extra = 'sample10@satspath.com'
+  assert.equal((await modify(extra, 'view', current)).body.error, 'scope_limit')
+  rows[a].paymentTerm = crypto.randomUUID()
+  current = (await modify(extra, 'view', current)).body.devices[0]
+  const live = (await login(phone)).body.aliases.map((r) => r.alias)
+  assert.equal(live.length, 12)
+  assert.ok(!live.includes(a) && live.includes(b) && live.includes(extra))
+  assert.equal((await modify(b, 'remove', current)).status, 200)
+  assert.equal((await login(phone)).status, 404)
+  assert.equal((await login(laptop)).status, 200)
+  rows[b].arkAddress = 'other'
+  assert.equal((await login(laptop)).status, 403)
+})

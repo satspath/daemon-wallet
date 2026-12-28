@@ -387,6 +387,62 @@ export function createAliasService({
   }
 
   // Internal only. A linked passkey never creates an alias: row and starts with view-only access.
+  // Profile credentials use a separate index. Legacy links keep their original scope.
+  async function devices({ identity, owner, alias, nonce, change, retired = [], ...attestation }) {
+    const { op, id, label, version } = change
+    const key = 'devices:' + identity
+    const list = (await store.get(key)) ?? []
+    if (op === 'add') {
+      if (typeof label !== 'string' || !label.trim() || label.length > 32 || list.some((d) => d.label === label))
+        return err(409, 'device_label')
+      if (list.length >= 8) return err(409, 'device_limit')
+      const checked = await checkRegistration({ ...attestation, nonce }, 'identity-add', { alias, label })
+      if (checked instanceof Response) return checked
+      const { credential } = checked
+      if (await store.get('cred:' + credential.id)) return err(409, 'device_duplicate')
+      const device = { id: crypto.randomUUID(), label, version: crypto.randomUUID() }
+      const deviceKey = 'device:' + device.id
+      await store.put(deviceKey, { credential, scopes: [{ alias, owner }] })
+      await store.put('cred:' + credential.id, { deviceKey })
+      list.push(device)
+      await store.put(key, list)
+    } else {
+      if (!(await takeNonce(nonce))) return err(400, 'expired_challenge')
+      if (op !== 'list') {
+        const device = list.find((d) => d.id === id)
+        if (!device || device.version !== version) return err(403, 'forbidden')
+        const deviceKey = 'device:' + device.id
+        const rec = await store.get(deviceKey)
+        if (op === 'remove') {
+          await store.delete('cred:' + rec.credential.id)
+          await store.delete(deviceKey)
+          list.splice(list.indexOf(device), 1)
+        } else {
+          const prior = rec.scopes.find((s) => s.alias === alias && s.owner === owner)
+          if (op === 'edit' && !prior) return err(403, 'forbidden')
+          // Only the edge supplies retired terms, and the device version must still match.
+          const scopes = rec.scopes.filter(
+            (s) => s.alias !== alias && !retired.some((r) => r.alias === s.alias && r.owner === s.owner),
+          )
+          if (op !== 'detach')
+            scopes.push({ alias, owner, paymentGrant: op === 'edit' ? crypto.randomUUID() : undefined })
+          if (scopes.length > 12) return err(409, 'scope_limit')
+          await store.put(deviceKey, { ...rec, scopes })
+          device.version = crypto.randomUUID()
+        }
+        await store.put(key, list)
+      }
+    }
+    const devices = []
+    for (const d of list) {
+      const rec = await store.get('device:' + d.id)
+      devices.push({
+        ...d,
+        scopes: rec.scopes.map((s) => ({ alias: s.alias, edit: !!s.paymentGrant, owner: s.owner })),
+      })
+    }
+    return aliasJson(200, { devices })
+  }
   async function walletAccess({ alias, operation, owner, nonce, version, ...attestation }) {
     if (!parseAlias(alias) || !owner || !['status', 'link', 'unlink', 'grant', 'revoke'].includes(operation))
       return err(400, 'bad_request')
@@ -498,13 +554,14 @@ export function createAliasService({
     if (!assertion || typeof assertion.credentialId !== 'string') return err(400, 'invalid_assertion')
     if (!(await takeNonce(nonce))) return err(400, 'expired_challenge')
     const link = await store.get('cred:' + assertion.credentialId)
-    const key = link && (link.wallet ? 'wallet-access:' : 'alias:') + link.alias
+    const key = link && (link.deviceKey ?? (link.wallet ? 'wallet-access:' : 'alias:') + link.alias)
     const rec = key && (await store.get(key))
     if (!rec) return err(404, 'not_found')
     const expected = await challengeFor('login', nonce, {})
     const ceremony = await verifyAssertion(rec.credential, assertion, expected, origins, rpId)
     if (!ceremony) return err(403, 'forbidden')
     await store.put(key, { ...rec, credential: { ...rec.credential, signCount: ceremony.signCount } })
+    if (link.deviceKey) return aliasJson(200, { scopes: rec.scopes })
     if (link.wallet)
       return aliasJson(200, {
         alias: rec.alias,
@@ -527,10 +584,15 @@ export function createAliasService({
     if (!assertion || typeof assertion.credentialId !== 'string') return err(400, 'invalid_assertion')
     if (!(await takeNonce(nonce))) return err(400, 'expired_challenge')
     const target = parseAlias(alias)
-    const key = (delegated ? 'wallet-access:' : 'alias:') + alias
+    const link = delegated ? await store.get('cred:' + assertion.credentialId) : null
+    const key = link?.deviceKey ?? (delegated ? 'wallet-access:' : 'alias:') + alias
     const rec = target && (await store.get(key))
     if (!rec) return err(404, 'not_found')
-    if (delegated) {
+    if (link?.deviceKey) {
+      const scope = rec.scopes.find((s) => s.alias === alias && s.owner === walletOwner)
+      if (!scope?.paymentGrant) return err(403, 'forbidden')
+      action += ':' + scope.paymentGrant
+    } else if (delegated) {
       if (!walletOwner || rec.owner !== walletOwner || rec.canEdit !== true || !rec.version)
         return err(403, 'forbidden')
       action += ':' + rec.version
@@ -590,7 +652,7 @@ export function createAliasService({
     }
   }
 
-  return { handle, authorize, ownerOf, takeNonce, walletAccess }
+  return { devices, handle, authorize, ownerOf, takeNonce, walletAccess }
 }
 
 /** In-memory storage for tests and the local mock. */
