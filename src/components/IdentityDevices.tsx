@@ -25,6 +25,7 @@ export default function IdentityDevices({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [pending, setPending] = useState<{ device: IdentityDevice; op: 'edit' | 'remove' }>()
+  const duplicate = devices.some((d) => d.label === label.trim())
   const mounted = useRef(false)
   useEffect(() => {
     mounted.current = true
@@ -158,11 +159,15 @@ export default function IdentityDevices({
                 placeholder={t('alias.exampleDevice')}
                 className='rounded-lg border border-[var(--dw-rule)] bg-[var(--dw-surface)] p-3'
               />
-              <p className='text-xs leading-relaxed'>{t('alias.qrHelp')}</p>
+              {duplicate ? (
+                <p role='alert'>{t('ownAlias.device_label')}</p>
+              ) : (
+                <p className='text-xs leading-relaxed'>{t('alias.qrHelp')}</p>
+              )}
               <button
                 type='button'
                 className={primary}
-                disabled={!label.trim() || devices.some((d) => d.label === label.trim())}
+                disabled={!label.trim() || duplicate}
                 onClick={() => void run(alias, { op: 'add', label: label.trim() })}
               >
                 {t('alias.accessAdd')}
@@ -183,7 +188,9 @@ export default function IdentityDevices({
               <Plus size={16} />
               {t('alias.accessAdd')}
             </button>
-          ) : null}
+          ) : (
+            <p role='status'>{t('ownAlias.device_limit')}</p>
+          )}
         </fieldset>
       ) : null}
       {busy ? <p role='status'>{t('ownAlias.checking')}</p> : null}

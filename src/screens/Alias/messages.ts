@@ -39,6 +39,14 @@ export const controlErrorText = (code: AliasControlError, t: T): string => {
       return t('ownAlias.errPreviewHost')
     case 'cancelled':
       return t('ownAlias.errCancelled')
+    case 'device_label':
+      return t('ownAlias.device_label')
+    case 'device_limit':
+      return t('ownAlias.device_limit')
+    case 'scope_limit':
+      return t('ownAlias.scope_limit')
+    case 'device_duplicate':
+      return t('ownAlias.device_duplicate')
     case 'taken':
       return t('ownAlias.errTaken')
     case 'founders_code':

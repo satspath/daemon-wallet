@@ -388,23 +388,18 @@ export function createAliasService({
 
   // Internal only. A linked passkey never creates an alias: row and starts with view-only access.
   // Profile credentials use a separate index. Legacy links keep their original scope.
-  async function devices({ identity, owner, alias, nonce, change, ...attestation }) {
+  async function devices({ identity, owner, alias, nonce, change, retired = [], ...attestation }) {
     const { op, id, label, version } = change
     const key = 'devices:' + identity
     const list = (await store.get(key)) ?? []
     if (op === 'add') {
-      if (
-        typeof label !== 'string' ||
-        !label.trim() ||
-        label.length > 32 ||
-        list.length >= 8 ||
-        list.some((d) => d.label === label)
-      )
-        return err(409, 'taken')
+      if (typeof label !== 'string' || !label.trim() || label.length > 32 || list.some((d) => d.label === label))
+        return err(409, 'device_label')
+      if (list.length >= 8) return err(409, 'device_limit')
       const checked = await checkRegistration({ ...attestation, nonce }, 'identity-add', { alias, label })
       if (checked instanceof Response) return checked
       const { credential } = checked
-      if (await store.get('cred:' + credential.id)) return err(409, 'taken')
+      if (await store.get('cred:' + credential.id)) return err(409, 'device_duplicate')
       const device = { id: crypto.randomUUID(), label, version: crypto.randomUUID() }
       const deviceKey = 'device:' + device.id
       await store.put(deviceKey, { credential, scopes: [{ alias, owner }] })
@@ -425,10 +420,13 @@ export function createAliasService({
         } else {
           const prior = rec.scopes.find((s) => s.alias === alias && s.owner === owner)
           if (op === 'edit' && !prior) return err(403, 'forbidden')
-          const scopes = rec.scopes.filter((s) => s.alias !== alias)
+          // Only the edge supplies retired terms, and the device version must still match.
+          const scopes = rec.scopes.filter(
+            (s) => s.alias !== alias && !retired.some((r) => r.alias === s.alias && r.owner === s.owner),
+          )
           if (op !== 'detach')
             scopes.push({ alias, owner, paymentGrant: op === 'edit' ? crypto.randomUUID() : undefined })
-          if (scopes.length > 12) return err(409, 'taken')
+          if (scopes.length > 12) return err(409, 'scope_limit')
           await store.put(deviceKey, { ...rec, scopes })
           device.version = crypto.randomUUID()
         }

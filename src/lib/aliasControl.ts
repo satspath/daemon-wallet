@@ -39,6 +39,10 @@ export type AliasControlError =
   | 'unsupported'
   | 'preview_host'
   | 'cancelled'
+  | 'device_label'
+  | 'device_limit'
+  | 'scope_limit'
+  | 'device_duplicate'
   | 'taken'
   | 'founders_code'
   | 'not_found'
@@ -66,6 +70,10 @@ export class AliasControlFailure extends Error {
 }
 
 const SERVER_ERRORS: Record<string, AliasControlError> = {
+  device_label: 'device_label',
+  device_limit: 'device_limit',
+  scope_limit: 'scope_limit',
+  device_duplicate: 'device_duplicate',
   taken: 'taken',
   credential_in_use: 'taken',
   founders_code: 'founders_code',

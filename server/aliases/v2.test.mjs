@@ -769,12 +769,40 @@ test('one wallet identity, multiple passkeys and independently revocable alias p
   assert.equal(await approve(laptop), false)
   const revoked = (await modify(b, 'view', editing)).body.devices[0]
   assert.equal(await approve(phone), false)
-  rows[a].paymentTerm = crypto.randomUUID()
+  const slot = s.legacy.slot
+  s.legacy.slot = (_, name, host) => ({
+    get: () => {
+      if (host === 'satspath.com') throw Error('unavailable')
+      return rows[name + '@' + host]
+    },
+  })
   assert.deepEqual(
     (await login(phone)).body.aliases.map((r) => r.alias),
     [b],
   )
-  assert.equal((await modify(b, 'remove', revoked)).status, 200)
+  s.legacy.slot = () => ({
+    get: () => {
+      throw Error('unavailable')
+    },
+  })
+  assert.equal((await login(phone)).status, 503)
+  s.legacy.slot = slot
+  assert.equal((await manage(b, { op: 'add', label: 'phone' })).body.error, 'device_label')
+  let current = revoked
+  for (let n = 0; n < 11; n++) {
+    const name = 'sample' + n,
+      alias = name + '@satspath.com'
+    rows[alias] = { name, domain: 'satspath.com', arkAddress: 'wallet', live: true }
+    if (n < 10) current = (await modify(alias, 'view', current)).body.devices[0]
+  }
+  const extra = 'sample10@satspath.com'
+  assert.equal((await modify(extra, 'view', current)).body.error, 'scope_limit')
+  rows[a].paymentTerm = crypto.randomUUID()
+  current = (await modify(extra, 'view', current)).body.devices[0]
+  const live = (await login(phone)).body.aliases.map((r) => r.alias)
+  assert.equal(live.length, 12)
+  assert.ok(!live.includes(a) && live.includes(b) && live.includes(extra))
+  assert.equal((await modify(b, 'remove', current)).status, 200)
   assert.equal((await login(phone)).status, 404)
   assert.equal((await login(laptop)).status, 200)
   rows[b].arkAddress = 'other'

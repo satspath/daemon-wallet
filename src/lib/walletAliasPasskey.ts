@@ -65,6 +65,7 @@ export async function identityDevices(
     if (!walletAliasAvailable() || !valid()) throw new AliasControlFailure('forbidden')
   }
   check()
+  if (change.op === 'add' && !passkeysSupported()) throw new AliasControlFailure('unsupported')
   const nonce = await aliasNonce()
   check()
   const registration =
