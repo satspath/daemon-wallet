@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { challengeFor, createAliasService, memoryStore, validateRoutes } from './v2.mjs'
-import { AliasV2, handleAliasV2, payAliasV2, reserveLegacy, takenInV2 } from './v2-worker.mjs'
+import { authorizeWalletPayment, AliasV2, handleAliasV2, payAliasV2, reserveLegacy, takenInV2 } from './v2-worker.mjs'
 import { createLightningResolver } from './lightning.mjs'
 import { makeAuthenticator } from './fixtures/passkey.mjs'
 
@@ -613,15 +613,15 @@ for (const domain of [RP_ID, 'satspath.com']) {
     let authorized
     s.legacy.verifyOwner = async (address, proof, message) =>
       address === row.arkAddress && proof.valid === true && Buffer.from(message).equals(Buffer.from(authorized))
-    const sign = async (operation, owner = auth) => {
+    const sign = async (operation, owner = auth, version) => {
       const nonce = await s.nonce()
       const att = operation === 'link' ? owner.create(await challengeFor('wallet-link', nonce, { alias })) : {}
       authorized = await challengeFor(
         'wallet-access-' + operation,
         nonce,
-        operation === 'link' ? { alias, credential: att.credential } : { alias },
+        operation === 'link' ? { alias, credential: att.credential } : version ? { alias, version } : { alias },
       )
-      return { nonce, alias, operation, proof: { valid: true }, ...att }
+      return { nonce, alias, operation, version, proof: { valid: true }, ...att }
     }
     const call = (body) => s.call('POST', path, body)
     const login = async () => {
@@ -638,8 +638,53 @@ for (const domain of [RP_ID, 'satspath.com']) {
     assert.equal((await call(link)).status, 201)
     assert.equal((await call(link)).body.error, 'expired_challenge')
     assert.equal((await call(await sign('link', await makeAuthenticator()))).status, 409)
-    assert.deepEqual((await call(await sign('status'))).body, { linked: true })
+    const access = (await call(await sign('status'))).body
+    assert.equal(access.linked, true)
+    assert.equal(access.canEdit, false)
     assert.deepEqual((await login()).body, { alias, walletRails: row.rails })
+    const payload = {
+      alias,
+      revision: 1,
+      rails: row.rails,
+      expires: Date.now() + 60000,
+      lightningAddress: 'sample@blink.sv',
+    }
+    const approve = async (version, action = 'wallet-rails') => {
+      const nonce = await s.nonce()
+      return { nonce, assertion: await auth.get(await challengeFor(action + ':' + version, nonce, payload)) }
+    }
+    const check = (approval, data = payload, action = 'wallet-rails') =>
+      authorizeWalletPayment(s.env, row, action, data, approval)
+    assert.equal(await check(await approve(access.version)), false)
+    const grant = await sign('grant', auth, access.version)
+    assert.equal((await call({ ...grant, version: 'other' })).status, 403)
+    const granted = (await call(grant)).body
+    assert.equal(granted.canEdit, true)
+    assert.equal((await login()).body.paymentGrant, granted.version)
+    assert.equal(await check(await approve(granted.version), { ...payload, lightningAddress: null }), false)
+    const signature = await approve(granted.version)
+    assert.equal(await check(signature), true)
+    assert.equal(await check(signature), false)
+    for (const action of ['bip353-register', 'bip353-boarding', 'bip353-history', 'transfer', 'update']) {
+      assert.equal(await check(await approve(granted.version, action), payload, action), action === 'bip353-register')
+    }
+    assert.equal(
+      await authorizeWalletPayment(
+        s.env,
+        { ...row, arkAddress: 'other' },
+        'wallet-rails',
+        payload,
+        await approve(granted.version),
+      ),
+      false,
+    )
+    const old = await approve(granted.version)
+    const revoked = (await call(await sign('revoke', auth, granted.version))).body
+    assert.equal(revoked.canEdit, false)
+    assert.equal(await check(await approve(granted.version)), false)
+    assert.equal((await call(await sign('grant', auth, access.version))).status, 403)
+    assert.equal((await call(await sign('grant', auth, revoked.version))).body.canEdit, true)
+    assert.equal(await check(old), false)
     assert.equal(await takenInV2(s.env, 'truja', domain), false)
     assert.equal(await s.pay('truja', domain), null)
     assert.notEqual((await s.update(auth, alias, BOTH, 1)).status, 200)
@@ -648,6 +693,11 @@ for (const domain of [RP_ID, 'satspath.com']) {
     assert.equal((await login()).status, 403)
     assert.deepEqual((await call(await sign('status'))).body, { linked: false })
     row.arkAddress = 'owner-a'
+    row.paymentTerm = crypto.randomUUID()
+    assert.equal((await login()).status, 403)
+    assert.deepEqual((await call(await sign('status'))).body, { linked: false })
+    assert.equal(await check(await approve((await s.rows().get('wallet-access:' + alias)).version)), false)
+    delete row.paymentTerm // restore fixture for unlink coverage
     const unlink = await sign('unlink')
     assert.equal((await call({ ...unlink, operation: 'status' })).status, 403)
     assert.deepEqual((await call(unlink)).body, { linked: false })

@@ -6,7 +6,7 @@ import { boardingDescriptor } from './descriptor.mjs'
 import { ownerPublisher } from './bip353-authority.mjs'
 import { cloudflarePublisher, dnssecVerifier, DnsError } from './bip353-dns.mjs'
 import { ESPLORA, esploraChain } from './bitcoin-chain.mjs'
-import { aliasV2Registry, hasLightningV2, readBody } from './v2-worker.mjs'
+import { paymentOwner, authorizeWalletPayment, aliasV2Registry, hasLightningV2, readBody } from './v2-worker.mjs'
 import { aliasJson, challengeFor, parseAlias } from './v2.mjs'
 
 const ORIGIN = 'https://daemon.satspath.com'
@@ -64,6 +64,7 @@ export async function handleBip353Request(request, env, { slot, verifyOwner }) {
     }
     if (!parseAlias(method === 'GET' ? url.searchParams.get('alias') : body.alias)) return error(400, 'invalid_alias')
 
+    let delegatedOwner
     const authorize = async (action, payload, { nonce, assertion, proof, boarding }) => {
       const { alias } = payload
       const registry = aliasV2Registry(env)
@@ -82,6 +83,15 @@ export async function handleBip353Request(request, env, { slot, verifyOwner }) {
         return data.owner
       }
       const owner = walletOwner(row)
+      if (
+        owner &&
+        !proof &&
+        assertion &&
+        (await authorizeWalletPayment(env, row, action, payload, { nonce, assertion }))
+      ) {
+        delegatedOwner = await paymentOwner(row)
+        return owner
+      }
       if (!owner || !proof) throw new Bip353Error('forbidden')
       if (!(await registry('nonce', { nonce })).data.ok) throw new Bip353Error('forbidden')
       const message = await challengeFor(action, nonce, payload)
@@ -94,7 +104,7 @@ export async function handleBip353Request(request, env, { slot, verifyOwner }) {
       const object = env.ALIAS_BIP353.get(env.ALIAS_BIP353.idFromName(alias))
       const response = await object.fetch('https://bip353.internal/', {
         method: 'POST',
-        body: JSON.stringify({ alias, operation, args }),
+        body: JSON.stringify({ alias, operation, args, delegatedOwner }),
       })
       const data = await response.json()
       if (response.status !== 200) throw new Bip353Error(data.error)
@@ -200,7 +210,7 @@ export const defineAliasBip353 = ({ slot, loadSdk, chain, publisher, verifyDns }
     }
 
     async fetch(request) {
-      const { alias, operation, args } = await request.json()
+      const { alias, operation, args, delegatedOwner } = await request.json()
       if (this.env.DNS_CUTOVER_FREEZE === 'on' && !['status', 'history'].includes(operation))
         return Response.json({ error: 'unavailable' }, { status: 503 })
       try {
@@ -220,6 +230,12 @@ export const defineAliasBip353 = ({ slot, loadSdk, chain, publisher, verifyDns }
           } else if (!args[0] || (await currentOwner(this.env, alias, slot)) !== args[0]) {
             throw new Bip353Error('forbidden')
           }
+        }
+        // Recheck queued delegated writes, including disable and offer removal.
+        if (delegatedOwner !== undefined) {
+          const { name, domain } = parseAlias(alias)
+          const live = await slot(this.env, name, domain).get()
+          if (!walletOwner(live) || (await paymentOwner(live)) !== delegatedOwner) throw new Bip353Error('forbidden')
         }
         // The alarm has no request to read the alias from.
         if (['register', 'offer', 'boarding'].includes(operation)) await this.storage.put('alias', alias)

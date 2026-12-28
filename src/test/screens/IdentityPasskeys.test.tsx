@@ -18,7 +18,12 @@ afterEach(() => {
 
 it('creates an independent alias from Settings and only links a wallet alias on explicit request', async () => {
   const navigate = vi.fn()
-  vi.mocked(walletPasskey).mockResolvedValueOnce(false).mockResolvedValueOnce(true).mockResolvedValueOnce(false)
+  vi.mocked(walletPasskey)
+    .mockResolvedValueOnce({ linked: false })
+    .mockResolvedValueOnce({ linked: true, version: 'one' })
+    .mockResolvedValueOnce({ linked: true, canEdit: true, version: 'two' })
+    .mockResolvedValueOnce({ linked: true, version: 'three' })
+    .mockResolvedValueOnce({ linked: false })
   render(
     <NavigationContext.Provider value={{ ...mockNavigationContextValue, navigate }}>
       <IdentityPasskeys {...access} />
@@ -30,13 +35,19 @@ it('creates an independent alias from Settings and only links a wallet alias on 
   expect(walletPasskey).not.toHaveBeenCalled()
   fireEvent.click(screen.getByText('Manage passkey'))
   fireEvent.click(await screen.findByText('Add passkey'))
+  fireEvent.click(await screen.findByText('Allow destination changes'))
+  expect(vi.mocked(walletPasskey).mock.calls[2][3]).toBe('one')
+  fireEvent.click(await screen.findByText('Revoke editing'))
+  expect(vi.mocked(walletPasskey).mock.calls[3][3]).toBe('two')
   fireEvent.click(await screen.findByText('Unlink passkey'))
-  expect(walletPasskey).toHaveBeenCalledTimes(2)
+  expect(walletPasskey).toHaveBeenCalledTimes(4)
   fireEvent.click(await screen.findByText('Confirm unlink'))
   await waitFor(() => expect(screen.getByText('Add passkey')).toBeVisible())
   expect(vi.mocked(walletPasskey).mock.calls.map(([name, op]) => [name, op])).toEqual([
     [alias, 'status'],
     [alias, 'link'],
+    [alias, 'grant'],
+    [alias, 'revoke'],
     [alias, 'unlink'],
   ])
 })

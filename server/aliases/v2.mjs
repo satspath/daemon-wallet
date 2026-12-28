@@ -386,9 +386,9 @@ export function createAliasService({
     return { credential: { id, publicKey, alg, signCount: ceremony.signCount } }
   }
 
-  // Internal only. A linked passkey never creates an alias: row or grants payment authority.
-  async function walletAccess({ alias, operation, owner, nonce, ...attestation }) {
-    if (!parseAlias(alias) || !owner || !['status', 'link', 'unlink'].includes(operation))
+  // Internal only. A linked passkey never creates an alias: row and starts with view-only access.
+  async function walletAccess({ alias, operation, owner, nonce, version, ...attestation }) {
+    if (!parseAlias(alias) || !owner || !['status', 'link', 'unlink', 'grant', 'revoke'].includes(operation))
       return err(400, 'bad_request')
     if (await store.get('alias:' + alias)) return err(409, 'taken')
     const key = 'wallet-access:' + alias
@@ -396,8 +396,21 @@ export function createAliasService({
     const linked = previous?.owner === owner
     if (operation !== 'link') {
       if (!(await takeNonce(nonce))) return err(400, 'expired_challenge')
-      if (operation === 'status') return aliasJson(200, { linked })
+      if (operation === 'status') {
+        if (!linked) return aliasJson(200, { linked })
+        if (!previous.version) {
+          previous.version = crypto.randomUUID()
+          await store.put(key, previous)
+        }
+        return aliasJson(200, { linked, version: previous.version, canEdit: previous.canEdit === true })
+      }
       if (!linked) return err(404, 'not_found')
+      if (operation === 'grant' || operation === 'revoke') {
+        if (!version || version !== previous.version) return err(403, 'forbidden')
+        const scope = { version: crypto.randomUUID(), canEdit: operation === 'grant' }
+        await store.put(key, { ...previous, ...scope })
+        return aliasJson(200, { linked, ...scope })
+      }
       await store.delete('cred:' + previous.credential.id)
       await store.delete(key)
       return aliasJson(200, { linked: false })
@@ -407,9 +420,10 @@ export function createAliasService({
     const { credential } = checked
     if (linked || (await store.get('cred:' + credential.id))) return err(409, 'taken')
     if (previous) await store.delete('cred:' + previous.credential.id)
-    await store.put(key, { alias, owner, credential })
+    const scope = { version: crypto.randomUUID(), canEdit: false }
+    await store.put(key, { alias, owner, credential, ...scope })
     await store.put('cred:' + credential.id, { alias, wallet: true })
-    return aliasJson(201, { linked: true })
+    return aliasJson(201, { linked: true, ...scope })
   }
 
   async function register(body) {
@@ -491,7 +505,12 @@ export function createAliasService({
     const ceremony = await verifyAssertion(rec.credential, assertion, expected, origins, rpId)
     if (!ceremony) return err(403, 'forbidden')
     await store.put(key, { ...rec, credential: { ...rec.credential, signCount: ceremony.signCount } })
-    if (link.wallet) return aliasJson(200, { alias: rec.alias, walletOwner: rec.owner })
+    if (link.wallet)
+      return aliasJson(200, {
+        alias: rec.alias,
+        walletOwner: rec.owner,
+        paymentGrant: rec.canEdit === true ? rec.version : undefined,
+      })
     return aliasJson(200, ownerRecord(rec))
   }
 
@@ -499,19 +518,28 @@ export function createAliasService({
    * For services beside this one: checks a one-time passkey signature by the alias owner over an
    * action and its payload. The action names keep it apart from the requests handled here.
    */
-  async function authorize({ alias, action, payload, nonce, assertion }) {
-    if (typeof action !== 'string' || !action.startsWith('bip353-') || payload?.alias !== alias)
-      return err(400, 'invalid_assertion')
+  async function authorize({ alias, action, payload, nonce, assertion, walletOwner = undefined }) {
+    const delegated = walletOwner !== undefined
+    const allowed = delegated
+      ? ['wallet-rails', 'bip353-register', 'bip353-activate', 'bip353-disable', 'bip353-offer'].includes(action)
+      : typeof action === 'string' && action.startsWith('bip353-')
+    if (!allowed || payload?.alias !== alias) return err(400, 'invalid_assertion')
     if (!assertion || typeof assertion.credentialId !== 'string') return err(400, 'invalid_assertion')
     if (!(await takeNonce(nonce))) return err(400, 'expired_challenge')
     const target = parseAlias(alias)
-    const rec = target && (await store.get('alias:' + target.alias))
+    const key = (delegated ? 'wallet-access:' : 'alias:') + alias
+    const rec = target && (await store.get(key))
     if (!rec) return err(404, 'not_found')
+    if (delegated) {
+      if (!walletOwner || rec.owner !== walletOwner || rec.canEdit !== true || !rec.version)
+        return err(403, 'forbidden')
+      action += ':' + rec.version
+    }
     if (rec.credential.id !== assertion.credentialId) return err(403, 'forbidden')
     const expected = await challengeFor(action, nonce, payload)
     const ceremony = await verifyAssertion(rec.credential, assertion, expected, origins, rpId)
     if (!ceremony) return err(403, 'forbidden')
-    await store.put('alias:' + rec.alias, { ...rec, credential: { ...rec.credential, signCount: ceremony.signCount } })
+    await store.put(key, { ...rec, credential: { ...rec.credential, signCount: ceremony.signCount } })
     return aliasJson(200, { owner: 'passkey:' + rec.credential.id })
   }
 

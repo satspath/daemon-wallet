@@ -10,7 +10,7 @@ import { memoryPublisher, recordName } from './bip353-dns.mjs'
 import { testWallet } from './fixtures/bip322-sign.mjs'
 import { testOffer } from './fixtures/offer.mjs'
 import { makeAuthenticator } from './fixtures/passkey.mjs'
-import { AliasV2, handleAliasV2, hasLightningV2 } from './v2-worker.mjs'
+import { paymentOwner, AliasV2, handleAliasV2, hasLightningV2 } from './v2-worker.mjs'
 import { b64url, challengeFor } from './v2.mjs'
 
 const ORIGIN = 'https://daemon.satspath.com'
@@ -523,5 +523,33 @@ test('registry Lightning detection respects disabled routes', async () => {
   for (const lightning of [null, { enabled: false }, { enabled: true }, {}]) {
     await w.registry.put('alias:' + ALIAS, { routes: { lightning } })
     assert.equal(await hasLightningV2(w.env, ALIAS), !!lightning && lightning.enabled !== false)
+  }
+})
+
+test('queued passkey maintenance cannot modify a successor even at the same Ark address', async () => {
+  const w = world()
+  const delegatedOwner = await paymentOwner(w.rows[V1])
+  for (const row of [
+    { live: true, arkAddress: 'ark1other' },
+    { live: true, arkAddress: 'ark1truja', paymentTerm: crypto.randomUUID() },
+  ]) {
+    w.rows[V1] = row
+    for (const operation of ['disable', 'offer']) {
+      const response = await w
+        .object(V1)
+        .fetch(
+          new Request('https://bip353.internal/', {
+            method: 'POST',
+            body: JSON.stringify({
+              alias: V1,
+              operation,
+              args: operation === 'disable' ? [] : ['wallet:ark1truja', null],
+              delegatedOwner,
+            }),
+          }),
+        )
+      assert.equal(response.status, 422)
+      assert.deepEqual(await response.json(), { error: 'forbidden' })
+    }
   }
 })

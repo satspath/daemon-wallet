@@ -90,14 +90,26 @@
      const reservation = await handle.reserve(row);
 --- a/transfer.mjs
 +++ b/transfer.mjs
-@@ -286,2 +286,3 @@
+@@ -226,2 +226,7 @@
+     if (
++      owner.passkey !== undefined
++        ? Object.keys(owner).length !== 1 || publicKeys !== undefined ||
++          !(await authorizeWalletPayment(env, prior, 'wallet-rails', {
++            alias, revision, rails, expires, ...(hasLightningAddress ? { lightningAddress } : {}),
++          }, owner.passkey)) :
+       !verifyOwner(
+@@ -286,2 +291,3 @@
  }
-+import { takenInV2 } from "./v2-worker.mjs"
++import { takenInV2, authorizeWalletPayment } from "./v2-worker.mjs"
  export async function transfer(req, env, { slot, readRoutes, arkKey, checkProviderBinding }) {
-@@ -325,2 +326,3 @@
+@@ -325,2 +331,3 @@
      const handle = slot(env, name, host)
 +    if (await takenInV2(env, name, host)) return response(409)
      const prior = await handle.get()
+@@ -374,2 +380,3 @@
+     if (old.arkAddress !== updated.arkAddress) delete updated.publicKeys
++    if (old.arkAddress !== updated.arkAddress) updated.paymentTerm = crypto.randomUUID()
+     if (rails !== undefined) updated.rails = rails
 --- a/identity.fixture.mjs
 +++ b/identity.fixture.mjs
 @@ -70,2 +70,3 @@
