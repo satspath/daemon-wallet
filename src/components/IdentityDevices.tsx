@@ -93,7 +93,13 @@ export default function IdentityDevices({
               <div className='flex items-center gap-2'>
                 <ShieldCheck size={17} />
                 <strong className='min-w-0 flex-1 break-all'>{d.label}</strong>
-                <span className='rounded-full bg-[var(--dw-tint)] px-2 py-1 text-xs'>{t('alias.mode' + d.mode)}</span>
+                <span className='rounded-full bg-[var(--dw-tint)] px-2 py-1 text-xs'>
+                  {d.mode === 'edit'
+                    ? t('alias.modeedit')
+                    : d.mode === 'view'
+                      ? t('alias.modeview')
+                      : t('alias.modeoff')}
+                </span>
                 <button
                   aria-label={t('alias.removeDevice') + ' ' + d.label}
                   className='grid size-11 place-items-center'
