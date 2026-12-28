@@ -1,3 +1,4 @@
+import WalletPayments from './WalletPayments'
 import { WalletContext } from '../../providers/wallet'
 import { type CSSProperties, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowDown, Bitcoin, Check, Copy, LogOut, Orbit, Pencil, RefreshCw, Zap } from 'lucide-react'
@@ -237,23 +238,33 @@ export default function AliasHome() {
           <Padded>
             <div className='own-alias-body'>
               <h2 className='break-all font-mono text-lg font-semibold'>{session.alias}</h2>
-              <p className='text-sm leading-relaxed text-[var(--dw-muted)]'>{t('alias.accessScope')}</p>
-              <dl className='own-alias-ledger'>
-                {(['ark', 'lightning', 'onchain'] as const).map((rail) => (
-                  <div className='own-alias-ledger__row' key={rail}>
-                    <dt>
-                      {t(
-                        rail === 'ark'
-                          ? 'ownAlias.arkTitle'
-                          : rail === 'lightning'
-                            ? 'ownAlias.lightningTitle'
-                            : 'ownAlias.onchainTitle',
-                      )}
-                    </dt>
-                    <dd>{rails[rail] ? t('alias.accessOn') : t('ownAlias.off')}</dd>
-                  </div>
-                ))}
-              </dl>
+              {session.paymentGrant ? (
+                <>
+                  <WalletPayments session={session} />
+                  <Bip353Panel alias={session.alias} sign={passkeySigner(session)} local={!isHostedService()} />
+                </>
+              ) : (
+                <>
+                  {' '}
+                  <p className='text-sm leading-relaxed text-[var(--dw-muted)]'>{t('alias.accessScope')}</p>
+                  <dl className='own-alias-ledger'>
+                    {(['ark', 'lightning', 'onchain'] as const).map((rail) => (
+                      <div className='own-alias-ledger__row' key={rail}>
+                        <dt>
+                          {t(
+                            rail === 'ark'
+                              ? 'ownAlias.arkTitle'
+                              : rail === 'lightning'
+                                ? 'ownAlias.lightningTitle'
+                                : 'ownAlias.onchainTitle',
+                          )}
+                        </dt>
+                        <dd>{rails[rail] ? t('alias.accessOn') : t('ownAlias.off')}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </>
+              )}{' '}
               <Button
                 secondary
                 label={copied ? t('ownAlias.copied') : t('ownAlias.copyAlias')}

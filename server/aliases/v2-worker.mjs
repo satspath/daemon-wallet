@@ -76,6 +76,31 @@ async function walletRow(env, slot, isProtectedName, alias) {
   return { row, owner }
 }
 
+export async function authorizeWalletPayment(env, row, action, payload, approval) {
+  const { alias } = payload
+  const target = parseAlias(alias)
+  if (
+    !target ||
+    !row?.live ||
+    !row.arkAddress ||
+    row.name !== target.name ||
+    (row.domain ?? RP_ID) !== target.domain ||
+    !approval?.assertion
+  )
+    return false
+  const walletOwner = b64url.encode(
+    new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(row.arkAddress))),
+  )
+  const { status } = await aliasV2Registry(env)('authorize', {
+    alias,
+    walletOwner,
+    action,
+    payload,
+    nonce: approval.nonce,
+    assertion: approval.assertion,
+  })
+  return status === 200
+}
 export async function handleAliasV2(request, env, { slot, isProtectedName, checkHost, fetchImpl, verifyOwner }) {
   const url = new URL(request.url)
   if (url.origin !== ORIGIN || !url.pathname.startsWith(PREFIX)) return error(404, 'not_found')
@@ -131,12 +156,17 @@ export async function handleAliasV2(request, env, { slot, isProtectedName, check
       } catch {
         return error(400, 'bad_json')
       }
-      const { alias, operation, nonce, proof, credential, authenticatorData, clientDataJSON } = input ?? {}
-      if (!['status', 'link', 'unlink'].includes(operation) || !proof || typeof nonce !== 'string')
+      const { alias, operation, nonce, version, proof, credential, authenticatorData, clientDataJSON } = input ?? {}
+      if (!['status', 'link', 'unlink', 'grant', 'revoke'].includes(operation) || !proof || typeof nonce !== 'string')
         return error(400, 'bad_request')
       const current = await walletRow(env, slot, isProtectedName, alias)
       if (!current || !verifyOwner) return error(403, 'forbidden')
-      const payload = operation === 'link' ? { alias, credential } : { alias }
+      const payload =
+        operation === 'link'
+          ? { alias, credential }
+          : operation === 'grant' || operation === 'revoke'
+            ? { alias, version }
+            : { alias }
       const message = await challengeFor('wallet-access-' + operation, nonce, payload)
       if ((await verifyOwner(current.row.arkAddress, proof, message)) !== true) return error(403, 'forbidden')
       return await registry.fetch(AUTH_URL + 'wallet-access', {
@@ -144,6 +174,7 @@ export async function handleAliasV2(request, env, { slot, isProtectedName, check
         body: JSON.stringify({
           alias,
           operation,
+          version,
           nonce,
           credential,
           authenticatorData,
@@ -161,6 +192,7 @@ export async function handleAliasV2(request, env, { slot, isProtectedName, check
     const { rails } = current.row
     return aliasJson(200, {
       alias: login.alias,
+      paymentGrant: login.paymentGrant,
       walletRails: {
         ark: rails?.ark ?? true,
         onchain: rails?.onchain ?? !!current.row.onchainAddress,

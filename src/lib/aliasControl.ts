@@ -20,7 +20,8 @@ export interface AliasRecord {
 
 /** Stored on this device. `routes` keeps the descriptor so more addresses can be derived; it is never sent. */
 export interface AliasSession {
-  /** Live status at wallet-backed sign-in. This credential has no payment authority. */
+  /** Live status at wallet-backed sign-in. Payment access requires a separate wallet grant. */
+  paymentGrant?: string
   walletRails?: { ark: boolean; lightning: boolean; onchain: boolean }
   alias: string
   name: string
@@ -248,7 +249,21 @@ export { challengeFor as aliasChallenge, nonce as aliasNonce, request as aliasRe
 
 /** One-time passkey approval of exactly this action and payload. */
 export async function signWithAliasPasskey(session: AliasSession, action: string, payload: unknown) {
-  if (session.walletRails) throw new AliasControlFailure('forbidden')
+  if (session.walletRails) {
+    if (
+      !session.paymentGrant ||
+      ![
+        'wallet-rails',
+        'bip353-register',
+        'bip353-activate',
+        'bip353-disable',
+        'bip353-offer',
+        'bip353-history',
+      ].includes(action)
+    )
+      throw new AliasControlFailure('forbidden')
+    action += ':' + session.paymentGrant
+  }
   if (!walletAliasAvailable()) throw new AliasControlFailure('preview_host')
   const n = await nonce()
   return {
@@ -397,13 +412,12 @@ export async function signInWithAliasPasskey(
   if (!walletAliasAvailable()) throw new AliasControlFailure('preview_host')
   const n = await nonce()
   const assertion = await assert(rpId, await challengeFor('login', n, {}))
-  const record = await request<AliasRecord | { alias: string; walletRails: NonNullable<AliasSession['walletRails']> }>(
-    '/login',
-    {
-      method: 'POST',
-      body: { nonce: n, assertion },
-    },
-  )
+  const record = await request<
+    AliasRecord | { alias: string; paymentGrant?: string; walletRails: NonNullable<AliasSession['walletRails']> }
+  >('/login', {
+    method: 'POST',
+    body: { nonce: n, assertion },
+  })
   const at = record.alias.indexOf('@')
   const session: AliasSession = {
     alias: record.alias,
@@ -412,7 +426,7 @@ export async function signInWithAliasPasskey(
     credentialId: assertion.credentialId,
     rpId,
     ...('walletRails' in record
-      ? { walletRails: record.walletRails, revision: 0, routes: {} }
+      ? { paymentGrant: record.paymentGrant, walletRails: record.walletRails, revision: 0, routes: {} }
       : { revision: record.revision, routes: routesFromRecord(record.routes) }),
     addressIndex: 0,
   }

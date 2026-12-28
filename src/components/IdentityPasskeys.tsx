@@ -12,7 +12,8 @@ export default function IdentityPasskeys({ wallet, valid, ark, delay, alias }: W
   const { t } = useTranslation()
   const { navigate } = useContext(NavigationContext)
   const [busy, setBusy] = useState(false)
-  const [linked, setLinked] = useState<boolean>()
+  const [access, setAccess] = useState<Awaited<ReturnType<typeof walletPasskey>>>()
+  const linked = access?.linked
   const [confirm, setConfirm] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -25,7 +26,7 @@ export default function IdentityPasskeys({ wallet, valid, ark, delay, alias }: W
   }, [])
   const active = () => mounted.current && valid()
   const session = walletAliasSession(wallet)
-  const perform = async (op: 'link' | 'unlink' | 'status' | 'login') => {
+  const perform = async (op: 'grant' | 'revoke' | 'link' | 'unlink' | 'status' | 'login') => {
     if (busy || !active()) return
     setBusy(true)
     setConfirm(false)
@@ -36,10 +37,11 @@ export default function IdentityPasskeys({ wallet, valid, ark, delay, alias }: W
         await signInWithAliasPasskey(window.location.hostname, wallet)
         if (active()) navigate(Pages.AliasHome)
       } else if (alias) {
-        const state = await walletPasskey(alias, op, { wallet, ark, delay, valid: active })
+        const state = await walletPasskey(alias, op, { wallet, ark, delay, valid: active }, access?.version)
         if (!active()) return
-        setLinked(state)
-        if (op !== 'status') setNotice(state ? t('alias.accessAdded') : t('alias.accessRemoved'))
+        setAccess(state)
+        if (op === 'link' || op === 'unlink')
+          setNotice(state.linked ? t('alias.accessAdded') : t('alias.accessRemoved'))
       }
     } catch (e) {
       if (active()) setError(controlErrorText(e instanceof AliasControlFailure ? e.code : 'failed', t))
@@ -66,7 +68,7 @@ export default function IdentityPasskeys({ wallet, valid, ark, delay, alias }: W
               setConfirm(false)
               setNotice('')
               if (linked === undefined) void perform('status')
-              else setLinked(undefined)
+              else setAccess(undefined)
             }}
           >
             <Fingerprint size={17} />
@@ -75,7 +77,27 @@ export default function IdentityPasskeys({ wallet, valid, ark, delay, alias }: W
           </button>
           {linked !== undefined ? (
             <div className='flex flex-col gap-2 pb-2'>
-              <p className='text-xs leading-relaxed text-[var(--dw-muted)]'>{t('alias.accessScope')}</p>
+              <p className='text-xs leading-relaxed text-[var(--dw-muted)]'>
+                {access?.canEdit ? t('alias.allowed') : t('alias.accessScope')}
+              </p>
+              {linked && access?.version && !confirm ? (
+                <>
+                  {!access.canEdit && <p className='text-xs leading-relaxed'>{t('alias.grantWarning')}</p>}
+                  <button
+                    type='button'
+                    disabled={busy}
+                    className={action}
+                    onClick={() => void perform(access.canEdit ? 'revoke' : 'grant')}
+                  >
+                    {t(access.canEdit ? 'alias.revoke' : 'alias.grant')}
+                  </button>
+                  {access.canEdit ? (
+                    <button type='button' className={action} disabled={busy} onClick={() => void perform('login')}>
+                      {t('alias.accessLogin')}
+                    </button>
+                  ) : null}
+                </>
+              ) : null}
               <button
                 type='button'
                 disabled={busy}

@@ -423,6 +423,22 @@ export async function saveAliasRails(
       ? { alias, revision: state.revision, rails: normalized, expires, owner }
       : { alias, revision: state.revision, rails: normalized, lightningAddress, expires, owner }
 
+  return postAliasRails({ ...body, publicKeys }, requestFn, signal)
+}
+export async function postAliasRails(
+  body: {
+    alias: string
+    revision: number
+    rails: AliasRails
+    owner: unknown
+    expires: number
+    lightningAddress?: string | null
+    publicKeys?: AliasPublicKeys
+  },
+  requestFn: typeof fetch,
+  signal?: AbortSignal,
+): ReturnType<typeof saveAliasRails> {
+  const { alias } = body
   const postAbort = new AbortController()
   let timedOut = false
   const onCallerAbort = () => postAbort.abort()
@@ -443,16 +459,16 @@ export async function saveAliasRails(
       redirect: 'error',
       cache: 'no-store',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...body, publicKeys }),
+      body: JSON.stringify(body),
       signal: postAbort.signal,
     })
     const parsed = await readJson(res, 202, signal)
     if (!parsed.ok) return parsed
     const p = parsed.payload
-    if (p.status !== 'accepted' || p.alias !== alias || p.revision !== state.revision + 1) {
+    if (p.status !== 'accepted' || p.alias !== alias || p.revision !== body.revision + 1) {
       return { ok: false, code: 'invalid_response' }
     }
-    return { ok: true, alias, revision: state.revision + 1 }
+    return { ok: true, alias, revision: body.revision + 1 }
   } catch (err) {
     if (timedOut && !signal?.aborted) return { ok: false, code: 'unavailable' }
     return mapCatch(err, signal)

@@ -961,23 +961,25 @@ export default function AliasPanel() {
               <h3 className='dw-ap-eyebrow'>{t('alias.arkDisabled')}</h3>
               <div className='flex flex-col divide-y divide-[var(--dw-rule)]'>
                 {arkDisabledAliases.map((disabledAlias) => (
-                  <button
-                    key={disabledAlias}
-                    type='button'
-                    className='group flex min-h-11 items-center justify-between gap-3 rounded-lg px-1.5 py-2 text-left text-xs transition-colors hover:bg-[var(--dw-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] motion-reduce:transition-none'
-                    onClick={() => openSheet('keys', disabledAlias)}
-                  >
-                    <span className='min-w-0 font-mono break-all text-[var(--dw-muted)]'>{disabledAlias}</span>
-                    <span className='inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--dw-rule-strong)] bg-[var(--dw-surface)] px-2.5 py-1 font-medium text-[var(--dw-text)]'>
-                      <span>{t('alias.manage')}</span>
-                      <ChevronRight
-                        size={13}
-                        strokeWidth={2}
-                        aria-hidden
-                        className='shrink-0 transition-transform motion-safe:group-hover:translate-x-0.5 motion-reduce:transition-none'
-                      />
-                    </span>
-                  </button>
+                  <div key={disabledAlias}>
+                    <button
+                      type='button'
+                      className='group flex min-h-11 items-center justify-between gap-3 rounded-lg px-1.5 py-2 text-left text-xs transition-colors hover:bg-[var(--dw-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-focus)] motion-reduce:transition-none'
+                      onClick={() => openSheet('keys', disabledAlias)}
+                    >
+                      <span className='min-w-0 font-mono break-all text-[var(--dw-muted)]'>{disabledAlias}</span>
+                      <span className='inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--dw-rule-strong)] bg-[var(--dw-surface)] px-2.5 py-1 font-medium text-[var(--dw-text)]'>
+                        <span>{t('alias.manage')}</span>
+                        <ChevronRight
+                          size={13}
+                          strokeWidth={2}
+                          aria-hidden
+                          className='shrink-0 transition-transform motion-safe:group-hover:translate-x-0.5 motion-reduce:transition-none'
+                        />
+                      </span>
+                    </button>
+                    {access ? <IdentityPasskeys key={scopeKey + access.ark} {...access} alias={disabledAlias} /> : null}
+                  </div>
                 ))}
               </div>
             </div>

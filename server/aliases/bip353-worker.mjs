@@ -6,7 +6,7 @@ import { boardingDescriptor } from './descriptor.mjs'
 import { ownerPublisher } from './bip353-authority.mjs'
 import { cloudflarePublisher, dnssecVerifier, DnsError } from './bip353-dns.mjs'
 import { ESPLORA, esploraChain } from './bitcoin-chain.mjs'
-import { aliasV2Registry, hasLightningV2, readBody } from './v2-worker.mjs'
+import { authorizeWalletPayment, aliasV2Registry, hasLightningV2, readBody } from './v2-worker.mjs'
 import { aliasJson, challengeFor, parseAlias } from './v2.mjs'
 
 const ORIGIN = 'https://daemon.satspath.com'
@@ -82,6 +82,13 @@ export async function handleBip353Request(request, env, { slot, verifyOwner }) {
         return data.owner
       }
       const owner = walletOwner(row)
+      if (
+        owner &&
+        !proof &&
+        assertion &&
+        (await authorizeWalletPayment(env, row, action, payload, { nonce, assertion }))
+      )
+        return owner
       if (!owner || !proof) throw new Bip353Error('forbidden')
       if (!(await registry('nonce', { nonce })).data.ok) throw new Bip353Error('forbidden')
       const message = await challengeFor(action, nonce, payload)
