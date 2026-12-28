@@ -1,4 +1,4 @@
-import { aliasJson, createAliasService, parseAlias, registrationTarget } from './v2.mjs'
+import { challengeFor, b64url, aliasJson, createAliasService, parseAlias, registrationTarget } from './v2.mjs'
 import { createLightningResolver, LightningError, lnurlError, lnurlpName, lnurlReply } from './lightning.mjs'
 
 const RP_ID = 'daemon.satspath.com'
@@ -65,7 +65,18 @@ export async function readBody(request) {
   return bytes.subarray(0, offset)
 }
 
-export async function handleAliasV2(request, env, { slot, isProtectedName, checkHost, fetchImpl }) {
+async function walletRow(env, slot, isProtectedName, alias) {
+  const target = parseAlias(alias)
+  if (!target || isProtectedName(target.name, target.domain)) return null
+  const row = await slot(env, target.name, target.domain).get()
+  if (!row?.live || !row.arkAddress || row.name !== target.name || (row.domain ?? RP_ID) !== target.domain) return null
+  const owner = b64url.encode(
+    new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(row.arkAddress))),
+  )
+  return { row, owner }
+}
+
+export async function handleAliasV2(request, env, { slot, isProtectedName, checkHost, fetchImpl, verifyOwner }) {
   const url = new URL(request.url)
   if (url.origin !== ORIGIN || !url.pathname.startsWith(PREFIX)) return error(404, 'not_found')
   const { method } = request
@@ -113,7 +124,49 @@ export async function handleAliasV2(request, env, { slot, isProtectedName, check
     const headers = method === 'POST' ? { origin: ORIGIN, 'content-type': 'application/json' } : {}
     if (route === 'register' || route === 'update')
       headers[CHECKS] = encodeURIComponent(JSON.stringify(await checkDestinations(body, resolver)))
-    return await registry.fetch(request.url, { method, headers, body })
+    if (route === 'wallet-access' && method === 'POST') {
+      let input
+      try {
+        input = JSON.parse(new TextDecoder().decode(body))
+      } catch {
+        return error(400, 'bad_json')
+      }
+      const { alias, operation, nonce, proof, credential, authenticatorData, clientDataJSON } = input ?? {}
+      if (!['status', 'link', 'unlink'].includes(operation) || !proof || typeof nonce !== 'string')
+        return error(400, 'bad_request')
+      const current = await walletRow(env, slot, isProtectedName, alias)
+      if (!current || !verifyOwner) return error(403, 'forbidden')
+      const payload = operation === 'link' ? { alias, credential } : { alias }
+      const message = await challengeFor('wallet-access-' + operation, nonce, payload)
+      if ((await verifyOwner(current.row.arkAddress, proof, message)) !== true) return error(403, 'forbidden')
+      return await registry.fetch(AUTH_URL + 'wallet-access', {
+        method,
+        body: JSON.stringify({
+          alias,
+          operation,
+          nonce,
+          credential,
+          authenticatorData,
+          clientDataJSON,
+          owner: current.owner,
+        }),
+      })
+    }
+    const result = await registry.fetch(request.url, { method, headers, body })
+    if (route !== 'login' || !result.ok) return result
+    const login = await result.json()
+    if (!login.walletOwner) return aliasJson(200, login)
+    const current = await walletRow(env, slot, isProtectedName, login.alias)
+    if (!current || current.owner !== login.walletOwner) return error(403, 'forbidden')
+    const { rails } = current.row
+    return aliasJson(200, {
+      alias: login.alias,
+      walletRails: {
+        ark: rails?.ark ?? true,
+        onchain: rails?.onchain ?? !!current.row.onchainAddress,
+        lightning: rails?.lightning ?? !!current.row.lnurl,
+      },
+    })
   } catch {
     return error(503, 'unavailable')
   }
@@ -240,6 +293,7 @@ export class AliasV2 {
       })
       if (internal) {
         const input = JSON.parse(new TextDecoder().decode(body))
+        if (internal === 'wallet-access') return service.walletAccess(input)
         if (internal === 'authorize') return service.authorize(input)
         if (internal === 'nonce') return Response.json({ ok: await service.takeNonce(input.nonce) })
         if (internal === 'owner') return Response.json({ owner: await service.ownerOf(input.alias) })

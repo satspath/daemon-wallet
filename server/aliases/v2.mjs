@@ -343,12 +343,8 @@ export function createAliasService({
     }
   }
 
-  async function register(body) {
-    const { name, domain, routes, nonce, credential, clientDataJSON, authenticatorData, foundersCode: code } = body
-    const target = registrationTarget(body)
-    if (!target) return err(400, 'invalid_alias')
-    if (!validateRoutes(routes)) return err(400, 'invalid_routes')
-    if (domain === FOUNDERS_DOMAIN && (!foundersCode || code !== foundersCode)) return err(401, 'founders_code')
+  async function checkRegistration(body, action, payload) {
+    const { nonce, credential, clientDataJSON, authenticatorData } = body
     if (
       !credential ||
       typeof credential.id !== 'string' ||
@@ -367,7 +363,7 @@ export function createAliasService({
     } catch {
       return err(400, 'invalid_credential')
     }
-    const expected = await challengeFor('register', nonce, { name, domain, routes })
+    const expected = await challengeFor(action, nonce, payload)
     const ceremony = await checkCeremony({
       clientDataJSON: clientData,
       authenticatorData: authData,
@@ -386,6 +382,45 @@ export function createAliasService({
       return err(400, 'invalid_credential')
     }
 
+    const { id, publicKey, alg } = credential
+    return { credential: { id, publicKey, alg, signCount: ceremony.signCount } }
+  }
+
+  // Internal only. A linked passkey never creates an alias: row or grants payment authority.
+  async function walletAccess({ alias, operation, owner, nonce, ...attestation }) {
+    if (!parseAlias(alias) || !owner || !['status', 'link', 'unlink'].includes(operation))
+      return err(400, 'bad_request')
+    if (await store.get('alias:' + alias)) return err(409, 'taken')
+    const key = 'wallet-access:' + alias
+    const previous = await store.get(key)
+    const linked = previous?.owner === owner
+    if (operation !== 'link') {
+      if (!(await takeNonce(nonce))) return err(400, 'expired_challenge')
+      if (operation === 'status') return aliasJson(200, { linked })
+      if (!linked) return err(404, 'not_found')
+      await store.delete('cred:' + previous.credential.id)
+      await store.delete(key)
+      return aliasJson(200, { linked: false })
+    }
+    const checked = await checkRegistration({ ...attestation, nonce }, 'wallet-link', { alias })
+    if (checked instanceof Response) return checked
+    const { credential } = checked
+    if (linked || (await store.get('cred:' + credential.id))) return err(409, 'taken')
+    if (previous) await store.delete('cred:' + previous.credential.id)
+    await store.put(key, { alias, owner, credential })
+    await store.put('cred:' + credential.id, { alias, wallet: true })
+    return aliasJson(201, { linked: true })
+  }
+
+  async function register(body) {
+    const { name, domain, routes, foundersCode: code } = body
+    const target = registrationTarget(body)
+    if (!target) return err(400, 'invalid_alias')
+    if (!validateRoutes(routes)) return err(400, 'invalid_routes')
+    if (domain === FOUNDERS_DOMAIN && (!foundersCode || code !== foundersCode)) return err(401, 'founders_code')
+    const checked = await checkRegistration(body, 'register', { name, domain, routes })
+    if (checked instanceof Response) return checked
+    const { credential } = checked
     if (await isTaken(target)) return err(409, 'taken')
     const problem = await checkAddedLightning(routes.lightning)
     if (problem) return err(422, problem)
@@ -397,12 +432,7 @@ export function createAliasService({
       routes,
       revision: 1,
       updatedAt: now(),
-      credential: {
-        id: credential.id,
-        publicKey: credential.publicKey,
-        alg: credential.alg,
-        signCount: ceremony.signCount,
-      },
+      credential,
     }
     await audit('register', target.alias, 1, null, routes)
     await store.put('alias:' + target.alias, rec)
@@ -454,12 +484,14 @@ export function createAliasService({
     if (!assertion || typeof assertion.credentialId !== 'string') return err(400, 'invalid_assertion')
     if (!(await takeNonce(nonce))) return err(400, 'expired_challenge')
     const link = await store.get('cred:' + assertion.credentialId)
-    const rec = link && (await store.get('alias:' + link.alias))
+    const key = link && (link.wallet ? 'wallet-access:' : 'alias:') + link.alias
+    const rec = key && (await store.get(key))
     if (!rec) return err(404, 'not_found')
     const expected = await challengeFor('login', nonce, {})
     const ceremony = await verifyAssertion(rec.credential, assertion, expected, origins, rpId)
     if (!ceremony) return err(403, 'forbidden')
-    await store.put('alias:' + rec.alias, { ...rec, credential: { ...rec.credential, signCount: ceremony.signCount } })
+    await store.put(key, { ...rec, credential: { ...rec.credential, signCount: ceremony.signCount } })
+    if (link.wallet) return aliasJson(200, { alias: rec.alias, walletOwner: rec.owner })
     return aliasJson(200, ownerRecord(rec))
   }
 
@@ -530,7 +562,7 @@ export function createAliasService({
     }
   }
 
-  return { handle, authorize, ownerOf, takeNonce }
+  return { handle, authorize, ownerOf, takeNonce, walletAccess }
 }
 
 /** In-memory storage for tests and the local mock. */

@@ -10,6 +10,7 @@ import InputPassword from '../../components/InputPassword'
 import Padded from '../../components/Padded'
 import SegmentedControl from '../../components/SegmentedControl'
 import { TextSecondary } from '../../components/Text'
+import { WalletContext } from '../../providers/wallet'
 import { FlowContext } from '../../providers/flow'
 import { isExactTesterAuthOrigin } from '../../lib/aliasClaim'
 import { NavigationContext, Pages } from '../../providers/navigation'
@@ -18,6 +19,7 @@ import { ALIAS_DOMAINS, FOUNDERS_DOMAIN, isAliasName, publicRoutes, type AliasDo
 import {
   AliasControlFailure,
   aliasServiceAvailable,
+  walletAliasAvailable,
   checkAvailable,
   checkNewDestinations,
   createAlias,
@@ -35,7 +37,8 @@ const STEPS: readonly Step[] = ['name', 'routes', 'review']
 const stagger = (index: number) => ({ '--i': index }) as CSSProperties
 
 export default function AliasCreate() {
-  const { navigate, screen } = useContext(NavigationContext)
+  const { wallet, svcWallet } = useContext(WalletContext)
+  const { navigate, screen, replace } = useContext(NavigationContext)
   const { t } = useTranslation()
   const [step, setStep] = useState<Step>('name')
   const [name, setName] = useState('')
@@ -54,15 +57,15 @@ export default function AliasCreate() {
   const alias = `${name}@${domain}`
   const validName = isAliasName(name)
   const parsed = useMemo(() => parseDraft(draft), [draft])
-  const live = aliasServiceAvailable()
-  const walletClaim = !live && isExactTesterAuthOrigin()
+  const live = wallet.pubkey ? !!svcWallet && walletAliasAvailable() : aliasServiceAvailable()
+  const walletClaim = !wallet.pubkey && !live && isExactTesterAuthOrigin()
   const { setInitInfo } = useContext(FlowContext)
 
   useEffect(
     () => () => {
       checkSeq.current += 1
     },
-    [],
+    [svcWallet, wallet.pubkey],
   )
 
   // Debounced availability check; nothing is sent while the name is invalid.
@@ -95,7 +98,7 @@ export default function AliasCreate() {
       setFoundersCode('')
       return setStep('name')
     }
-    navigate(Pages.Init)
+    navigate(wallet.pubkey ? Pages.Settings : Pages.Init)
   }
 
   const nextFromRoutes = async () => {
@@ -118,12 +121,21 @@ export default function AliasCreate() {
   }
 
   const claim = async () => {
-    if (!parsed.routes) return
+    if (!parsed.routes || !live || claiming) return
+    const seq = ++checkSeq.current
     setError('')
     setClaiming(true)
     try {
-      await createAlias({ name, domain, routes: parsed.routes, foundersCode: needsCode ? foundersCode : undefined })
-      navigate(Pages.AliasHome)
+      await createAlias({
+        name,
+        domain,
+        routes: parsed.routes,
+        ...(wallet.pubkey ? { wallet: svcWallet, isCurrent: () => checkSeq.current === seq } : {}),
+        foundersCode: needsCode ? foundersCode : undefined,
+      })
+      if (checkSeq.current !== seq) return
+      if (wallet.pubkey) replace(Pages.AliasHome, Pages.Settings)
+      else navigate(Pages.AliasHome)
     } catch (e) {
       setError(controlErrorText(e instanceof AliasControlFailure ? e.code : 'failed', t))
       if (e instanceof AliasControlFailure && (e.code === 'taken' || e.code === 'founders_code')) {

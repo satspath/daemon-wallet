@@ -595,3 +595,63 @@ test('failed V1 reservation fails closed and the retired Founders alias stays un
   assert.equal((await s.call('GET', '/api/aliases/v2/available?alias=retired@satspath.com')).body.available, false)
   assert.equal((await s.call('POST', '/api/aliases/v2/reserve-legacy', { name: 'x', domain: RP_ID })).status, 404)
 })
+
+for (const domain of [RP_ID, 'satspath.com']) {
+  test('wallet passkey is scoped to the live owner, with no V2 claims or route changes on ' + domain, async () => {
+    const s = worker()
+    const alias = 'truja@' + domain
+    const row = {
+      name: 'truja',
+      domain,
+      arkAddress: 'owner-a',
+      live: true,
+      rails: { ark: true, onchain: false, lightning: true },
+    }
+    s.legacy.slot = (_, name, host) => ({ get: () => (name === row.name && host === row.domain ? row : null) })
+    const auth = await makeAuthenticator()
+    const path = '/api/aliases/v2/wallet-access'
+    let authorized
+    s.legacy.verifyOwner = async (address, proof, message) =>
+      address === row.arkAddress && proof.valid === true && Buffer.from(message).equals(Buffer.from(authorized))
+    const sign = async (operation, owner = auth) => {
+      const nonce = await s.nonce()
+      const att = operation === 'link' ? owner.create(await challengeFor('wallet-link', nonce, { alias })) : {}
+      authorized = await challengeFor(
+        'wallet-access-' + operation,
+        nonce,
+        operation === 'link' ? { alias, credential: att.credential } : { alias },
+      )
+      return { nonce, alias, operation, proof: { valid: true }, ...att }
+    }
+    const call = (body) => s.call('POST', path, body)
+    const login = async () => {
+      const nonce = await s.nonce()
+      return s.call('POST', '/api/aliases/v2/login', {
+        nonce,
+        assertion: await auth.get(await challengeFor('login', nonce, {})),
+      })
+    }
+    assert.deepEqual((await call(await sign('status'))).body, { linked: false })
+    const link = await sign('link')
+    assert.equal((await call({ ...link, proof: { valid: false } })).status, 403)
+    assert.equal((await call({ ...link, credential: { ...link.credential, id: 'changed' } })).status, 403)
+    assert.equal((await call(link)).status, 201)
+    assert.equal((await call(link)).body.error, 'expired_challenge')
+    assert.equal((await call(await sign('link', await makeAuthenticator()))).status, 409)
+    assert.deepEqual((await call(await sign('status'))).body, { linked: true })
+    assert.deepEqual((await login()).body, { alias, walletRails: row.rails })
+    assert.equal(await takenInV2(s.env, 'truja', domain), false)
+    assert.equal(await s.pay('truja', domain), null)
+    assert.notEqual((await s.update(auth, alias, BOTH, 1)).status, 200)
+    assert.equal((await s.call('GET', '/api/aliases/v2/alias/' + alias)).status, 404)
+    row.arkAddress = 'owner-b'
+    assert.equal((await login()).status, 403)
+    assert.deepEqual((await call(await sign('status'))).body, { linked: false })
+    row.arkAddress = 'owner-a'
+    const unlink = await sign('unlink')
+    assert.equal((await call({ ...unlink, operation: 'status' })).status, 403)
+    assert.deepEqual((await call(unlink)).body, { linked: false })
+    assert.equal((await login()).status, 404)
+    assert.equal(s.rows().has('cred:' + auth.id), false)
+  })
+}

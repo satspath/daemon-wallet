@@ -1,3 +1,5 @@
+import IdentityPasskeys from './IdentityPasskeys'
+import { walletAliasAvailable } from '../lib/aliasControl'
 import { usePrepareOwnerContacts } from '../hooks/usePrepareOwnerContacts'
 import { lightningAddressInput, lightningDraft, type LightningDraft } from '../lib/externalLightning'
 import LightningChoice from './LightningChoice'
@@ -259,6 +261,15 @@ export default function AliasPanel() {
   usePrepareOwnerContacts(aliases)
   const [linkOpen, setLinkOpen] = useState(false)
   const canLink = isTesterAuthHost && svcWallet && current && network === 'bitcoin' && !hasNetworkMismatch
+  const access =
+    canLink && walletAliasAvailable()
+      ? {
+          wallet: svcWallet,
+          ark: current.ark,
+          delay: operatorInfo.unilateralExitDelay,
+          valid: () => isActiveWalletScopeValid(),
+        }
+      : null
   const receiver = useLnurlRail({
     enabled: isTesterAuthHost && (linkOpen || (isOpen && activeTab === 'claim')) && optedIn && !!current,
     identity: svcWallet?.identity,
@@ -918,6 +929,7 @@ export default function AliasPanel() {
                       <span>QR</span>
                     </button>
                   </div>
+                  {access ? <IdentityPasskeys key={scopeKey + access.ark} {...access} alias={name} /> : null}
                 </div>
               ))}
             </div>
@@ -991,6 +1003,7 @@ export default function AliasPanel() {
               <span className='min-w-0'>{t('alias.keysAction')}</span>
             </button>
           </div>
+          {access ? <IdentityPasskeys key={scopeKey + access.ark} {...access} /> : null}
         </div>
       </section>
 

@@ -263,6 +263,12 @@ The private deployment uses the changes in `server/aliases/worker.patch` against
 
 ### Passkey aliases v2
 
+On production mainnet, **Settings → My identity** offers passkey access when `WALLET_ALIAS_V2` is `preview` or `true`. Preview keeps wallet-backed onboarding at the normal URL. Turning the flag off hides the new controls. It does not revoke registered credentials.
+
+- **Aliases with passkeys → Create alias** opens independent registration. Founders still requires an invitation. **Sign in** opens an alias through the device credential picker. Independent aliases keep their signed route editor. The active in-wallet session is held in memory for that wallet instance. Sign in again after a reload and retain your own copy of any descriptor.
+- **Verified wallet alias → Manage passkey → Add passkey** adds one view-only credential. Sign-in shows the alias and current payment-method status. The original wallet still authorizes all changes. Use **Unlink passkey** and confirm to revoke future sign-ins, then remove the entry from the device credential manager if desired. A lost passkey does not prevent unlinking with the original wallet.
+- Linking requires the live Ark owner and a fresh wallet signature over the action, name and credential. Status checks and revocation also use signed challenges. The Worker rechecks the current Ark owner at login. The link is stored separately from the V2 payment registry. No payment destination, DNS record, public key or transfer authorization changes.
+
 The private Worker serves `/api/aliases/v2/*` only on `https://daemon.satspath.com`. The WebAuthn RP ID stays `daemon.satspath.com` for both alias domains. A single SQLite-backed Durable Object serializes v2 claims, credential lookups, revision changes and nonce consumption in transactions. Its alarm removes expired challenges in batches. Keep its binding and registry name stable across releases.
 
 1. In a staging checkout of the private Worker with the alias patches above and `server/deploy/wallet-assets.patch` applied, set `WALLET` to the absolute path of this checkout and run the following commands.
