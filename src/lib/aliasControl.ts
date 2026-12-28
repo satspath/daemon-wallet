@@ -252,14 +252,7 @@ export async function signWithAliasPasskey(session: AliasSession, action: string
   if (session.walletRails) {
     if (
       !session.paymentGrant ||
-      ![
-        'wallet-rails',
-        'bip353-register',
-        'bip353-activate',
-        'bip353-disable',
-        'bip353-offer',
-        'bip353-history',
-      ].includes(action)
+      !['wallet-rails', 'bip353-register', 'bip353-activate', 'bip353-disable', 'bip353-offer'].includes(action)
     )
       throw new AliasControlFailure('forbidden')
     action += ':' + session.paymentGrant

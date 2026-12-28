@@ -521,14 +521,7 @@ export function createAliasService({
   async function authorize({ alias, action, payload, nonce, assertion, walletOwner = undefined }) {
     const delegated = walletOwner !== undefined
     const allowed = delegated
-      ? [
-          'wallet-rails',
-          'bip353-register',
-          'bip353-activate',
-          'bip353-disable',
-          'bip353-offer',
-          'bip353-history',
-        ].includes(action)
+      ? ['wallet-rails', 'bip353-register', 'bip353-activate', 'bip353-disable', 'bip353-offer'].includes(action)
       : typeof action === 'string' && action.startsWith('bip353-')
     if (!allowed || payload?.alias !== alias) return err(400, 'invalid_assertion')
     if (!assertion || typeof assertion.credentialId !== 'string') return err(400, 'invalid_assertion')

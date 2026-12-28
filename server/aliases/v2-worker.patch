@@ -106,6 +106,10 @@
      const handle = slot(env, name, host)
 +    if (await takenInV2(env, name, host)) return response(409)
      const prior = await handle.get()
+@@ -374,2 +380,3 @@
+     if (old.arkAddress !== updated.arkAddress) delete updated.publicKeys
++    if (old.arkAddress !== updated.arkAddress) updated.paymentTerm = crypto.randomUUID()
+     if (rails !== undefined) updated.rails = rails
 --- a/identity.fixture.mjs
 +++ b/identity.fixture.mjs
 @@ -70,2 +70,3 @@

@@ -665,7 +665,7 @@ for (const domain of [RP_ID, 'satspath.com']) {
     const signature = await approve(granted.version)
     assert.equal(await check(signature), true)
     assert.equal(await check(signature), false)
-    for (const action of ['bip353-register', 'bip353-boarding', 'transfer', 'update']) {
+    for (const action of ['bip353-register', 'bip353-boarding', 'bip353-history', 'transfer', 'update']) {
       assert.equal(await check(await approve(granted.version, action), payload, action), action === 'bip353-register')
     }
     assert.equal(
@@ -693,6 +693,11 @@ for (const domain of [RP_ID, 'satspath.com']) {
     assert.equal((await login()).status, 403)
     assert.deepEqual((await call(await sign('status'))).body, { linked: false })
     row.arkAddress = 'owner-a'
+    row.paymentTerm = crypto.randomUUID()
+    assert.equal((await login()).status, 403)
+    assert.deepEqual((await call(await sign('status'))).body, { linked: false })
+    assert.equal(await check(await approve((await s.rows().get('wallet-access:' + alias)).version)), false)
+    delete row.paymentTerm // restore fixture for unlink coverage
     const unlink = await sign('unlink')
     assert.equal((await call({ ...unlink, operation: 'status' })).status, 403)
     assert.deepEqual((await call(unlink)).body, { linked: false })

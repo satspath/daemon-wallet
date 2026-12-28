@@ -37,6 +37,7 @@ it('signs the exact Blink change and waits for publication', async () => {
   fireEvent.click(button)
   await waitFor(() => expect(postAliasRails).toHaveBeenCalledTimes(1))
   const payload = vi.mocked(signWithAliasPasskey).mock.calls[0][2]
+  expect(signWithAliasPasskey).toHaveBeenCalledWith(session, 'wallet-rails', payload)
   expect(payload).toMatchObject({ alias: session.alias, revision: 3, lightningAddress: 'sample@blink.sv' })
   expect(vi.mocked(postAliasRails).mock.calls[0][0]).toEqual({
     ...(payload as object),

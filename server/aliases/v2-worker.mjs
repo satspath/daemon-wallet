@@ -65,14 +65,19 @@ export async function readBody(request) {
   return bytes.subarray(0, offset)
 }
 
+// Preserve existing links until the first transfer. Returning to an earlier
+// Ark address must never restore a previous ownership term's grant.
+export async function paymentOwner(row) {
+  const identity = row.paymentTerm ? JSON.stringify([row.arkAddress, row.paymentTerm]) : row.arkAddress
+  return b64url.encode(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(identity))))
+}
+
 async function walletRow(env, slot, isProtectedName, alias) {
   const target = parseAlias(alias)
   if (!target || isProtectedName(target.name, target.domain)) return null
   const row = await slot(env, target.name, target.domain).get()
   if (!row?.live || !row.arkAddress || row.name !== target.name || (row.domain ?? RP_ID) !== target.domain) return null
-  const owner = b64url.encode(
-    new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(row.arkAddress))),
-  )
+  const owner = await paymentOwner(row)
   return { row, owner }
 }
 
@@ -88,9 +93,7 @@ export async function authorizeWalletPayment(env, row, action, payload, approval
     !approval?.assertion
   )
     return false
-  const walletOwner = b64url.encode(
-    new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(row.arkAddress))),
-  )
+  const walletOwner = await paymentOwner(row)
   const { status } = await aliasV2Registry(env)('authorize', {
     alias,
     walletOwner,
