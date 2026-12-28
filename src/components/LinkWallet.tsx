@@ -43,7 +43,7 @@ async function submit(data: object) {
 export default function LinkWallet({ wallet, ark, bitcoin, aliases, lnurl, open, toggle, valid }: Props) {
   const { operatorInfo } = useContext(OperatorContext)
   const { t } = useTranslation()
-  const [destination, setDestination] = useState(false)
+  const [destination, setDestination] = useState(true)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [external, setExternal] = useState<LightningDraft>()
@@ -127,6 +127,7 @@ export default function LinkWallet({ wallet, ark, bitcoin, aliases, lnurl, open,
         onClose={() => {
           if (!busy) {
             reset()
+            setDestination(true)
             toggle(false)
           }
         }}
@@ -140,33 +141,35 @@ export default function LinkWallet({ wallet, ark, bitcoin, aliases, lnurl, open,
               <Link2 size={17} strokeWidth={1.75} />
             </span>
             <h2 className='font-heading text-xl font-medium tracking-[-0.03em] text-[var(--dw-text)]'>
-              {t('linkWallet.title')}
+              {review ? (destination ? t('linkWallet.new') : t('linkWallet.old')) : t('linkWallet.title')}
             </h2>
           </div>
           {status !== 'accepted' && (
             <>
-              <div className='dw-ap-tablist'>
-                {[true, false].map((v) => (
-                  <button
-                    className='dw-ap-tab disabled:opacity-50'
-                    type='button'
-                    key={String(v)}
-                    aria-pressed={destination === v}
-                    disabled={busy}
-                    onClick={() => {
-                      reset()
-                      setDestination(v)
-                    }}
-                  >
-                    {v ? t('linkWallet.new') : t('linkWallet.old')}
-                  </button>
-                ))}
-              </div>
-              <p className='dw-ap-callout dw-ap-callout--info'>
-                {destination ? t('linkWallet.newHint') : t('linkWallet.oldHint')}
-              </p>
               {!review ? (
                 <>
+                  <p className='text-xs leading-relaxed text-[var(--dw-muted)]'>{t('linkWallet.intro')}</p>
+                  <div className='dw-ap-tablist'>
+                    {[true, false].map((v) => (
+                      <button
+                        className='dw-ap-tab disabled:opacity-50'
+                        type='button'
+                        key={String(v)}
+                        aria-pressed={destination === v}
+                        disabled={busy}
+                        onClick={() => {
+                          reset()
+                          setDestination(v)
+                        }}
+                      >
+                        {v ? '1 · ' : '2 · '}
+                        {v ? t('linkWallet.new') : t('linkWallet.old')}
+                      </button>
+                    ))}
+                  </div>
+                  <p className='dw-ap-callout dw-ap-callout--info'>
+                    {destination ? t('linkWallet.newHint') : t('linkWallet.oldHint')}
+                  </p>
                   {destination ? (
                     <>
                       <input

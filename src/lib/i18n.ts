@@ -57,7 +57,9 @@ export const translations = {
       when: 'When',
     },
     linkWallet: {
-      title: 'Link another wallet',
+      title: 'Transfer alias',
+      intro:
+        'Move control and future payments. Your balance stays in the original wallet. You will need to link passkeys again.',
       new: 'New wallet',
       old: 'Current wallet',
       newHint:
@@ -171,12 +173,27 @@ export const translations = {
       publicDomain: 'Use @{domain} without a code',
       emptyLocalKeys: 'You can claim an alias without entering keys here. Saved keys stay on this device.',
       myIdentity: 'My identity',
+      devices: 'My passkeys',
+      deviceIntro: 'Use one passkey for multiple aliases. Choose its access separately for each alias.',
+      forAlias: 'Selected alias',
+      modeview: 'View only',
+      modeedit: 'Can edit',
+      modeoff: 'No access',
+      removeDevice: 'Remove passkey',
+      deviceWarning: 'Removes this passkey from all aliases in this identity. Other passkeys keep their permissions.',
+      allowView: 'Allow viewing',
+      detach: 'Remove access to this alias',
+      deviceName: 'Passkey name',
+      exampleDevice: 'My phone',
+      qrHelp:
+        'Starts with view access to this alias. Confirm with your face, fingerprint or PIN. If a QR appears, scan it with your phone’s camera. Never enter recovery words.',
       accessTitle: 'Aliases with passkeys',
       accessHint:
         'Create a separate alias or sign in to one you already control. Your device will ask for a fingerprint, face scan or PIN.',
       accessLogin: 'Sign in',
-      accessManage: 'Manage passkey',
-      accessScope: 'View only. Enable editing from Manage passkey in the original wallet.',
+      accessManage: 'Single-alias passkey',
+      profileScope: 'View only. To change this permission, open My passkeys in the original wallet.',
+      accessScope: 'View only. Enable editing from Single-alias passkey in the original wallet.',
       grant: 'Allow destination changes',
       revoke: 'Revoke editing',
       grantWarning: 'Anyone with this passkey can redirect future payments. The original wallet retains ownership.',
@@ -1679,7 +1696,9 @@ export const translations = {
       when: 'Cuándo',
     },
     linkWallet: {
-      title: 'Vincular otra wallet',
+      title: 'Transferir alias',
+      intro:
+        'La nueva wallet controlará el alias y recibirá los próximos pagos. El saldo queda en la actual. Tendrás que volver a vincular las passkeys.',
       new: 'Wallet nueva',
       old: 'Wallet actual',
       newHint:
@@ -1796,12 +1815,28 @@ export const translations = {
       emptyLocalKeys:
         'Podés reclamar un alias sin ingresar claves acá. Las claves que guardes quedan en este dispositivo.',
       myIdentity: 'Mi identidad',
+      devices: 'Mis passkeys',
+      deviceIntro: 'Usá una passkey para varios alias. Elegí qué puede hacer en cada uno.',
+      forAlias: 'Alias seleccionado',
+      modeview: 'Solo consulta',
+      modeedit: 'Puede editar',
+      modeoff: 'Sin acceso',
+      removeDevice: 'Eliminar passkey',
+      deviceWarning:
+        'Esta passkey perderá el acceso a todos los alias de esta identidad. Las demás conservarán sus permisos.',
+      allowView: 'Permitir consulta',
+      detach: 'Quitar acceso a este alias',
+      deviceName: 'Nombre de la passkey',
+      exampleDevice: 'Mi celular',
+      qrHelp:
+        'Empezás con acceso de consulta a este alias. Confirmá con tu cara, huella o PIN. Si aparece un QR, escanealo con la cámara del celular. Nunca ingreses tu frase de recuperación.',
       accessTitle: 'Alias con passkey',
       accessHint:
         'Creá un alias independiente o entrá a uno que ya tenés. Tu dispositivo te pedirá la huella, el rostro o el PIN.',
       accessLogin: 'Entrar',
-      accessManage: 'Gestionar passkey',
-      accessScope: 'Solo consulta. Activá la edición en Gestionar passkey desde la wallet original.',
+      accessManage: 'Passkey exclusiva de este alias',
+      profileScope: 'Solo consulta. Para cambiar el permiso, abrí Mis passkeys en la wallet original.',
+      accessScope: 'Solo consulta. Activá la edición en Passkey exclusiva de este alias desde la wallet original.',
       grant: 'Permitir cambiar destinos',
       revoke: 'Revocar edición',
       grantWarning:
@@ -3325,7 +3360,9 @@ export const translations = {
       when: 'Quando',
     },
     linkWallet: {
-      title: 'Vincular outra carteira',
+      title: 'Transferir alias',
+      intro:
+        'A nova carteira controla o alias e recebe pagamentos futuros. O saldo continua na atual. Vincule as passkeys novamente.',
       new: 'Nova carteira',
       old: 'Carteira atual',
       newHint:
@@ -3447,12 +3484,28 @@ export const translations = {
       emptyLocalKeys:
         'Você pode registrar um apelido sem inserir chaves aqui. As chaves salvas ficam neste dispositivo.',
       myIdentity: 'Minha identidade',
+      devices: 'Minhas passkeys',
+      deviceIntro: 'Use uma passkey para vários aliases. Escolha o acesso para cada um.',
+      forAlias: 'Alias selecionado',
+      modeview: 'Só consulta',
+      modeedit: 'Pode editar',
+      modeoff: 'Sem acesso',
+      removeDevice: 'Remover passkey',
+      deviceWarning:
+        'Esta passkey perderá acesso a todos os aliases desta identidade. As outras mantêm suas permissões.',
+      allowView: 'Permitir consulta',
+      detach: 'Remover acesso a este alias',
+      deviceName: 'Nome da passkey',
+      exampleDevice: 'Meu celular',
+      qrHelp:
+        'Comece com acesso de consulta a este alias. Confirme com o rosto, impressão digital ou PIN. Se aparecer um QR, use a câmera do celular. Nunca digite sua frase de recuperação.',
       accessTitle: 'Aliases com passkey',
       accessHint:
         'Crie um alias independente ou acesse um que já possui. Seu dispositivo pedirá a digital, o rosto ou o PIN.',
       accessLogin: 'Entrar',
-      accessManage: 'Gerenciar passkey',
-      accessScope: 'Somente consulta. Ative a edição em Gerenciar passkey na carteira original.',
+      accessManage: 'Passkey exclusiva deste alias',
+      profileScope: 'Só consulta. Altere o acesso em Minhas passkeys na carteira original.',
+      accessScope: 'Somente consulta. Ative a edição em Passkey exclusiva deste alias na carteira original.',
       grant: 'Permitir alterar destinos',
       revoke: 'Revogar edição',
       grantWarning:

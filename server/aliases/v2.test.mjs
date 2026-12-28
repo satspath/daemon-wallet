@@ -705,3 +705,78 @@ for (const domain of [RP_ID, 'satspath.com']) {
     assert.equal(s.rows().has('cred:' + auth.id), false)
   })
 }
+
+test('one wallet identity, multiple passkeys and independently revocable alias permissions', async () => {
+  const s = worker()
+  const a = 'truja@satspath.com',
+    b = 'truja@daemon.satspath.com'
+  const rows = Object.fromEntries(
+    [a, b].map((alias) => [alias, { name: 'truja', domain: alias.split('@')[1], arkAddress: 'wallet', live: true }]),
+  )
+  s.legacy.slot = (_, name, host) => ({ get: () => rows[name + '@' + host] })
+  const phone = await makeAuthenticator(),
+    laptop = await makeAuthenticator()
+  const manage = async (alias, change, auth = phone) => {
+    const nonce = await s.nonce()
+    const att =
+      change.op === 'add' ? auth.create(await challengeFor('identity-add', nonce, { alias, label: change.label })) : {}
+    const signed = await challengeFor('identity-devices', nonce, {
+      alias,
+      change,
+      ...(att.credential ? { credential: att.credential } : {}),
+    })
+    s.legacy.verifyOwner = async (address, proof, message) =>
+      address === 'wallet' && Buffer.from(message).equals(Buffer.from(signed))
+    return s.call('POST', '/api/aliases/v2/wallet-access', {
+      alias,
+      change,
+      operation: 'devices',
+      nonce,
+      proof: {},
+      ...att,
+    })
+  }
+  const login = async (auth) => {
+    const nonce = await s.nonce()
+    return s.call('POST', '/api/aliases/v2/login', {
+      nonce,
+      assertion: await auth.get(await challengeFor('login', nonce, {})),
+    })
+  }
+  const first = (await manage(a, { op: 'add', label: 'phone' })).body.devices[0]
+  const second = (await manage(b, { op: 'add', label: 'laptop' }, laptop)).body.devices[1]
+  assert.equal(second.mode, 'view')
+  const modify = (alias, op, { id, version }) => manage(alias, { op, id, version })
+  assert.equal((await modify(b, 'edit', first)).status, 403)
+  const shared = (await modify(b, 'view', first)).body.devices[0]
+  const editing = (await modify(b, 'edit', shared)).body.devices[0]
+  assert.equal((await modify(b, 'view', shared)).status, 403)
+  const aliases = (await login(phone)).body.aliases
+  assert.deepEqual(
+    aliases.map((r) => [r.alias, !!r.paymentGrant]),
+    [
+      [a, false],
+      [b, true],
+    ],
+  )
+  const payload = { alias: b, revision: 2 }
+  const approve = async (auth) => {
+    const nonce = await s.nonce()
+    const assertion = await auth.get(await challengeFor('wallet-rails:' + aliases[1].paymentGrant, nonce, payload))
+    return authorizeWalletPayment(s.env, rows[b], 'wallet-rails', payload, { nonce, assertion })
+  }
+  assert.equal(await approve(phone), true)
+  assert.equal(await approve(laptop), false)
+  const revoked = (await modify(b, 'view', editing)).body.devices[0]
+  assert.equal(await approve(phone), false)
+  rows[a].paymentTerm = crypto.randomUUID()
+  assert.deepEqual(
+    (await login(phone)).body.aliases.map((r) => r.alias),
+    [b],
+  )
+  assert.equal((await modify(b, 'remove', revoked)).status, 200)
+  assert.equal((await login(phone)).status, 404)
+  assert.equal((await login(laptop)).status, 200)
+  rows[b].arkAddress = 'other'
+  assert.equal((await login(laptop)).status, 403)
+})

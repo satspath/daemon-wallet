@@ -33,7 +33,7 @@ it('creates an independent alias from Settings and only links a wallet alias on 
   fireEvent.click(screen.getByText('Create alias'))
   expect(navigate).toHaveBeenCalledWith(Pages.AliasCreate)
   expect(walletPasskey).not.toHaveBeenCalled()
-  fireEvent.click(screen.getByText('Manage passkey'))
+  fireEvent.click(screen.getByText('Single-alias passkey'))
   fireEvent.click(await screen.findByText('Add passkey'))
   fireEvent.click(await screen.findByText('Allow destination changes'))
   expect(vi.mocked(walletPasskey).mock.calls[2][3]).toBe('one')
@@ -76,6 +76,6 @@ it('keeps wallet-linked sessions read-only and isolated from standalone and othe
 
 it('does not sign anything after a wallet change', () => {
   render(<IdentityPasskeys {...access} alias={alias} valid={() => false} />)
-  fireEvent.click(screen.getByText('Manage passkey'))
+  fireEvent.click(screen.getByText('Single-alias passkey'))
   expect(walletPasskey).not.toHaveBeenCalled()
 })

@@ -21,6 +21,7 @@ export interface AliasRecord {
 /** Stored on this device. `routes` keeps the descriptor so more addresses can be derived; it is never sent. */
 export interface AliasSession {
   /** Live status at wallet-backed sign-in. Payment access requires a separate wallet grant. */
+  aliases?: { alias: string; paymentGrant?: string; walletRails: NonNullable<AliasSession['walletRails']> }[]
   paymentGrant?: string
   walletRails?: { ark: boolean; lightning: boolean; onchain: boolean }
   alias: string
@@ -406,7 +407,13 @@ export async function signInWithAliasPasskey(
   const n = await nonce()
   const assertion = await assert(rpId, await challengeFor('login', n, {}))
   const record = await request<
-    AliasRecord | { alias: string; paymentGrant?: string; walletRails: NonNullable<AliasSession['walletRails']> }
+    | AliasRecord
+    | {
+        aliases?: AliasSession['aliases']
+        alias: string
+        paymentGrant?: string
+        walletRails: NonNullable<AliasSession['walletRails']>
+      }
   >('/login', {
     method: 'POST',
     body: { nonce: n, assertion },
@@ -419,7 +426,13 @@ export async function signInWithAliasPasskey(
     credentialId: assertion.credentialId,
     rpId,
     ...('walletRails' in record
-      ? { paymentGrant: record.paymentGrant, walletRails: record.walletRails, revision: 0, routes: {} }
+      ? {
+          aliases: record.aliases,
+          paymentGrant: record.paymentGrant,
+          walletRails: record.walletRails,
+          revision: 0,
+          routes: {},
+        }
       : { revision: record.revision, routes: routesFromRecord(record.routes) }),
     addressIndex: 0,
   }

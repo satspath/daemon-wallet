@@ -160,6 +160,34 @@ export async function handleAliasV2(request, env, { slot, isProtectedName, check
         return error(400, 'bad_json')
       }
       const { alias, operation, nonce, version, proof, credential, authenticatorData, clientDataJSON } = input ?? {}
+      if (operation === 'devices' && proof && typeof nonce === 'string') {
+        const { change } = input
+        if (!['add', 'list', 'edit', 'view', 'detach', 'remove'].includes(change?.op)) return error(400, 'bad_request')
+        const current = await walletRow(env, slot, isProtectedName, alias)
+        if (!current || !verifyOwner) return error(403, 'forbidden')
+        const payload = { alias, change, ...(change.op === 'add' ? { credential } : {}) }
+        const message = await challengeFor('identity-devices', nonce, payload)
+        if ((await verifyOwner(current.row.arkAddress, proof, message)) !== true) return error(403, 'forbidden')
+        const identity = await paymentOwner({ arkAddress: current.row.arkAddress })
+        const { status, data } = await aliasV2Registry(env)('devices', {
+          identity,
+          owner: current.owner,
+          alias,
+          nonce,
+          change,
+          credential,
+          authenticatorData,
+          clientDataJSON,
+        })
+        if (status !== 200) return error(status, data.error)
+        // Only return membership for the requested live ownership term.
+        return aliasJson(200, {
+          devices: data.devices.map(({ scopes, ...device }) => {
+            const scope = scopes.find((s) => s.alias === alias && s.owner === current.owner)
+            return { ...device, mode: scope ? (scope.edit ? 'edit' : 'view') : 'off' }
+          }),
+        })
+      }
       if (!['status', 'link', 'unlink', 'grant', 'revoke'].includes(operation) || !proof || typeof nonce !== 'string')
         return error(400, 'bad_request')
       const current = await walletRow(env, slot, isProtectedName, alias)
@@ -189,6 +217,24 @@ export async function handleAliasV2(request, env, { slot, isProtectedName, check
     const result = await registry.fetch(request.url, { method, headers, body })
     if (route !== 'login' || !result.ok) return result
     const login = await result.json()
+    if (login.scopes) {
+      const aliases = []
+      for (const scope of login.scopes) {
+        const current = await walletRow(env, slot, isProtectedName, scope.alias)
+        if (!current || current.owner !== scope.owner) continue
+        const { rails, onchainAddress, lnurl } = current.row
+        aliases.push({
+          alias: scope.alias,
+          paymentGrant: scope.paymentGrant,
+          walletRails: {
+            ark: rails?.ark ?? true,
+            onchain: rails?.onchain ?? !!onchainAddress,
+            lightning: rails?.lightning ?? !!lnurl,
+          },
+        })
+      }
+      return aliases.length ? aliasJson(200, { ...aliases[0], aliases }) : error(403, 'forbidden')
+    }
     if (!login.walletOwner) return aliasJson(200, login)
     const current = await walletRow(env, slot, isProtectedName, login.alias)
     if (!current || current.owner !== login.walletOwner) return error(403, 'forbidden')
@@ -328,6 +374,7 @@ export class AliasV2 {
       })
       if (internal) {
         const input = JSON.parse(new TextDecoder().decode(body))
+        if (internal === 'devices') return service.devices(input)
         if (internal === 'wallet-access') return service.walletAccess(input)
         if (internal === 'authorize') return service.authorize(input)
         if (internal === 'nonce') return Response.json({ ok: await service.takeNonce(input.nonce) })

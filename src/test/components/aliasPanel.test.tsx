@@ -219,7 +219,7 @@ describe('AliasPanel', () => {
     expect(screen.queryByTestId('sheet-modal')).not.toBeInTheDocument()
   })
 
-  it('keeps linking off home and opens it from Public keys on the hosted wallet', async () => {
+  it('keeps the transfer shortcut in Public keys on the hosted wallet', async () => {
     setLocation('https:', 'daemon.satspath.com')
     saveWalletToStorage({ pubkey: IDENTITY_PUBKEY, network: 'bitcoin', nextRollover: 0 })
     renderPanel()
@@ -227,12 +227,14 @@ describe('AliasPanel', () => {
     const advanced = screen.getByTestId('alias-advanced')
     expect(advanced).not.toHaveAttribute('open')
     fireEvent.click(advanced.querySelector('summary')!)
-    const link = await screen.findByRole('button', { name: 'Link another wallet' })
+    const link = (await screen.findAllByRole('button', { name: 'Transfer alias' })).find((el) =>
+      screen.getByTestId('alias-keys-panel').contains(el),
+    )!
     expect(screen.getByTestId('alias-keys-panel')).toContainElement(link)
     expect(screen.getByTestId('alias-panel')).not.toContainElement(link)
     fireEvent.click(link)
     expect(screen.queryByTestId('alias-keys-panel')).toBeNull()
-    expect(await screen.findByRole('heading', { name: 'Link another wallet' })).toBeVisible()
+    expect(await screen.findByRole('heading', { name: 'Transfer alias' })).toBeVisible()
   })
 
   it('supports opening either tab and keyboard switching between tabs', () => {

@@ -237,16 +237,46 @@ export default function AliasHome() {
         <Content noRefresh>
           <Padded>
             <div className='own-alias-body'>
-              <h2 className='break-all font-mono text-lg font-semibold'>{session.alias}</h2>
+              {session.aliases && session.aliases.length > 1 ? (
+                <label className='flex flex-col gap-2 text-sm'>
+                  {t('alias.forAlias')}
+                  <select
+                    className='w-full rounded-xl border border-[var(--dw-rule-strong)] bg-[var(--dw-surface)] p-3 font-mono'
+                    value={session.alias}
+                    onChange={(e) => {
+                      const item = session.aliases?.find((a) => a.alias === e.target.value)
+                      if (!item) return
+                      const [name, domain] = item.alias.split('@')
+                      const next = { ...session, ...item, paymentGrant: item.paymentGrant, name, domain }
+                      storeSession(next, inside ? svcWallet : undefined)
+                      setSession(next)
+                      setCopied('')
+                    }}
+                  >
+                    {session.aliases.map((a) => (
+                      <option key={a.alias}>{a.alias}</option>
+                    ))}
+                  </select>
+                </label>
+              ) : (
+                <h2 className='break-all font-mono text-lg font-semibold'>{session.alias}</h2>
+              )}
               {session.paymentGrant ? (
                 <>
-                  <WalletPayments session={session} />
-                  <Bip353Panel alias={session.alias} sign={passkeySigner(session)} local={!isHostedService()} />
+                  <WalletPayments key={'rails:' + session.alias} session={session} />
+                  <Bip353Panel
+                    key={session.alias}
+                    alias={session.alias}
+                    sign={passkeySigner(session)}
+                    local={!isHostedService()}
+                  />
                 </>
               ) : (
                 <>
                   {' '}
-                  <p className='text-sm leading-relaxed text-[var(--dw-muted)]'>{t('alias.accessScope')}</p>
+                  <p className='text-sm leading-relaxed text-[var(--dw-muted)]'>
+                    {t(session.aliases ? 'alias.profileScope' : 'alias.accessScope')}
+                  </p>
                   <dl className='own-alias-ledger'>
                     {(['ark', 'lightning', 'onchain'] as const).map((rail) => (
                       <div className='own-alias-ledger__row' key={rail}>

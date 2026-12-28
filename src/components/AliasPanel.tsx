@@ -1,3 +1,4 @@
+import IdentityDevices from './IdentityDevices'
 import IdentityPasskeys from './IdentityPasskeys'
 import { walletAliasAvailable } from '../lib/aliasControl'
 import { usePrepareOwnerContacts } from '../hooks/usePrepareOwnerContacts'
@@ -1005,6 +1006,19 @@ export default function AliasPanel() {
               <span className='min-w-0'>{t('alias.keysAction')}</span>
             </button>
           </div>
+          {canLink && (!access || !(aliases.length + arkDisabledAliases.length)) ? (
+            <button type='button' className='min-h-11 text-sm underline' onClick={() => setLinkOpen(true)}>
+              {t('linkWallet.title')}
+            </button>
+          ) : null}
+          {access && aliases.length + arkDisabledAliases.length > 0 ? (
+            <IdentityDevices
+              key={scopeKey + access.ark + JSON.stringify([aliases, arkDisabledAliases])}
+              access={access}
+              aliases={[...new Set([...aliases, ...arkDisabledAliases])]}
+              transfer={() => setLinkOpen(true)}
+            />
+          ) : null}
           {access ? <IdentityPasskeys key={scopeKey + access.ark} {...access} /> : null}
         </div>
       </section>
@@ -1017,7 +1031,7 @@ export default function AliasPanel() {
           wallet={svcWallet}
           ark={current.ark}
           bitcoin={current.bitcoin}
-          aliases={aliases}
+          aliases={[...new Set([...aliases, ...arkDisabledAliases])]}
           lnurl={stableLnurl}
           valid={isActiveWalletScopeValid}
         />
