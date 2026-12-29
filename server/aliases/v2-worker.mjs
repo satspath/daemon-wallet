@@ -286,13 +286,13 @@ export async function payAliasV2(request, env, { slot, isProtectedName, checkHos
   const name = lnurlpName(pathname)
   const resolver = lightningResolver(env, { checkHost, fetchImpl })
   if (!name || !HOSTS.includes(hostname) || !resolver) return null
-  let route
+  let routes
   try {
     if (isProtectedName(name, hostname) || (await slot(env, name, hostname).get())) return null
     const registry = env.ALIAS_V2.get(env.ALIAS_V2.idFromName('registry'))
     const response = await registry.fetch(ROUTE_URL + name + '@' + hostname)
     if (response.status !== 200) return null
-    route = await response.json()
+    routes = await response.json()
   } catch {
     return null // The existing routes answer when either registry cannot be read.
   }
@@ -300,7 +300,7 @@ export async function payAliasV2(request, env, { slot, isProtectedName, checkHos
   try {
     const key = 'pay:' + (request.headers.get('cf-connecting-ip') || 'unknown')
     if (!(await env.ALIAS_V2_LIMIT.limit({ key })).success) return lnurlError('Too many requests', 429)
-    return lnurlReply(await resolver.resolveRoute(route))
+    return lnurlReply(await resolver.resolvePayment(request, routes))
   } catch {
     return lnurlError()
   }
@@ -310,8 +310,8 @@ export async function hasLightningV2(env, alias) {
   const registry = env.ALIAS_V2.get(env.ALIAS_V2.idFromName('registry'))
   const response = await registry.fetch(ROUTE_URL + alias)
   if (response.status !== 200) throw new Error('alias_v2')
-  const route = await response.json()
-  return Boolean(route) && route.enabled !== false
+  const { lightning } = await response.json()
+  return Boolean(lightning) && lightning.enabled !== false
 }
 
 // Only authenticated, validated V1 writers call this. The marker assigns a namespace,
@@ -365,7 +365,9 @@ export class AliasV2 {
     }
     if (request.url.startsWith(ROUTE_URL)) {
       const rec = await this.storage.get('alias:' + request.url.slice(ROUTE_URL.length))
-      return rec ? Response.json(rec.routes.lightning ?? null) : new Response(null, { status: 404 })
+      if (!rec) return new Response(null, { status: 404 })
+      const { lightning, ark } = rec.routes
+      return Response.json({ lightning, ark })
     }
     const internal = request.url.startsWith(AUTH_URL) ? request.url.slice(AUTH_URL.length) : undefined
     const checks = JSON.parse(decodeURIComponent(request.headers.get(CHECKS) ?? '{}'))

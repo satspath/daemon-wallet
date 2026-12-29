@@ -26,7 +26,7 @@ export type OnchainRoute =
   | { kind: 'descriptor'; descriptor: string; script: DescriptorScript; addresses: string[] }
 
 /** Shown as a hint only: the service decides. Matches PROVIDERS in server/aliases/lightning.mjs. */
-export const LIGHTNING_PROVIDERS = ['blink.sv'] as const
+export const LIGHTNING_PROVIDERS = ['blink.sv', 'arkade.money'] as const
 
 export type LightningRoute =
   /** `fallback` is only used when the primary does not answer. `enabled` is only ever stored as false. */

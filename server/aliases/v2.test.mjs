@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { resolve as resolveLnurl, toPayRequestUrl } from '@arkade-os/lnurl-client'
 import { challengeFor, createAliasService, memoryStore, validateRoutes } from './v2.mjs'
 import { authorizeWalletPayment, AliasV2, handleAliasV2, payAliasV2, reserveLegacy, takenInV2 } from './v2-worker.mjs'
 import { createLightningResolver } from './lightning.mjs'
@@ -10,6 +11,11 @@ const RP_ID = 'daemon.satspath.com'
 const testCode = crypto.randomUUID()
 const ROUTES = { onchain: { addresses: ['bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu'] } }
 const BOTH = { ...ROUTES, lightning: { address: 'truja@blink.sv' } }
+const ARK = {
+  address:
+    'ark1qqcpq7yq3e8hhsx6ml3fud93m7827qggaurtzu3zwsr4a0qs0gf853a2905g6r4ca0xluklz2tc9mj6fx83jt0q9ym6ggt2excluwj3pjf7v5r',
+}
+const transferAmounts = [{ method: 'Ark', available: true }]
 
 /** Blink-like provider. `down` lists users that do not answer; `asked` records every lookup. */
 function makeProvider() {
@@ -148,7 +154,7 @@ test('an older editor cannot drop Ark and the removal flag must be signed', asyn
   const s = setup()
   const owner = await makeAuthenticator()
   const alias = 'truja@daemon.satspath.com'
-  const routes = { ...ROUTES, ark: { address: 'ark1' + 'a'.repeat(60) } }
+  const routes = { ...ROUTES, ark: ARK }
   await s.register(owner, { routes })
   assert.equal((await s.update(owner, alias, BOTH, 1)).body.error, 'invalid_routes')
 
@@ -201,6 +207,9 @@ test('login with the passkey returns the alias', async () => {
 
 test('route validation', () => {
   assert.equal(validateRoutes({}), false)
+  assert.equal(validateRoutes({ ark: ARK }), true)
+  for (const address of ['t' + ARK.address, ARK.address.slice(0, -1) + 's', 'ark1' + 'a'.repeat(60)])
+    assert.equal(validateRoutes({ ark: { address } }), false)
   assert.equal(validateRoutes(ROUTES), true)
   assert.equal(validateRoutes({ lightning: { address: 'truja@blink.sv' } }), true)
   assert.equal(validateRoutes({ lightning: { address: 'me@satspath.com' } }), false, 'no self-reference')
@@ -808,3 +817,69 @@ test('one wallet identity, multiple passkeys and independently revocable alias p
   rows[b].arkAddress = 'other'
   assert.equal((await login(laptop)).status, 403)
 })
+
+test('an owner can add independent Ark and Arkade Lightning destinations to an existing alias', async () => {
+  const address = 'alice@arkade.money'
+  const endpoint = 'https://arkade.money/.well-known/lnurlp/alice'
+  const pay = {
+    tag: 'payRequest',
+    callback: endpoint + '/callback',
+    minSendable: 1000,
+    maxSendable: 5000000,
+    metadata: JSON.stringify([
+      ['text/plain', 'Payment'],
+      ['text/identifier', address],
+    ]),
+  }
+  const s = setup(undefined, {
+    fetch: async (url) => {
+      assert.equal(url, endpoint)
+      return Response.json(pay)
+    },
+  })
+  const owner = await makeAuthenticator()
+  assert.equal((await s.register(owner)).status, 201)
+  const routes = {
+    ...ROUTES,
+    ark: ARK,
+    lightning: { address },
+  }
+  const probe = await s.call('GET', '/api/aliases/v2/lightning?address=' + encodeURIComponent(address))
+  assert.equal(probe.status, 200)
+  assert.equal((await s.update(await makeAuthenticator(), ALIAS, routes, 1)).status, 403)
+  assert.equal((await s.update(owner, ALIAS, routes, 1)).status, 200)
+  assert.deepEqual((await s.call('GET', '/api/aliases/v2/alias/' + ALIAS)).body.routes, routes)
+  assert.deepEqual(await s.pay('truja'), { ...pay, transferAmounts })
+  assert.deepEqual(await s.pay('truja?method=ark'), ARK)
+})
+
+for (const domain of [RP_ID, 'satspath.com']) {
+  test('Arkade discovers only the signed Ark route through the Worker on ' + domain, async () => {
+    const s = worker()
+    const owner = await makeAuthenticator()
+    const alias = 'truja@' + domain
+    const pay = (query = '') => s.pay('truja' + query, domain)
+    const routes = { ...BOTH, ark: ARK }
+    const opts = domain === RP_ID ? {} : { foundersCode: s.env.FOUNDERS_CODE }
+    assert.equal((await s.register(owner, { domain, routes, ...opts })).status, 201)
+    const offer = await resolveLnurl(alias, (url) => s.service.handle(new Request(url)))
+    assert.deepEqual(offer.transferAmounts, transferAmounts)
+    assert.equal(offer.callback, payOf('truja').callback)
+    s.provider.asked.length = 0
+    const url = new URL(toPayRequestUrl(alias).url)
+    url.searchParams.set('method', 'ark')
+    const response = await s.service.handle(new Request(url))
+    assert.equal(response.headers.get('cache-control'), 'no-store')
+    assert.equal(response.headers.get('access-control-allow-origin'), '*')
+    assert.deepEqual(await response.json(), ARK)
+    for (const query of ['?method=ark&method=ln', '?method=ark&x=1', '?method=other'])
+      assert.equal((await pay(query)).status, 'ERROR')
+    assert.deepEqual(s.provider.asked, [])
+    const disabled = { ...routes, lightning: { ...routes.lightning, enabled: false } }
+    assert.equal((await s.update(owner, alias, disabled, 1)).status, 200)
+    assert.equal((await pay('?method=ark')).status, 'ERROR')
+    assert.equal((await pay()).status, 'ERROR')
+    s.env.LIGHTNING_DELEGATION = 'off'
+    assert.equal(await pay('?method=ark'), null)
+  })
+}

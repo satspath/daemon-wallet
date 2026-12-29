@@ -1890,7 +1890,9 @@ export default function AliasPanel() {
                           <div className='divide-y divide-[var(--dw-rule)]'>
                             {KEY_FIELDS.map((field) => {
                               const label = keyFieldLabel(field)
-                              const errorText = keyErrors[field]
+                              const trimmed = draftKeys[field].trim()
+                              const isAddress = /^(ark:)?ark1/i.test(trimmed) || !!lightningAddressInput(trimmed)
+                              const errorText = isAddress ? t('alias.keysAddressHelp') : keyErrors[field]
                               const inputId = `alias-key-${field}`
                               const errorId = `alias-key-error-${field}`
                               const isIdentityField = field === 'identityPubkey'
@@ -1899,7 +1901,6 @@ export default function AliasPanel() {
                                 .filter(Boolean)
                                 .join(' ')
                               const placeholder = isIdentityField ? '02…' : '03…'
-                              const trimmed = draftKeys[field].trim()
                               const validKey = Boolean(trimmed && validateCompressedPubkey(trimmed).ok)
 
                               return (

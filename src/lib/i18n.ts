@@ -216,6 +216,8 @@ export const translations = {
       lookingUp: 'Looking for aliases…',
       keysClearAllAction: 'Clear saved keys',
       keysCopyAria: 'Copy {label}',
+      keysAddressHelp:
+        'To receive payments, enter the full ark1… or name@arkade.money address in Edit routes if available. These keys are for verification.',
       keysFormatHint: '66-character compressed public key starting with 02 or 03.',
       keysIdentityHelp: 'This key verifies your signed profile. To receive on-chain bitcoin, use a Bitcoin address.',
       keysIdentityLabel: 'SatsPath identity public key',
@@ -1864,6 +1866,8 @@ export const translations = {
       lookingUp: 'Buscando alias…',
       keysClearAllAction: 'Borrar claves guardadas',
       keysCopyAria: 'Copiar {label}',
+      keysAddressHelp:
+        'Para cobrar, pegá la dirección completa ark1… o nombre@arkade.money en «Editar rutas» si tu alias tiene esa opción. Estas claves sirven para verificar.',
       keysFormatHint: 'Clave pública comprimida de 66 caracteres que empieza con 02 o 03.',
       keysIdentityHelp:
         'Esta clave verifica tu perfil firmado. Para recibir bitcoin on-chain usá una dirección de Bitcoin.',
@@ -3537,6 +3541,8 @@ export const translations = {
       lookingUp: 'Buscando aliases…',
       keysClearAllAction: 'Limpar chaves salvas',
       keysCopyAria: 'Copiar {label}',
+      keysAddressHelp:
+        'Para receber, cole o endereço completo ark1… ou nome@arkade.money em “Editar rotas” se o alias tiver essa opção. Estas chaves servem para verificação.',
       keysFormatHint: 'Chave pública comprimida de 66 caracteres começando com 02 ou 03.',
       keysIdentityHelp:
         'Esta chave verifica seu perfil assinado. Para receber bitcoin on-chain, use um endereço Bitcoin.',

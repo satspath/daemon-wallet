@@ -7,7 +7,7 @@
 // Runtime: Fetch API + WebCrypto only, so the same module runs in the Cloudflare Worker and in
 // Node (the local Vite mock). Storage is injected: { get(key), put(key, value), delete(key) }.
 
-import { lnurlError, lnurlpName, lnurlReply } from './lightning.mjs'
+import { lnurlError, lnurlpName, lnurlReply, mainnetArkAddress } from './lightning.mjs'
 
 const enc = new TextEncoder()
 const NONCE_TTL_MS = 5 * 60_000
@@ -68,7 +68,6 @@ export const challengeFor = (action, nonce, payload) =>
 const ONCHAIN_RE = /^(?:bc1[ac-hj-np-z02-9]{11,87}|[13][1-9A-HJ-NP-Za-km-z]{25,34})$/
 const LN_ADDRESS_RE = /^[a-z0-9._+-]{1,64}@[a-z0-9.-]{1,189}\.[a-z]{2,63}$/
 const LNURL_RE = /^LNURL1[02-9AC-HJ-NP-Z]{20,1900}$/
-const ARK_RE = /^ark1[ac-hj-np-z02-9]{20,500}$/
 
 /** Hosts under satspath.com are refused: an alias that points at an alias could loop. */
 const isDestination = (address) =>
@@ -99,8 +98,7 @@ export function validateRoutes(routes) {
     if (enabled !== undefined && enabled !== false) return false
   }
   if (ark !== undefined) {
-    if (!ark || typeof ark.address !== 'string' || !ARK_RE.test(ark.address) || Object.keys(ark).length !== 1)
-      return false
+    if (!mainnetArkAddress(ark?.address) || Object.keys(ark).length !== 1) return false
   }
   return true
 }
@@ -337,7 +335,7 @@ export function createAliasService({
     const rec = DOMAINS.includes(hostname) && (await store.get(`alias:${name}@${hostname}`))
     if (!rec) return null
     try {
-      return lnurlReply(await lightning.resolveRoute(rec.routes.lightning))
+      return lnurlReply(await lightning.resolvePayment(request, rec.routes))
     } catch {
       return lnurlError()
     }

@@ -14,7 +14,7 @@ sequenceDiagram
     participant V2 as AliasV2 DO (v2.mjs)
     participant L as lightning.mjs
     participant DNS as DoH preflight / Node IP pin
-    participant B as Blink (blink.sv)
+    participant B as Approved Lightning provider
 
     P->>W: GET /.well-known/lnurlp/:name
     W->>V1: Check isProtectedName and slot.get()
@@ -23,13 +23,13 @@ sequenceDiagram
         W-->>P: v1 LNURL-pay response
     else v2 passkey alias
         W->>V2: Internal GET /lightning/:alias
-        V2-->>W: Primary (+ optional fallback)
-        W->>L: Check allowlist (blink.sv only)
+        V2-->>W: Lightning route, optional fallback and Ark address
+        W->>L: Check allowlist (blink.sv or arkade.money)
         L->>DNS: Workers: external.mjs DoH / Node: pinned-fetch.mjs
-        L->>B: GET https://blink.sv/.well-known/lnurlp/:user
+        L->>B: GET https://provider/.well-known/lnurlp/:user
         B-->>L: LNURL-pay JSON (max 16 KB, 4 s, no redirects)
         L-->>W: Validated JSON (metadata unmodified, CORS *, no-store)
-        W-->>P: Unmodified provider LNURL-pay response
+        W-->>P: Validated Lightning response
         P->>B: Original callback → BOLT11 invoice → direct payment
     end
 ```
@@ -45,6 +45,12 @@ The release patch connects the public provider check, both LNURL hosts and the s
 | Blink delegation | Active | Controlled by the Worker flag |
 
 `truja@satspath.com` and `truja@daemon.satspath.com` are **v1** aliases. v1 always takes precedence: a v2 record can never shadow an existing v1 alias.
+
+## Editing a passkey alias
+
+In **Edit routes**, paste the full mainnet `ark1…` address into **Ark payments** and `name@arkade.money` into **Lightning payments**. Check the complete destinations before signing. **Public keys** is for verification. A destination address cannot replace a compressed key.
+
+Arkade must return a matching identifier and an HTTPS callback at `https://arkade.money/.well-known/lnurlp/<user>/callback`. When payment options are present, Lightning must be available. The alias forwards the standard Lightning fields and exact metadata only. Other payment options could send funds to a different Ark or on-chain address than the owner chose. Wallet-controlled v1 aliases keep their existing rules.
 
 ## Components
 
@@ -143,7 +149,7 @@ Limits: third-party wallets reading Arkade from the standard BIP-353 name will n
 
 ## Arkade Money discovery
 
-The `routes.mjs` hunk in `server/aliases/v2-worker.patch` adds Arkade Money discovery to v1 `/.well-known/lnurlp/:name`:
+The deployment patch adds Arkade Money discovery to wallet-controlled aliases (v1). Passkey aliases (v2) use the same discovery protocol through `lightning.mjs`. The client first reads `/.well-known/lnurlp/:name` and then requests the Ark address directly from the alias.
 
 - `arkRequest` checks for the **exact** query string `?method=ark` (`new URL(request.url).search === "?method=ark"`). Extra or duplicate parameters fail.
 - **`if (!rails.lightning) return unavailable()` runs before `if (arkRequest)`.** Disabling the Lightning rail therefore blocks `?method=ark` as well (returns LUD-06 `ERROR`), even when `rails.ark` is `true`.
@@ -152,7 +158,7 @@ The `routes.mjs` hunk in `server/aliases/v2-worker.patch` adds Arkade Money disc
   - Standard `GET /.well-known/lnurlp/:name` returns the provider payload and sets `transferAmounts: [{ "method": "Ark", "available": true }]` when `rails.ark` is `true` (omitted when `rails.ark` is `false`), including when Lightning is delegated.
 - Client consumer (`src/screens/Wallet/Send/Form.tsx`): checks `transferAmounts` for `method === 'Ark' && available` to set `lnUrlArkMethodAvailable` and omit Lightning-only `paymentOptions` when computing `lnurlPayableRanges`.
 
-To verify a deployment, compare the returned `address` against the alias's signed Ark TXT record, and confirm that disabling Ark removes `transferAmounts` and makes `?method=ark` return `ERROR`.
+For v1, compare the returned address with the directory-bound Ark destination. For v2, compare it with the signed mainnet address in **Edit routes**. The Worker validates the Bech32m checksum, version and payload length before announcing it. A backup Lightning provider cannot replace the Ark address. Removing Ark or disabling Lightning suppresses Ark discovery through LNURL.
 
 ## Shutdown and rollback
 
@@ -193,26 +199,25 @@ LIVE_LIGHTNING=one@blink.sv LIVE_LIGHTNING_ALT=two@blink.sv pnpm exec playwright
 
 **What it does:**
 
-- Delegates `/.well-known/lnurlp/:name` for Blink v2 passkey aliases (with optional fallback) and returns unmodified, validated provider JSON with `no-store` and CORS `*`.
+- Delegates `/.well-known/lnurlp/:name` for v2 passkey aliases (with optional fallback) and returns validated Lightning JSON with `no-store` and CORS `*`.
 - Enforces v1 precedence over v2 and serializes passkey mutations, nonces, and audit logs inside `AliasV2`.
-- Supports Arkade Money discovery (`transferAmounts` and `?method=ark`) on v1 `/.well-known/lnurlp/:name` when both Lightning and Ark rails are enabled.
+- Supports Arkade Money discovery (`transferAmounts` and `?method=ark`) on both alias versions when both Lightning and Ark rails are enabled.
 
 **What it does not do:**
 
-- Does **not** allow any v2 provider other than `blink.sv` (`PROVIDERS` in `lightning.mjs` and `LIGHTNING_PROVIDERS` in `src/lib/externalAlias.ts`). A fallback cannot cover a Blink outage.
+- Does **not** allow any v2 provider other than `blink.sv` and `arkade.money` (`PROVIDERS` in `lightning.mjs` and `LIGHTNING_PROVIDERS` in `src/lib/externalAlias.ts`).
 - Does **not** accept raw `lnurl` strings on new or added v2 Lightning routes (`provider_not_allowed`).
 - Does **not** pin the socket IP inside Cloudflare Workers (`external.mjs` performs DoH preflight only; only Node's `pinned-fetch.mjs` pins during DNS lookup).
-- Does **not** prove ownership of the Blink account.
-- Does **not** custody, receive, or forward funds (payments settle directly between payer and Blink).
+- Does **not** prove ownership of the destination account.
+- Does **not** custody, receive, or forward funds (payments settle directly between payer and provider).
 
 - Does **not** serve `?method=ark` when `rails.lightning` is `false` (returns LUD-06 `ERROR`).
-- Does **not** enable Ark routes in the v2 UI (`RoutesForm.tsx` / `Create.tsx` keep Ark disabled even though `validateRoutes` accepts `ark` syntax).
 - Does **not** publish DNS or Nostr profiles on v2 alias registration or update.
 
 ## Limitations
 
-- Because Blink is the only approved v2 provider, a backup Blink address does not protect against a Blink outage.
-- Provider `metadata` names the Blink account. Payers see it, and wallets that require metadata to match the typed alias will reject the payment; metadata is intentionally left unmodified.
+- Two addresses at the same provider share its outage risk.
+- Provider `metadata` names the destination account. Payers see it, and wallets that require metadata to match the typed alias will reject the payment; metadata is intentionally left unmodified.
 - **Phoenix rejects typed v1 aliases** until the split Arkade DNS record is enabled (see [above](#separate-arkade-dns-record-phoenix-compatibility)). The alias LNURL QR bypasses that DNS check.
 - Multi-wallet external interoperability testing and full mainnet transfer evidence remain pending.
 - Blink and whoever controls the Blink account hold custody of funds received there.
