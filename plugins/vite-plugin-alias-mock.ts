@@ -115,6 +115,7 @@ export default function aliasMock(): Plugin {
         // The host names the alias domain in production. Localhost stands in for both unless `?domain=` names one.
         const parsedUrl = new URL(path, `http://localhost:${port}`)
         const requestedDomain = payee ? parsedUrl.searchParams.get('domain') : null
+        if (payee && requestedDomain) parsedUrl.searchParams.delete('domain')
         const hosts = payee
           ? requestedDomain && ALIAS_HOSTS.includes(requestedDomain)
             ? [requestedDomain]

@@ -7,7 +7,7 @@ Daemon Wallet is a fork of Arkade Wallet that adds client-verified [SatsPath](ht
 - [Daemon Endpoints Reference](./daemon-endpoints.md) — HTTP contracts, headers, rate limits, auth proofs, and error codes.
 - [SatsPath Alias Payments & Pilot Guide](./satspath.md) — user flows, recipient checks, wallet identity QR, and Papel UI.
 - [BIP-353 & On-Chain Owner Authority](./bip353.md) — xpub descriptors, BIP-322 proofs, BOLT12 offers, and Esplora rotation.
-- [Lightning Delegation & Split Arkade DNS](./lightning-delegation.md) — Alias v2 passkeys, Blink delegation, and Phoenix compatibility.
+- [Lightning Delegation & Split Arkade DNS](./lightning-delegation.md) — Alias v2 passkeys, Blink and Arkade Money delegation, and Phoenix compatibility.
 - [Production Deployment & 5-Zone Cutover](../server/deploy/README.md) — CI/CD, VPS atomic deploys, release probe, and DNS cutover runbook.
 - [Standalone Architecture Diagram (`daemon-wallet-architecture.mmd`)](./daemon-wallet-architecture.mmd) — editable system overview in Mermaid.
 
@@ -121,7 +121,7 @@ flowchart TB
   DOH -->|"Dual DNSSEC proofs"| VERIFY
   NOSTR -->|"Signed profile events"| VERIFY
   DO1 <-->|"Invoice attestation & binding"| LNPROV
-  CFW -->|"LUD-16 / Blink delegation probes (no socket IP pin)"| LNPROV
+  CFW -->|"LUD-16 / Lightning delegation probes (no socket IP pin)"| LNPROV
   DO3 -->|"Gap-limit scan & rotation"| ESPLORA
   ASW <--> ARKD
   ASW <--> ELEC
@@ -289,7 +289,7 @@ flowchart TB
 
 ### 1. Alias Registration, Split DNSSEC Publication & Automatic Nostr Publication
 
-Mainnet pilot wallets register `@daemon.satspath.com` publicly via `/api/aliases/register` or `@satspath.com` via `/api/aliases/founders` (Basic Auth with Founders code). Both require Arkade, Bitcoin boarding, and Arkade Money LNURL routes (plus optional mutually exclusive reusable `bolt12` or external public HTTPS LUD-16 `lightningAddress` validated via `externalPayment`; Blink (`@blink.sv`) is the only supported external Lightning provider for v2 Lightning delegation, `/api/aliases/rails` external Lightning updates, and hosted `POST /api/aliases/invoice` attestation — eligible native Arkade aliases without an external `lightningAddress`, with `rails.ark` off and `rails.lightning` on, are also supported by `/api/aliases/invoice` via Arkade Money LNURL).
+Mainnet pilot wallets register `@daemon.satspath.com` publicly via `/api/aliases/register` or `@satspath.com` via `/api/aliases/founders` (Basic Auth with Founders code). Both require Arkade, Bitcoin boarding, and Arkade Money LNURL routes. A registration can also include a reusable `bolt12` or an external public HTTPS LUD-16 `lightningAddress` validated via `externalPayment`. Passkey aliases support Blink and Arkade Money for Lightning delegation. Wallet-controlled external updates through `/api/aliases/rails` and external attestations through `/api/aliases/invoice` support Blink. The invoice endpoint also handles eligible native Arkade LNURLs with Lightning enabled, Ark disabled and no external address.
 
 ```mermaid
 sequenceDiagram
@@ -423,7 +423,7 @@ sequenceDiagram
 | **Release probe** | Falls back to `daemon-release-check` via `WALLET` service binding exclusively on `403` + `cf-mitigated: challenge` with `timingSafeEqual` Bearer auth. | Does **not** test public DNS, TLS, WAF, mutating alias flows, BIP-353 routes, or HTTP delivery of `wallet-service-worker.mjs`/`.wasm` when using the probe. |
 | **Hosted Lightning (`/api/aliases/invoice`)** | Attests provider-issued mainnet BOLT11 matching `profileHash`, exact sats, Blink `h === sha256(metadata)`, low-S payee, and `60s..100s` TTL; re-checks DO state post-I/O. | Does **not** sign payer-supplied invoices, active-Ark aliases, BOLT12 offers, non-Blink external addresses, root `satspath.com` requests, or CORS `*`. |
 | **DNS relay (`/api/aliases/dns`)** | Restricts queries to 13 exact DS/DNSKEY zones plus hosted TXT regex, `<= 256` B, clean OPT `DO=1`, `redirect: 'manual'`, 4 s timeout. | Does **not** act as an open resolver, rate-limit inside `dns.mjs`, or replace client-side DNSSEC validation & dual-DoH agreement. |
-| **Alias v2 & Lightning delegation** | Uses single SQLite `AliasV2` DO transactions, WebAuthn UV+UP, single-use nonces, monotonic `signCount`, and Blink-only probing outside the DO tx; enforces v1 precedence. | Does **not** publish DNS records or Nostr profiles on v2 register/update; does **not** accept providers other than `blink.sv` or new raw `lnurl`; does **not** prove Blink account ownership; does **not** socket-IP-pin Worker `fetch()` (DoH preflight only; Node `pinned-fetch.mjs` pins IP). |
+| **Alias v2 & Lightning delegation** | Serializes writes in the `AliasV2` SQLite DO with WebAuthn UV+UP, single-use nonces and monotonic `signCount`. Checks Blink and Arkade Money outside the transaction. Existing v1 aliases take precedence. | Registration and updates publish neither DNS records nor Nostr profiles. New Lightning destinations require approved addresses. Validation cannot prove account ownership. The Worker checks public DNS before fetching. Node also pins the socket IP. |
 | **BIP-353 owner authority** | Verifies single-key BIP-322 (`wpkh`, `tr` key path, `sh-wpkh` full, `pkh`), encrypts descriptors with AES-256-GCM (AAD = alias), rotates on Esplora confirmations, withdraws BOLT12 offers 2 h pre-expiry, self-validates DNSSEC via WASM, and fails closed on `authoritative` DNS. | Does **not** prove BOLT12 offer ownership, node reachability, or onion messaging; does **not** verify multisig/script-path Taproot/arbitrary P2SH BIP-322 proofs; does **not** withdraw DNS records when `BIP353=off` (only `withdraw` does); does **not** re-encrypt descriptors on `BIP353_KEY` rotation. |
 | **Wallet Identity QR (`satspath-id:1:`)** | Signs unpublished 90d NIP-78 proofs locally (15 eligible aliases prepared in memory; `trujasx@satspath.com` excluded). | Does **not** enforce owner pins in production builds (issuance-only); does **not** bind Lightning invoices to `satspath-id:1:`. |
 
@@ -445,7 +445,7 @@ sequenceDiagram
 | **Vite Alias Mock (`plugins/vite-plugin-alias-mock.ts`)** | **Local Dev Only** | `apply: 'serve'` in-memory store (`localhost`). No DNSSEC WASM, no real DNS/Nostr, no rate limit, no v1 ownership checks, real mainnet Blink/Esplora probes, and **`LIGHTNING_DELEGATION` defaults ON** (opposite of Worker). |
 | **Docker image (`Dockerfile`, `docker-publish.yml`)** | **Limited / Manual Only** | Manual `workflow_dispatch` only. Runs non-root Nginx and substitutes `__VITE_*__` placeholders at startup — **does not** expose `VITE_ALIAS_V2` or `VITE_BIP353` build args and skips `pnpm csp:check`. |
 | **Pages Basic Auth (`functions/_middleware.ts`)** | **Pages-Only (Not Production Path)** | Optional `timingSafeEqual` Basic Auth for Cloudflare Pages previews. Production `daemon.satspath.com` runs behind `satspath-daemon-host` + VPS Caddy, not Pages. |
-| **Non-Blink external LN providers (v2 Lightning delegation, `/api/aliases/rails` external Lightning updates, and hosted `/api/aliases/invoice` attestation), raw new `lnurl`, multisig/script-path BIP-322, `satspath-id:` Lightning binding, offline SW fetch caching, `ARK_DNS_SPLIT=on` with authoritative DNS, `unifiedDns`/`splitDns` on Cloudflare DNS** | **Not Supported** | Rejected or disabled by design across client and server checks. Blink (`@blink.sv`) is the only supported external Lightning provider for hosted `POST /api/aliases/invoice` attestation; eligible native Arkade aliases without an external `lightningAddress` (with `rails.ark` off and `rails.lightning` on) are also supported by `/api/aliases/invoice` via Arkade Money LNURL. v1 registration (`/api/aliases/register`, `/api/aliases/founders`) and v1 `/.well-known/lnurlp/:name` support general public HTTPS LUD-16 providers via `externalPayment`. |
+| **Non-Blink external LN providers (`/api/aliases/rails` external Lightning updates and hosted `/api/aliases/invoice` attestation), raw new `lnurl`, multisig/script-path BIP-322, `satspath-id:` Lightning binding, offline SW fetch caching, `ARK_DNS_SPLIT=on` with authoritative DNS, `unifiedDns`/`splitDns` on Cloudflare DNS** | **Not Supported** | Rejected or disabled by design across client and server checks. Blink (`@blink.sv`) is the only supported external Lightning provider for hosted `POST /api/aliases/invoice` attestation. Eligible native Arkade aliases without an external `lightningAddress` (with `rails.ark` off and `rails.lightning` on) are also supported by `/api/aliases/invoice` via Arkade Money LNURL. v1 registration (`/api/aliases/register`, `/api/aliases/founders`) and v1 `/.well-known/lnurlp/:name` support general public HTTPS LUD-16 providers via `externalPayment`. |
 
 ---
 

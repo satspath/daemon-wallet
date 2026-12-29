@@ -67,12 +67,12 @@ flowchart LR
 | `POST` | `/api/aliases/dns` | `daemon.satspath.com` | Exact `Origin` + packet allowlist | None in `dns.mjs` | Upstream DoH (`cloudflare-dns.com` / `dns.google`) | Active | Public (`dns.mjs`) |
 | `GET` | `/api/aliases/v2/available` | `daemon.satspath.com` | Public | `ALIAS_V2_LIMIT` (60/60s, ns `49176`) | v1 `slot` check + `AliasV2` DO | Active on patched Worker (UI: `WALLET_ALIAS_V2`) | Public (`v2-worker.mjs`, `v2.mjs`) |
 | `GET` | `/api/aliases/v2/alias/:alias` | `daemon.satspath.com` | Public | `ALIAS_V2_LIMIT` (60/60s, ns `49176`) | `AliasV2` DO (`registry`) | Active on patched Worker (UI: `WALLET_ALIAS_V2`) | Public (`v2-worker.mjs`, `v2.mjs`) |
-| `GET` | `/api/aliases/v2/lightning` | `daemon.satspath.com` | Public | `ALIAS_V2_LIMIT` (60/60s, ns `49176`) | Stateless; probes approved provider (`blink.sv`) | Active on patched Worker; probe gated (`LIGHTNING_DELEGATION=on` + `checkHost`) | Public (`v2-worker.mjs`, `lightning.mjs`) |
+| `GET` | `/api/aliases/v2/lightning` | `daemon.satspath.com` | Public | `ALIAS_V2_LIMIT` (60/60s, ns `49176`) | Stateless probe of approved provider (`blink.sv` or `arkade.money`) | Active on patched Worker. Probe gated (`LIGHTNING_DELEGATION=on` + `checkHost`) | Public (`v2-worker.mjs`, `lightning.mjs`) |
 | `POST` | `/api/aliases/v2/challenge` | `daemon.satspath.com` | Exact `Origin` | `ALIAS_V2_LIMIT` (60/60s, ns `49176`) | `AliasV2` DO (`nonce:*` + `expiry:*`) | Active on patched Worker (UI: `WALLET_ALIAS_V2`) | Public (`v2-worker.mjs`, `v2.mjs`) |
-| `POST` | `/api/aliases/v2/register` | `daemon.satspath.com` | WebAuthn `create` + nonce (+ `foundersCode` for `satspath.com`) | `ALIAS_V2_LIMIT` (60/60s, ns `49176`) | v1 `slot` + Blink probe + `AliasV2` DO | Active on patched Worker (UI: `WALLET_ALIAS_V2`) | Public (`v2-worker.mjs`, `v2.mjs`) |
+| `POST` | `/api/aliases/v2/register` | `daemon.satspath.com` | WebAuthn `create` + nonce (+ `foundersCode` for `satspath.com`) | `ALIAS_V2_LIMIT` (60/60s, ns `49176`) | v1 `slot` + provider probe + `AliasV2` DO | Active on patched Worker (UI: `WALLET_ALIAS_V2`) | Public (`v2-worker.mjs`, `v2.mjs`) |
 | `POST` | `/api/aliases/v2/wallet-access` | `daemon.satspath.com` | Wallet proof + nonce | `ALIAS_V2_LIMIT` | Live Ark owner and `wallet-access:*` | Patched Worker | `v2-worker.mjs`, `v2.mjs` |
 | `POST` | `/api/aliases/v2/login` | `daemon.satspath.com` | WebAuthn `get` + nonce | `ALIAS_V2_LIMIT` (60/60s, ns `49176`) | `AliasV2` DO (`cred:*` -> `alias:*`) | Active on patched Worker (UI: `WALLET_ALIAS_V2`) | Public (`v2-worker.mjs`, `v2.mjs`) |
-| `POST` | `/api/aliases/v2/update` | `daemon.satspath.com` | WebAuthn `get` + nonce + exact `revision` | `ALIAS_V2_LIMIT` (60/60s, ns `49176`) | Blink probe (new only) + `AliasV2` DO | Active on patched Worker (UI: `WALLET_ALIAS_V2`) | Public (`v2-worker.mjs`, `v2.mjs`) |
+| `POST` | `/api/aliases/v2/update` | `daemon.satspath.com` | WebAuthn `get` + nonce + exact `revision` | `ALIAS_V2_LIMIT` (60/60s, ns `49176`) | provider probe (new only) + `AliasV2` DO | Active on patched Worker (UI: `WALLET_ALIAS_V2`) | Public (`v2-worker.mjs`, `v2.mjs`) |
 | `GET` | `/api/aliases/v2/bip353/status` | `daemon.satspath.com` | Public | `ALIAS_V2_LIMIT`, key `bip353:<ip>` | `AliasBip353` DO (per alias) | Gated (`BIP353=on\|withdraw`) | Public (`bip353-worker.mjs`, `bip353.mjs`) |
 | `POST` | `/api/aliases/v2/bip353/boarding` | `daemon.satspath.com` | v1 Ark owner proof + boarding proof + nonce | `ALIAS_V2_LIMIT`, key `bip353:<ip>` | `AliasBip353` DO + `AliasV2` nonce + DNS | Gated (`BIP353=on`) | Public (`bip353-worker.mjs`, `bip353.mjs`) |
 | `POST` | `/api/aliases/v2/bip353/register` | `daemon.satspath.com` | v1 Ark proof OR v2 Passkey + nonce | `ALIAS_V2_LIMIT`, key `bip353:<ip>` | `AliasBip353` DO + Esplora + DNS check | Gated (`BIP353=on`) | Public (`bip353-worker.mjs`, `bip353.mjs`) |
@@ -317,7 +317,7 @@ Enforced in `server/aliases/v2-worker.mjs:67-116`:
 - **Rate limit:** `env.ALIAS_V2_LIMIT` (`namespace_id = "49176"`, **60 requests / 60 s** per Cloudflare location), keyed by `cf-connecting-ip || "unknown"` (`429 rate_limited`).
 - **`POST` body (except `challenge`):** `Content-Type` matches `/^application\/json(?:\s*;|$)/i` (`415 json_only`); streamed `readBody()` capped at **16,384 bytes** (`413 too_large`). *(Note: core `v2.mjs:505-507` uses `.startsWith("application/json")` and checks `text.length > 16_384` UTF-16 chars.)*
 - **v1 precedence:** On `available` and `register`, the edge checks `isProtectedName(name) || await slot(env, name, domain).get()` before hitting `AliasV2`. Collisions return `200 { alias, available: false }` on `GET` and `409 taken` on `POST`.
-- **Provider check isolation:** On `register` and `update`, Blink-only destination checks (`checkDestinations`) run at the edge **outside** the DO transaction and are passed to `AliasV2` via a fresh internal `x-lightning-checks` header (external callers cannot spoof this header because `v2-worker.mjs:109` constructs a fresh header map).
+- **Provider check isolation:** On `register` and `update`, approved provider checks (`checkDestinations`) run at the edge **outside** the DO transaction and are passed to `AliasV2` via a fresh internal `x-lightning-checks` header (external callers cannot spoof this header because `v2-worker.mjs:109` constructs a fresh header map).
 - **Security headers (`aliasJson`):** `cache-control: no-store`, `content-security-policy: default-src 'none'; frame-ancestors 'none'`, `cross-origin-resource-policy: same-origin`, `referrer-policy: no-referrer`, `x-content-type-options: nosniff`. The DO also adds `x-wallet-revision` when `env.WALLET_REVISION` is set.
 
 ### Public Alias v2 Routes
@@ -354,10 +354,10 @@ These URLs exist solely inside `v2-worker.mjs` calling `AliasV2.fetch` and are u
 - **Route validation (`validateRoutes`):** Keys must be a non-empty subset of `onchain`, `lightning`, `ark`.
   - `onchain`: `{ addresses: 1..20 unique mainnet addresses }`.
   - `lightning`: `address` XOR `lnurl`, optional `fallback` (`!== address`), optional `enabled: false` only; refuses `/[@.]satspath\.com$/`. `checkAddedLightning` rejects any newly added `lnurl` with `provider_not_allowed` and probes only newly added `address`/`fallback` (so owners can disable an offline provider).
-  - `ark`: `{ address: ark1... }` (syntax accepted server-side, but disabled as "coming soon" in the v2 UI).
+  - `ark`: `{ address: ark1... }` (mainnet Bech32m address with a 65-byte version-zero payload).
 - **Transaction & audit log:** All `AliasV2` operations run inside `storage.transaction()`; HTTP status `>= 500` throws to roll back partial writes. Audit entry `audit:<alias>:<8-digit-rev>` is written **before** the state mutation with `{ action, alias, revision, at, before, after }`.
 - **Expiry alarm:** Deletes expired `nonce:` and `expiry:` key pairs in batches of `EXPIRY_BATCH = 64` (up to 128 keys/call; reschedules `+1 s` if full).
-- **Lightning delegation kill switch:** Requires `env.LIGHTNING_DELEGATION === "on"` **and** `checkHost` wired (`v2-worker.mjs:17-20`). Approved provider map `PROVIDERS` contains **Blink (`blink.sv`) only** (`server/aliases/lightning.mjs:15`).
+- **Lightning delegation kill switch:** Requires `env.LIGHTNING_DELEGATION === "on"` **and** `checkHost` wired (`v2-worker.mjs:17-20`). Approved provider map `PROVIDERS` contains `blink.sv` and `arkade.money` (`server/aliases/lightning.mjs`).
 
 ### Passkey Challenge and Registration/Update Flow
 
@@ -366,7 +366,7 @@ sequenceDiagram
   participant UI as "Wallet UI (Alias v2)"
   participant Edge as "Worker /api/aliases/v2/*"
   participant V1 as "v1 slot() Check"
-  participant Blink as "blink.sv LNURL"
+  participant Provider as "Approved provider"
   participant DO as "AliasV2 DO (registry)"
 
   UI->>Edge: POST /api/aliases/v2/challenge
@@ -380,8 +380,8 @@ sequenceDiagram
     V1-->>Edge: Free (else 409 taken)
   end
   opt register or update with new Lightning destination
-    Edge->>Blink: Probe https://blink.sv/.well-known/lnurlp/:user (4s, no redirect)
-    Blink-->>Edge: Result attached in internal x-lightning-checks header
+    Edge->>Provider: Probe https://provider/.well-known/lnurlp/:user (4s, no redirect)
+    Provider-->>Edge: Result attached in internal x-lightning-checks header
   end
   Edge->>DO: Run in storage.transaction()
   DO->>DO: takeNonce → verify WebAuthn & signCount → write audit → put alias/cred
@@ -513,13 +513,13 @@ These endpoints answer on **both** `satspath.com` and `daemon.satspath.com` (unl
 LUD-16 / LUD-06 Lightning Address lookup and Arkade direct-method discovery.
 
 - **Visibility:** `v2-worker.patch:91-109`, `rails.patch:272-302`, `external-lightning.patch:52-59`, `external.mjs`, and `v2-worker.mjs:122-145` are public. The base `routes.mjs` handler, headers, and CORS are **private**.
-- **Method & query rules:** `GET` only (`405` on `payAliasV2` non-GET). The **v1 handler** (`routes.mjs` / `v2-worker.patch:95-100`) rejects all query strings except **exact** `?method=ark` (duplicate or extra params like `?method=ark&method=ln` return LUD-06 `ERROR`). By contrast, when `payAliasV2` (`server/aliases/v2-worker.mjs:122-145`) is wired ahead of v1 and handles a v2 alias, it reads only `hostname` and `pathname` and **ignores query strings** (so e.g. `?method=ark&method=ln` on a v2 alias returns the delegated provider's `payRequest` instead of an error).
+- **Ark discovery** accepts only GET with the exact query `?method=ark` on both alias versions. A missing Ark route, an inactive Lightning route or duplicate query parameters produce a LUD-06 error. A successful response contains only the owner-selected Ark address.
 - **v1 precedence:** `payAliasV2` (`v2-worker.mjs:122-145`, manually wired in private repo) yields (`null`) whenever `isProtectedName(name)` or `slot(env, name, hostname).get()` matches or throws, so v1 always wins.
 - **Rail gating & `?method=ark` (`v2-worker.patch:102-108`):**
   - `if (!rails.lightning) return unavailable()` runs **before** checking `arkRequest`. Turning off Lightning also disables `?method=ark` (returns LUD-06 `ERROR`) even when `rails.ark === true`.
   - When `rails.lightning === true` and query is `?method=ark`: returns `{ address: row.arkAddress }` if `rails.ark === true`, else LUD-06 `ERROR` (never calls a delegated Lightning callback).
   - When `rails.lightning === true` and no query: calls `checkProviderBinding(row)` (which calls `externalPayment` in `server/aliases/external.mjs:39-68` for `row.lightningAddress`, allowing **general public HTTPS LUD-16 providers**, not Blink-only), filters `paymentOptions` by `activeRails(row)`, and sets `pay.transferAmounts = [{ method: "Ark", available: true }]` when `rails.ark === true`.
-- **v2 Lightning delegation (when `payAliasV2` is wired and `LIGHTNING_DELEGATION=on`):** Rate-limited by `ALIAS_V2_LIMIT` with key `"pay:" + ip` (`429`). Only `blink.sv` is approved; enforces `redirect: 'manual'`, rejects `response.redirected`, `application/json`, `<= 16,384` bytes, `4,000 ms` timeout, tries `fallback` only if primary fails, and returns validated provider JSON with `access-control-allow-origin: *`, `cache-control: no-store`, `nosniff`.
+- **v2 Lightning delegation** uses `ALIAS_V2_LIMIT` with the key `"pay:" + ip` and returns `429` at the limit. With `LIGHTNING_DELEGATION=on`, the resolver accepts `blink.sv` and `arkade.money`. Each lookup requires JSON, disallows redirects and has a 16,384-byte limit and a 4,000 ms timeout. The resolver tries the backup only if the primary fails. Responses use CORS `*`, `no-store` and `nosniff`.
 - **External LUD-16 SSRF check vs. Workers limitation (v1 `externalPayment`):**
   - **Node (`server/aliases/pinned-fetch.mjs`):** True connection-time DNS IP pinning (`publicLookup` inside `https.request`, rejecting non-unicast IPs and IP literals).
   - **Workers (`server/aliases/external.mjs`):** Runs a DoH A/AAAA preflight via `cloudflare-dns.com` (rejecting non-zero status, `TC`, non-public, or mixed answers; `65,536`-byte cap, `8,000 ms` timeout), **but cannot pin the socket IP** used by the subsequent `fetch()`.
@@ -691,7 +691,7 @@ sequenceDiagram
 | BIP-353 BOLT12 minimum remaining life / withdrawal margin | `24 h` min to add / `2 h` pre-expiry withdrawal | `offer.mjs:19`, `bip353.mjs:32` |
 | BIP-353 DNS TTL / Esplora timeout & hedge / poll | `60..300 s` TTL; `5 s` timeout, `2 s` hedge; `60 s` poll (`30 s` pending, `10 m` offer-only) | `bip353-dns.mjs:18-19`, `bitcoin-chain.mjs:3-5`, `bip353.mjs:29,335` |
 | DNS relay (`/api/aliases/dns`) upstream timeout | `4,000 ms` (direct browser DoH: `1.6 s`, fallback window `30 s`) | `dns.mjs:85`, `aliasDnsTransport.ts` |
-| Blink delegation resolution timeout | `4,000 ms` (`16,384 B` max) | `lightning.mjs:17-18` |
+| Lightning delegation resolution timeout | `4,000 ms` (`16,384 B` max) | `lightning.mjs` |
 | External LUD-16 fetch timeout | `8,000 ms` (`65,536 B` max) | `external.mjs` |
 | `/.well-known/satspath/:name` client fetch | `10 s` timeout (`8 KiB` max) | `satspathProfile.ts:41` |
 | DNSSEC verification / Nostr profile / Owner QR TTL | `86,400 s` DNSSEC; `30 d` Nostr (`7 d` renewal); `90 d` Owner QR (`60 s` skew) | `rails.patch`, `ownerIdentity.ts` |
@@ -704,7 +704,7 @@ sequenceDiagram
 | --- | --- | --- | --- |
 | `WALLET_ALIAS_V2` | GitHub repo var → CI `VITE_ALIAS_V2` | Unset (`false` per `server/deploy/README.md:15`) | `true` enables **only the v2 wallet UI** on `daemon.satspath.com` and triggers Worker deploy in CI. Does **not** gate `/api/aliases/v2/*` Worker routes, which remain active once the patched Worker is deployed (e.g. via `WALLET_DEPLOY_WORKER=true` or `BIP353=on\|withdraw`). |
 | `BIP353` | GitHub repo var & Worker var | `off` | `on` enables API + UI (`VITE_BIP353=true`); `withdraw` enables maintenance withdrawal only (UI off) |
-| `LIGHTNING_DELEGATION` | Worker var (and dev mock env) | Off in Worker (`"on"` required + `checkHost`); **ON by default** in dev mock | Gates v2 Blink delegation and `payAliasV2` |
+| `LIGHTNING_DELEGATION` | Worker var (and dev mock env) | Off in Worker (`"on"` required + `checkHost`). **ON by default** in dev mock | Gates v2 Lightning delegation and `payAliasV2` |
 | `DNS_PUBLISHER` | Worker var | `cloudflare` (default when unset) | Set to `authoritative` to use `DNS_AUTHORITY` binding; invalid values fail closed |
 | `BIP353_OWNER_PINS` | Worker var | Unset | JSON map `{ "<alias>": "<64-hex-sha256>" }` of aliases enrolled on authoritative DNS |
 | `DNS_CUTOVER_FREEZE` | Worker var | Unset | `"on"` pauses `AliasBip353` writes/alarms (`503`), keeps `status` and `history` readable |
@@ -728,14 +728,14 @@ sequenceDiagram
 | Key custody | Stores only public destinations, per-alias `nostr-key` (v1), WebAuthn public keys (v2), and AES-256-GCM sealed public descriptors (BIP-353). | **Never** generates, holds, logs, or derives wallet spending keys, seeds, or mnemonics. |
 | Hosted invoices | Attests only provider-issued mainnet BOLT11 matching `profileHash`, exact sats, Blink `h === sha256(metadata)`, low-S payee pubkey, and `60..100 s` TTL, re-checking DO state post-I/O. | **Never** signs payer-supplied invoices, active-Ark aliases, BOLT12 offers, non-Blink external addresses, root `satspath.com` calls, or CORS `*`. |
 | DNS relay (`/api/aliases/dns`) | Restricts forwarding to 13 exact DS/DNSKEY zones + hosted TXT regex, `<= 256 B`, clean OPT `DO=1`, `redirect: "manual"`, `4 s` timeout. | **Not** an open resolver, does **not** rate-limit inside `dns.mjs`, and does **not** replace client-side DNSSEC validation. |
-| Alias v2 | Serializes claims, reverse `cred:` index, single-use 5-min nonces, `signCount`, and audit logs inside one `AliasV2` SQLite DO transaction; enforces v1 precedence. | Does **not** publish DNS records or Nostr profiles, does **not** enable Ark routes in UI, and does **not** approve any Lightning provider other than `blink.sv` or raw new `lnurl`. |
+| Alias v2 | Serializes claims, reverse `cred:` index, single-use 5-min nonces, `signCount`, and audit logs inside one `AliasV2` SQLite DO transaction. Enforces v1 precedence. | Edit routes accepts `ark1…` and limits new Lightning routes to `blink.sv` and `arkade.money`. Alias registration and updates publish neither DNS records nor Nostr profiles. |
 | External Lightning SSRF | Validates public unicast A/AAAA via DoH preflight in Workers (`external.mjs`) and pins socket IPs in Node (`pinned-fetch.mjs`). | In Cloudflare Workers, **cannot** pin the resolved IP address used by the subsequent `fetch()` socket against DNS rebinding. |
-| Lightning delegation | Allows general public HTTPS LUD-16 (`externalPayment`) on v1 registration/Founders/transfer and v1 `/.well-known/lnurlp/:name`; restricts **Blink-only** (`@blink.sv`, checking `text/identifier`, pinned callback hosts, unmodified `metadata`) strictly to v2 delegation (`lightning.mjs`), `POST /api/aliases/rails` external Lightning updates, and external Lightning providers on hosted `POST /api/aliases/invoice` attestation (Blink is the only supported **external** Lightning provider for `/api/aliases/invoice`; eligible native Arkade aliases without an external `lightningAddress` are also supported per `hosted-lightning.mjs:81-85,404-447` and `authoritative.mjs:31-41`). Returns `transferAmounts: [{ method: "Ark", available: true }]` when both LN and Ark are active on v1. | Does **not** prove account ownership of the Blink or external address; does **not** answer `?method=ark` or expose `transferAmounts` when `rails.lightning` is `false`. |
+| Lightning delegation | v1 registration, transfers and discovery support public HTTPS LUD-16 providers. Passkey aliases support Blink and Arkade Money. Both alias versions advertise `transferAmounts` when Lightning and Ark are active. | External addresses for v1 rail updates and hosted invoice attestations remain limited to Blink. Eligible native Arkade LNURLs retain hosted invoice support. Disabling Lightning suppresses Ark discovery through LNURL. |
 | BIP-353 & BOLT12 | Verifies BIP-322 single-key proofs (`wpkh`, `tr` key path, `sh-wpkh` full, `pkh`), enforces `onchain_off`, rotates on Esplora-confirmed payments, withdraws BOLT12 offers `2 h` pre-expiry, and self-validates DNSSEC via WASM. | Does **not** verify non-single-key / Taproot script-path / arbitrary P2SH proofs (`inconclusive`, rejected), does **not** prove BOLT12 node ownership/reachability, and `BIP353=off` does **not** withdraw existing DNS records (only `withdraw` does). |
 | Wallet Identity QR (`satspath-id:1:`) | In `owner-preview` builds, enforces strict payer pinning for `bitcoin` + `satspath.com` aliases (`ark`/`onchain` only). | Production builds are **issuance-only** (`MODE !== "owner-preview"`), reject scanned `satspath-id:` QRs, and **never** bind Lightning invoices to `satspath-id:`. |
 | Asset proxy & CSP | Strips caller headers/cookies/queries, rejects `.map`, falls back `_wallet` → `_previous/assets/*` → `env.ASSETS`, and locks CSP to bundled `_headers`. | Does **not** trust origin `Set-Cookie`/`Content-Security-Policy` headers, does **not** install `satspath-bridge`, and VPS rollbacks do **not** roll back Worker DO migrations. |
 | `daemon-release-check` | Runs only on `403` + `cf-mitigated: challenge` with `timingSafeEqual` Bearer auth and never forwards caller payloads. | Does **not** test public DNS, TLS, WAF/Bot Fight Mode, mutating alias/BIP-353 flows, or HTTP delivery of `wallet-service-worker.mjs`, `manifest.json`, or `.wasm`. |
 | `v2-worker.patch` & `transfer.mjs` | Adds `AliasV2`, `AliasBip353`, `ALIAS_V2_LIMIT`, `fetch_redirect_error`, and `?method=ark`. | Wires delegation and shared name reservations. `transfer.mjs` does **not** include `rails/v3` `publicKeys` validation and uses `content-length` + `req.json()` on `transfer()`. |
-| `vite-plugin-alias-mock.ts` | Enables localhost development of v2 and BIP-353 flows with real Blink and Esplora calls. | Local dev only (`apply: "serve"`): `LIGHTNING_DELEGATION` defaults **ON**, no WASM DNSSEC, no rate limiting, no v1 ownership checks, and data is lost on restart. |
+| `vite-plugin-alias-mock.ts` | Enables localhost development of v2 and BIP-353 flows with real Lightning provider and Esplora calls. | Local dev only (`apply: "serve"`): `LIGHTNING_DELEGATION` defaults **ON**, no WASM DNSSEC, no rate limiting, no v1 ownership checks, and data is lost on restart. |
 
 For wallet identities, POST to the same wallet-access endpoint with operation `devices`. The wallet signs `identity-devices` with a fresh nonce over alias, change and (for enrollment) credential. Changes are list, add (label), view, edit, detach and remove. Credential changes require the id and current version. Enrollment additionally requires a verified `identity-add` ceremony over alias and label. The registry groups by verified Ark wallet and binds each alias scope to its ownership term. Login returns only still-live scopes. Payment authorization checks the signing credential and active per-alias grant on every write.

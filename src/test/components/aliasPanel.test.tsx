@@ -557,6 +557,23 @@ describe('AliasPanel', () => {
     expect(screen.queryByTestId('alias-claim-registered')).not.toBeInTheDocument()
   })
 
+  it('guides users to Edit routes without saving addresses as verification keys', () => {
+    setLocation('http:', 'localhost')
+    saveWalletToStorage({ pubkey: IDENTITY_PUBKEY, network: 'bitcoin', nextRollover: 0 })
+    renderPanel({ walletPubkey: IDENTITY_PUBKEY, network: 'bitcoin' })
+    fireEvent.click(screen.getByTestId('alias-open-keys'))
+    fireEvent.change(screen.getByTestId('alias-input-arkadeOperatorPubkey'), { target: { value: PILOT_ARK } })
+    fireEvent.change(screen.getByTestId('alias-input-lightningReceiverPubkey'), {
+      target: { value: 'alice@arkade.money' },
+    })
+    expect(screen.getByTestId('alias-error-arkadeOperatorPubkey')).toHaveTextContent('Edit routes')
+    expect(screen.getByTestId('alias-error-lightningReceiverPubkey')).toHaveTextContent('Edit routes')
+    fireEvent.click(screen.getByTestId('alias-save-keys'))
+    expect(screen.queryByTestId('alias-saved-keys')).not.toBeInTheDocument()
+    fireEvent.change(screen.getByTestId('alias-input-arkadeOperatorPubkey'), { target: { value: OPERATOR_PUBKEY } })
+    expect(screen.queryByTestId('alias-error-arkadeOperatorPubkey')).not.toBeInTheDocument()
+  })
+
   it('validates, saves, copies, removes, and isolates local public keys independently of claim', async () => {
     setLocation('http:', 'localhost')
     const fetchMock = vi.fn<typeof fetch>()

@@ -209,6 +209,15 @@ test('the kill switch stops resolution without contacting the provider', async (
   assert.throws(() => createLightningResolver({}), TypeError)
 })
 
+test('a provider cannot add an Ark route to an alias without one', async () => {
+  const payment = { transferAmounts: [{ method: 'Ark', available: true }] }
+  const r = resolver(async () => jsonResponse(payFor(A, payment)))
+  const url = 'https://satspath.com/.well-known/lnurlp/alice'
+  const routes = { lightning: { address: A } }
+  assert.deepEqual(await r.resolvePayment(new Request(url), routes), payFor(A))
+  await assert.rejects(r.resolvePayment(new Request(url + '?method=ark'), routes), unavailable)
+})
+
 test('alias names in the LUD-16 path', () => {
   assert.equal(lnurlpName('/.well-known/lnurlp/Truja'), 'truja')
   for (const path of [
@@ -372,4 +381,38 @@ test('the Worker DNS check refuses private, mixed and missing answers', async (t
     [],
   ])
     await assert.rejects(checkPublic('blink.sv', dns(...answers)))
+})
+
+test('Arkade binds the callback and metadata to the exact Lightning Address', async () => {
+  const address = 'alice@arkade.money'
+  const callback = 'https://arkade.money/.well-known/lnurlp/alice/callback'
+  const pay = { tag: 'payRequest', minSendable: 1000, maxSendable: 5000000, metadata: metadataFor(address), callback }
+  const response = (extra) =>
+    resolver(async (url, options) => {
+      assert.equal(url, 'https://arkade.money/.well-known/lnurlp/alice')
+      assert.equal(options.redirect, 'manual')
+      return jsonResponse({ ...pay, ...extra })
+    }).resolveAddress(address)
+  assert.deepEqual(await response({}), pay)
+  const lightning = { id: 'lightning', type: 'lightning' }
+  const ark = { id: 'arkade', type: 'arkade' }
+  assert.deepEqual(await response({ paymentOptions: [lightning, ark] }), pay)
+  for (const extra of [
+    { callback: callback.replace('alice', 'bob') },
+    { callback: callback.replace('arkade.money', 'arkade.money.example.org') },
+    { callback: callback.replace('https:', 'http:') },
+    { callback: callback + '?amount=1000' },
+    { callback: 'https://arkade.money/lnurl/other/callback' },
+    { metadata: metadataFor('bob@arkade.money') },
+    { metadata: '[]' },
+    { metadata: 'bad JSON' },
+    { status: 'ERROR' },
+    { minSendable: 0 },
+    { maxSendable: 999 },
+    { payerData: { name: { mandatory: true } } },
+    { paymentOptions: [ark] },
+    { paymentOptions: [{ ...lightning, available: false }, ark] },
+  ])
+    await assert.rejects(response(extra), unavailable)
+  await assert.rejects(resolver(assert.fail).resolveAddress('alice@sub.arkade.money'), { code: 'provider_not_allowed' })
 })

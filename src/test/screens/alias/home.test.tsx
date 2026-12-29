@@ -79,6 +79,25 @@ describe('Alias home', () => {
     expect(qr()).toBe(before)
   })
 
+  it('reviews a full Ark address and a separate Arkade Lightning address before signing', async () => {
+    show({ onchain: ONCHAIN })
+    fireEvent.click(screen.getByText(tr.editRoutes))
+    type('alias-ark', mainnetArkDestination)
+    type('alias-lightning', 'alice@arkade.money')
+    fireEvent.click(screen.getByTestId('alias-review'))
+    const preview = await screen.findByTestId('alias-change-next')
+    expect(preview).toHaveTextContent(mainnetArkDestination)
+    expect(preview).toHaveTextContent('alice@arkade.money')
+    expect(updateAliasRoutes).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByTestId('alias-publish'))
+    await screen.findByText(tr.published)
+    expect(vi.mocked(updateAliasRoutes).mock.calls[0][1]).toEqual({
+      onchain: ONCHAIN,
+      ark: { address: mainnetArkDestination },
+      lightning: { kind: 'address', address: 'alice@arkade.money' },
+    })
+  })
+
   it('does not reach confirmation when the provider rejects the destination', async () => {
     vi.mocked(checkNewDestinations).mockRejectedValue(new AliasControlFailure('lightning_unavailable'))
     show({ lightning: { kind: 'address', address: 'one@blink.sv' } })

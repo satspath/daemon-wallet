@@ -6,13 +6,68 @@
 // This is not an HTTP proxy. The only URL ever requested is
 // https://<approved provider>/.well-known/lnurlp/<user>, and no redirect is followed.
 import { blinkPayment } from './blink.mjs'
+import { bech32m } from './ark-codec.mjs'
 
 /**
  * Approved providers: exact host → validator of its LNURL-pay response. The validator checks limits,
- * metadata, identifier and that the callback stays on the provider's own hosts, returning null
+ * metadata, identifier and that the callback stays on the provider's own hosts, returning a falsy value
  * otherwise. Add a provider only together with a validator that pins its callback hosts.
  */
-export const PROVIDERS = new Map([['blink.sv', blinkPayment]])
+export const PROVIDERS = new Map([
+  ['blink.sv', blinkPayment],
+  ['arkade.money', arkadePayment],
+])
+
+export function mainnetArkAddress(value) {
+  if (typeof value !== 'string' || !/^ark1[a-z0-9]{110}$/.test(value)) return false
+  try {
+    const bytes = bech32m.fromWords(bech32m.decode(value, 114).words)
+    return bytes.length === 65 && bytes[0] === 0
+  } catch {
+    return false
+  }
+}
+
+// Arkade's LUD-16 endpoint is scoped to the address domain. A session LNURL or
+// a callback for another user must never receive a delegated payment.
+function arkadePayment(pay, address) {
+  const user = address.split('@')[0]
+  if (
+    pay?.tag !== 'payRequest' ||
+    pay.status === 'ERROR' ||
+    pay.callback !== 'https://arkade.money/.well-known/lnurlp/' + user + '/callback' ||
+    !Number.isSafeInteger(pay.minSendable) ||
+    !Number.isSafeInteger(pay.maxSendable) ||
+    pay.minSendable < 1 ||
+    pay.maxSendable < pay.minSendable ||
+    typeof pay.metadata !== 'string' ||
+    Object.values(pay.payerData ?? {}).some((item) => item?.mandatory)
+  )
+    return false
+
+  // A plain LUD-06 response omits paymentOptions. Multi-rail responses
+  // must offer Lightning explicitly, even when Ark is available.
+  if (pay.paymentOptions !== undefined) {
+    if (!Array.isArray(pay.paymentOptions)) return false
+    const ln = pay.paymentOptions.filter((option) => option?.id === 'lightning')
+    if (ln.length !== 1 || ln[0].type !== 'lightning' || (ln[0].available !== undefined && ln[0].available !== true))
+      return false
+  }
+  let fields
+  try {
+    fields = JSON.parse(pay.metadata)
+  } catch {
+    return false
+  }
+  if (
+    !Array.isArray(fields) ||
+    !fields.every((f) => Array.isArray(f) && f.length === 2 && f.every((v) => typeof v === 'string')) ||
+    !fields.some(([key, value]) => key === 'text/plain' && value.length > 0)
+  )
+    return false
+  const ids = fields.filter(([key]) => key === 'text/identifier')
+  return ids.length === 1 && ids[0][1] === address
+}
 
 const MAX_BYTES = 16_384
 const TIMEOUT_MS = 4000
@@ -71,7 +126,7 @@ export function createLightningResolver({
 }) {
   if (typeof checkHost !== 'function') throw new TypeError('checkHost is required')
 
-  /** The provider's LNURL-pay object, validated and with every field it sent. */
+  /** Validate the provider's LNURL-pay response before offering it to payers. */
   async function resolveAddress(address) {
     if (!enabled()) throw new LightningError('lightning_disabled')
     const [, user, host] = ADDRESS_RE.exec(address ?? '') ?? []
@@ -96,6 +151,12 @@ export function createLightningResolver({
       })
       const payment = await readJson(response)
       if (!validate(payment, address)) throw new Error('payment')
+      // Delegation authorizes the Lightning route only. Arkade may also
+      // advertise unrelated asset, Ark and on-chain payment instructions.
+      if (host === 'arkade.money') {
+        const { tag, callback, minSendable, maxSendable, metadata } = payment
+        return { tag, callback, minSendable, maxSendable, metadata }
+      }
       return payment
     }
     try {
@@ -123,7 +184,24 @@ export function createLightningResolver({
     throw new LightningError('lightning_unavailable')
   }
 
-  return { resolveAddress, resolveRoute }
+  // Arkade Money asks the alias itself for the permanent Ark destination.
+  // Never infer it from the Lightning provider, including during failover.
+  async function resolvePayment(request, { lightning, ark }) {
+    if (!enabled() || !lightning?.address || lightning.enabled === false)
+      throw new LightningError('lightning_unavailable')
+    const url = new URL(request.url)
+    const hasArk = mainnetArkAddress(ark?.address)
+    if (url.searchParams.has('method')) {
+      if (url.search !== '?method=ark' || !hasArk) throw new LightningError('lightning_unavailable')
+      return { address: ark.address }
+    }
+    const pay = await resolveRoute(lightning)
+    delete pay.transferAmounts
+    if (hasArk) pay.transferAmounts = [{ method: 'Ark', available: true }]
+    return pay
+  }
+
+  return { resolveAddress, resolveRoute, resolvePayment }
 }
 
 const LNURLP_RE = /^\/\.well-known\/lnurlp\/([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)$/i
